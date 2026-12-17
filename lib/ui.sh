@@ -210,6 +210,15 @@ ui_spin() {
     # shellcheck disable=SC2016  # $1 is expanded by the inner bash, on purpose
     gum spin --spinner dot --title "$title" -- \
       bash -c 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done' _ "$pid" || grc=$?
+    if [ "$grc" -eq 130 ]; then
+      # gum reads Ctrl+C as a key (raw tty), so no SIGINT reached us: stop the job
+      # and raise the interrupt ourselves so the caller's INT trap (or the default) runs.
+      kill "$pid" 2>/dev/null || rc=$?  # the job may already be gone
+      kill -INT $$
+      wait "$pid" || rc=$?  # reap the killed job; its status is irrelevant here
+      ui_fail "$title (interrupted)"
+      return 130
+    fi
     if [ "$grc" -ne 0 ]; then
       printf 'Note: spinner stopped (gum exit %s); still waiting for "%s".\n' "$grc" "$title" >&2
     fi

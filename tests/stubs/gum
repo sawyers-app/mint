@@ -17,6 +17,7 @@ case "$sub" in
   choose|input) printf '%s\n' "${GUM_STUB_OUT:-${*: -1}}" ;;
   confirm) exit "${GUM_STUB_RC:-0}" ;;
   spin)
+    [ "${GUM_STUB_ESC:-}" = 1 ] && exit 130
     while [ $# -gt 0 ] && [ "$1" != "--" ]; do shift; done
     [ $# -gt 0 ] && shift
     exec "$@"

@@ -5,7 +5,8 @@
 #
 #   run_install <ids…>   resolve deps, install each app, print the summary.
 #                        rc 0 = nothing failed, 3 = at least one failure,
-#                        2 = bad id/dependency, 70 = log_init has not run.
+#                        2 = bad id/dependency, 1 = could not make the temp folder,
+#                        70 = log_init has not run.
 #                        Ctrl+C: the app in flight is recorded failed:unknown,
 #                        the summary is printed and the shell exits 130.
 #   run_summary          print the table for the last run_install.
@@ -30,7 +31,10 @@ declare -gA RUNNER_REASON=(
 
 _RUNNER_DIR=""     # per-run temp dir: fail file + job pid file
 _RUNNER_CUR=""     # id of the app in flight ("" between apps)
-_RUNNER_ACTIVE=""  # "yes" while run_install is running
+_RUNNER_IDS=()     # resolved ids of the current run, in order
+_RUNNER_INTERRUPTED=""  # "yes" once Ctrl+C was handled (summary lists unreached apps)
+_RUNNER_OUT=""     # saved terminal stdout/stderr fds, used by the INT handler
+_RUNNER_ERR=""
 
 # _runner_ver <id>: the version to record: catalog ver, or "float" for methods whose
 # version floats (apt, apt-repo, flatpak, sha256=float) and anything unversioned.
@@ -60,6 +64,8 @@ _runner_name() {
 # Updates the in-memory results and (except for current) state.tsv.
 _runner_record() {
   local id="$1" kind="$2" class="${3:-}" detail="${4:-}" ver method status
+  [ "$_RUNNER_CUR" != "$id" ] || _RUNNER_CUR=""
+  RUN_ORDER+=("$id")
   RUN_STATUS[$id]="$kind"
   RUN_CLASS[$id]="$class"
   RUN_DETAIL[$id]="$detail"
@@ -86,7 +92,9 @@ _runner_job() {
     printf '%s\n' "$BASHPID" > "$_RUNNER_DIR/job.pid"
     method_install "$id" || rc=$?
     if [ "$rc" -eq 0 ] && cat_has_fn "$id" configure; then
+      rm -f "$XX_FAIL_FILE"
       "$id::configure" || rc=$?
+      [ "$rc" -eq 0 ] || log_error "$id installed, but its setup step failed."
     fi
     if [ "$rc" -eq 0 ]; then
       if ! method_check "$id"; then
@@ -95,6 +103,7 @@ _runner_job() {
         log_error "$id finished installing but is not detected afterwards."
       fi
     fi
+    printf '%s\n' "$rc" > "$_RUNNER_DIR/job.rc"
     exit "$rc"
   ) >> "$XX_LOG_FILE" 2>&1 &
   wait $!
@@ -115,38 +124,19 @@ _runner_read_class() {
 # _runner_bad_dep <id>: print the name+word of the first failed/skipped dependency.
 _runner_bad_dep() {
   local dep d
-  d="$(cat_get "$1" deps)" || return 1
+  d="$(cat_get "$1" deps)" || return 2
   for dep in $d; do
     case "${RUN_STATUS[$dep]:-}" in
-      failed) printf '%s, which failed\n' "$(_runner_name "$dep")"; return 0 ;;
-      skipped) printf '%s, which was skipped\n' "$(_runner_name "$dep")"; return 0 ;;
+      failed) printf '%s, which failed — fix %s first, then retry\n' "$(_runner_name "$dep")" "$(_runner_name "$dep")"; return 0 ;;
+      skipped) printf '%s, which was skipped — install %s first, then retry\n' "$(_runner_name "$dep")" "$(_runner_name "$dep")"; return 0 ;;
     esac
   done
   return 1
 }
 
-# _runner_one <id> <n> <N>: handle one app.
-_runner_one() {
-  local id="$1" n="$2" total="$3" name ver bad rc=0 class
-  name="$(_runner_name "$id")"
-  RUN_ORDER+=("$id")
-
-  if bad="$(_runner_bad_dep "$id")"; then
-    _runner_record "$id" failed dependency "needs $bad"
-    return 0
-  fi
-
-  ver="$(_runner_ver "$id")" || ver=float
-  if state_is_current "$id" "$ver" && method_check "$id" >> "$XX_LOG_FILE" 2>&1; then
-    _runner_record "$id" current
-    return 0
-  fi
-
-  _RUNNER_CUR="$id"
-  : > "$XX_FAIL_FILE"
-  rm -f "$_RUNNER_DIR/job.pid"
-  ui_spin "[$n/$total] Installing $name…" _runner_job "$id" || rc=$?
-  _RUNNER_CUR=""
+# _runner_finish <id> <job rc>: record the outcome of a finished job.
+_runner_finish() {
+  local id="$1" rc="$2" class
   if [ "$rc" -eq 0 ]; then
     _runner_record "$id" installed
     return 0
@@ -159,15 +149,50 @@ _runner_one() {
   fi
 }
 
-# _runner_kill_job: stop the in-flight app job and its children.
+# _runner_one <id> <n> <N>: handle one app.
+_runner_one() {
+  local id="$1" n="$2" total="$3" name ver bad rc=0 brc=0
+  name="$(_runner_name "$id")"
+
+  bad="$(_runner_bad_dep "$id")" || brc=$?
+  case "$brc" in
+    0) _runner_record "$id" failed dependency "needs $bad"; return 0 ;;
+    1) ;;
+    *) _runner_record "$id" failed unknown "the catalog entry for $id could not be read — report this"; return 0 ;;
+  esac
+
+  ver="$(_runner_ver "$id")" || ver=float
+  if state_is_current "$id" "$ver" && method_check "$id" >> "$XX_LOG_FILE" 2>&1; then
+    _runner_record "$id" current
+    return 0
+  fi
+
+  _RUNNER_CUR="$id"
+  : > "$XX_FAIL_FILE"
+  rm -f "$_RUNNER_DIR/job.pid" "$_RUNNER_DIR/job.rc"
+  ui_spin "[$n/$total] Installing $name…" _runner_job "$id" || rc=$?
+  _runner_finish "$id" "$rc"
+}
+
+# _runner_kill_tree <pid>: TERM a process and all its descendants (no setsid or
+# job-control process groups, so sudo can still reach the terminal).
+_runner_kill_tree() {
+  local pid="$1" kid kids=""
+  if command -v pgrep >/dev/null 2>&1; then
+    kids="$(pgrep -P "$pid")" || kids=""
+  fi
+  for kid in $kids; do
+    _runner_kill_tree "$kid"
+  done
+  kill -TERM "$pid" 2>/dev/null || log_info "Process $pid had already finished."
+}
+
+# _runner_kill_job: stop the in-flight app job and everything it started.
 _runner_kill_job() {
   local pid=""
   [ -r "$_RUNNER_DIR/job.pid" ] && pid="$(head -n 1 "$_RUNNER_DIR/job.pid")"
   [ -n "$pid" ] || return 0
-  if command -v pkill >/dev/null 2>&1; then
-    pkill -TERM -P "$pid" || log_info "No child processes of the install job to stop."
-  fi
-  kill -TERM "$pid" 2>/dev/null || log_info "The install job had already finished."
+  _runner_kill_tree "$pid"
 }
 
 _runner_cleanup() {
@@ -176,14 +201,24 @@ _runner_cleanup() {
 }
 
 _runner_on_int() {
+  local jrc extra=""
   trap - INT
-  printf '\n' >&2
   _runner_kill_job
+  _RUNNER_INTERRUPTED=yes
   if [ -n "$_RUNNER_CUR" ]; then
-    _runner_record "$_RUNNER_CUR" failed unknown "interrupted (Ctrl+C) — run it again to finish"
+    if [ -s "$_RUNNER_DIR/job.rc" ]; then
+      # The job had already finished; keep its real result.
+      jrc="$(head -n 1 "$_RUNNER_DIR/job.rc")"
+      _runner_finish "$_RUNNER_CUR" "$jrc"
+    else
+      case "$(cat_get "$_RUNNER_CUR" method)" in
+        apt|apt-repo|deb) extra="; if it was installing packages, run 'sudo dpkg --configure -a' first" ;;
+      esac
+      _runner_record "$_RUNNER_CUR" failed unknown "interrupted (Ctrl+C) — run it again to finish$extra"
+    fi
     _RUNNER_CUR=""
   fi
-  run_summary
+  { printf '\n'; run_summary; } 1>&"$_RUNNER_OUT" 2>&"$_RUNNER_ERR"
   _runner_cleanup
   exit 130
 }
@@ -200,6 +235,9 @@ run_install() {
     [ -z "$id" ] || ids+=("$id")
   done <<< "$resolved"
   total="${#ids[@]}"
+  _RUNNER_IDS=("${ids[@]}")
+  _RUNNER_INTERRUPTED=""
+  _RUNNER_CUR=""
 
   declare -gA RUN_STATUS=() RUN_CLASS=() RUN_DETAIL=()
   declare -ga RUN_ORDER=()
@@ -212,6 +250,7 @@ run_install() {
   fi
   XX_FAIL_FILE="$_RUNNER_DIR/fail-class"
   export XX_FAIL_FILE
+  exec {_RUNNER_OUT}>&1 {_RUNNER_ERR}>&2
   saved_trap="$(trap -p INT)"
   trap _runner_on_int INT
 
@@ -230,6 +269,7 @@ run_install() {
     unset XX_FAIL_FILE
   fi
   _runner_cleanup
+  exec {_RUNNER_OUT}>&- {_RUNNER_ERR}>&-
 
   run_summary
   for id in "${RUN_ORDER[@]}"; do
@@ -254,6 +294,7 @@ run_summary() {
   printf '\n%s\n\n' "$line"
 
   for id in "${RUN_ORDER[@]:-}"; do
+    [ -n "$id" ] || continue
     [ "${RUN_STATUS[$id]:-}" = failed ] || continue
     failed+=("$id")
     ui_fail "$(_runner_name "$id") — ${RUN_DETAIL[$id]:-${RUNNER_REASON[${RUN_CLASS[$id]}]}}"
@@ -261,6 +302,7 @@ run_summary() {
   done
   for kind in installed skipped current; do
     for id in "${RUN_ORDER[@]:-}"; do
+      [ -n "$id" ] || continue
       [ "${RUN_STATUS[$id]:-}" = "$kind" ] || continue
       case "$kind" in
         installed) ui_ok "$(_runner_name "$id") — installed" ;;
@@ -274,6 +316,19 @@ run_summary() {
   done
   if [ "${#failed[@]}" -ge 2 ]; then
     printf '\nRetry all failed: %s-setup --only %s\n' "$XX_PREFIX" "$(IFS=,; printf '%s' "${failed[*]}")"
+  fi
+  if [ "$_RUNNER_INTERRUPTED" = yes ]; then
+    local -a left=() leftnames=()
+    for id in "${_RUNNER_IDS[@]:-}"; do
+      [ -n "$id" ] || continue
+      [ -z "${RUN_STATUS[$id]:-}" ] || continue
+      left+=("$id")
+      leftnames+=("$(_runner_name "$id")")
+    done
+    if [ "${#left[@]}" -gt 0 ]; then
+      printf '\nNot started: %s\n' "$(IFS=,; printf '%s' "${leftnames[*]}" | sed 's/,/, /g')"
+      printf 'Retry: %s-setup --only %s\n' "$XX_PREFIX" "$(IFS=,; printf '%s' "${left[*]}")"
+    fi
   fi
   printf '\nFull log: %s\n' "${XX_LOG_FILE:-}"
 }

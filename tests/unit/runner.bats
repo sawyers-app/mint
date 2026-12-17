@@ -21,8 +21,8 @@ CAT
   cat > "$BATS_TEST_TMPDIR/hooks.sh" <<'HOOKS'
 _ok_install() { echo "install $1" >> "$CALLS"; : > "$MARK/$1"; }
 _chk() { [ -e "$MARK/$1" ]; }
-a::install() { _ok_install a; }
-a::check() { _chk a; }
+a::install() { [ "${A_SLOW:-}" = 1 ] && sleep 20; _ok_install a; }
+a::check() { [ -e "$MARK/a" ] || return 1; [ "${A_CHECK_INT:-}" = 1 ] && kill -INT $$; return 0; }
 b::check() { _chk b; }
 b::install() {
   echo "install b" >> "$CALLS"
@@ -32,6 +32,7 @@ b::install() {
     skip) method_fail user_skipped "user said no" ;;
     bare) return 1 ;;
     int) kill -INT $$; sleep 30 ;;
+    grand) bash -c 'sleep 31; true' & kill -INT $$; sleep 30 ;;
   esac
 }
 c::install() { _ok_install c; }
@@ -221,20 +222,24 @@ _load_libs() {
   [ "$status" -eq 2 ]
 }
 
-@test "SIGINT mid-app: exit 130, app recorded failed:unknown 'interrupted', next run skips a" {
-  cat > "$BATS_TEST_TMPDIR/drive.sh" <<EOF
+_mkdrive() {
+  cat > "$BATS_TEST_TMPDIR/drive.sh" <<DRV
 set -Eeuo pipefail
-export XX_UI=plain REPO_ROOT="$REPO_ROOT"
+export REPO_ROOT="$REPO_ROOT"
 for f in brand core ui journal download catalog methods state runner; do
   source "\$REPO_ROOT/lib/\$f.sh"
 done
 xx_paths_init; log_init
 XX_LINT_PARTIAL=yes cat_load "$BATS_TEST_TMPDIR/apps.sh"
 source "$BATS_TEST_TMPDIR/hooks.sh"
-run_install a b c d
-EOF
+run_install "\$@"
+DRV
+}
+
+@test "SIGINT mid-app: exit 130, app recorded failed:unknown 'interrupted', next run skips a" {
+  _mkdrive
   export B_MODE=int
-  run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh"
+  run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" a b c d
   [ "$status" -eq 130 ]
   [[ "$output" == *"✗ Hamlib"* ]]
   [[ "$output" == *"interrupted"* ]]
@@ -243,9 +248,12 @@ EOF
   [ "$(state_get b status)" = failed:unknown ]
   [ "$(grep -c '^install c$' "$CALLS")" -eq 0 ]
   ! pgrep -f 'sleep 30' >/dev/null
+  [[ "$output" == *"Not started: Carrot, Delta"* ]]
+  [[ "$output" == *"Retry: xx-setup --only c,d"* ]]
+  [[ "$output" == *"sudo dpkg --configure -a"* ]]
   : > "$CALLS"
   export B_MODE=ok
-  run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh"
+  run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" a b c d
   [ "$status" -eq 0 ]
   [ "$(grep -c '^install a$' "$CALLS")" -eq 0 ]
   [[ "$output" == *"↷ Alpha"* ]]
@@ -259,4 +267,47 @@ EOF
   [ "$(state_get b status)" = failed:network ]
   [ "$(state_get c status)" = failed:dependency ]
   [[ "$output" == *"${RUNNER_REASON[network]}"* ]]
+}
+
+@test "SIGINT during the already-current check: exit 130, summary on screen, no unbound variable" {
+  _mkdrive
+  run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" a d
+  [ "$status" -eq 0 ]
+  A_CHECK_INT=1 run --separate-stderr timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" a d
+  [ "$status" -eq 130 ]
+  [[ "$output" == *"Full log:"* ]]
+  [[ "$output" == *"Not started: Alpha, Delta"* ]]
+  [[ "$stderr" != *"unbound variable"* ]]
+}
+
+@test "SIGINT: grandchildren of the job do not survive" {
+  _mkdrive
+  B_MODE=grand run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" b
+  [ "$status" -eq 130 ]
+  sleep 1
+  ! pgrep -f 'sleep 31' >/dev/null
+}
+
+@test "gum spinner exit 130 (Ctrl+C read as a key): runner records interrupted and exits 130" {
+  _mkdrive
+  A_SLOW=1 XX_UI=gum GUM_STUB_ESC=1 run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" a
+  [ "$status" -eq 130 ]
+  [[ "$output" == *"interrupted"* ]]
+  [ "$(state_get a status)" = failed:unknown ]
+}
+
+@test "configure hook: method_fail class is kept; bare failure is logged" {
+  a::configure() { method_fail network "cfg boom"; }
+  run run_install a
+  [ "$status" -eq 3 ]
+  [ "$(state_get a status)" = failed:network ]
+  a::configure() { return 1; }
+  run run_install a
+  [ "$(state_get a status)" = failed:unknown ]
+  grep -q "a installed, but its setup step failed." "$XX_LOG_FILE"
+}
+
+@test "dependency failure tells the user what to do next" {
+  run run_install b c
+  [[ "$output" == *"needs Hamlib, which failed — fix Hamlib first, then retry"* ]]
 }
