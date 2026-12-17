@@ -19,6 +19,7 @@ CAT_ALL_FIELDS="$CAT_REQUIRED_FIELDS $CAT_OPTIONAL_FIELDS $CAT_METHOD_FIELDS"
 declare -gA CAT_DATA=()    # "<id>|<field>" -> raw value
 declare -gA CAT_DESC=()    # category -> one-line description
 declare -ga CAT_ORDER=()   # ids in registration order
+declare -gA CAT_SEEN=()    # id -> 1 once registered (existence marker)
 
 _cat_in_list() { # _cat_in_list <word> <space-separated list>
   case " $2 " in *" $1 "*) return 0 ;; *) return 1 ;; esac
@@ -29,12 +30,20 @@ cat_reset() {
   CAT_DATA=()
   CAT_DESC=()
   CAT_ORDER=()
+  CAT_SEEN=()
 }
 
 # cat_load [file]: reset, then source the catalog file.
 # Default: ${XX_CATALOG:-$XX_REPO_DIR/apps.sh}.
 cat_load() {
-  local file="${1:-${XX_CATALOG:-${XX_REPO_DIR:-}/apps.sh}}"
+  local file="${1:-${XX_CATALOG:-}}"
+  if [ -z "$file" ]; then
+    if [ -z "${XX_REPO_DIR:-}" ]; then
+      printf 'Error: cannot find the app catalog because neither XX_CATALOG nor XX_REPO_DIR is set. Set XX_CATALOG to the apps.sh path, or run the installer normally.\n' >&2
+      return 1
+    fi
+    file="$XX_REPO_DIR/apps.sh"
+  fi
   if [ ! -f "$file" ]; then
     printf 'Error: the app catalog was not found at %s. Re-run the installer to restore it, or set XX_CATALOG to the right file.\n' "$file" >&2
     return 1
@@ -53,7 +62,7 @@ app() {
     return 1
   fi
   shift
-  if _cat_in_list "$id" "${CAT_ORDER[*]:-}"; then
+  if [ -n "${CAT_SEEN[$id]+x}" ]; then
     printf "Error: app '%s' is registered twice in the catalog. Ids must be unique; rename or remove one.\n" "$id" >&2
     return 1
   fi
@@ -69,6 +78,7 @@ app() {
     fi
   done
   CAT_ORDER+=("$id")
+  CAT_SEEN["$id"]=1
   for kv in "$@"; do
     key="${kv%%=*}"
     val="${kv#*=}"
@@ -100,7 +110,7 @@ cat_ids() {
   done
 }
 
-_cat_exists() { _cat_in_list "$1" "${CAT_ORDER[*]:-}"; }
+_cat_exists() { [ -n "${CAT_SEEN[$1]+x}" ]; }
 
 # cat_get <id> <field>: field value with {ver} substituted; empty if unset.
 cat_get() {
@@ -178,11 +188,11 @@ _cat_visit() {
 _cat_problem() { printf '%s\n' "$*"; bad=1; }
 
 # cat_lint: print one line per problem; non-zero if any.
-# Platform coverage: every platform used by an app needs an easy=yes app.
-# Set XX_LINT_ALL_PLATFORMS=yes to require it for every valid platform too
-# (use that on the full apps.sh).
+# Platform coverage: every valid platform except none needs an easy=yes app.
+# XX_LINT_PARTIAL=yes relaxes that to platforms used by some app (small
+# test catalogs only).
 cat_lint() {
-  local bad=0 id f m v p c
+  local bad=0 id f m v p c err
   local -A plat_used=() plat_easy=() cat_used=()
 
   for id in "${CAT_ORDER[@]:-}"; do
@@ -243,18 +253,23 @@ cat_lint() {
     for f in ${CAT_DATA["$id|deps"]:-}; do
       _cat_exists "$f" || _cat_problem "$id: deps lists '$f', which is not in the catalog."
     done
-    if ! cat_resolve "$id" >/dev/null 2>&1; then
-      _cat_problem "$id: its deps form a loop or point at a missing app. Run: cat_resolve $id for details."
-    fi
+    # Missing deps are reported above; here only loops (with the real cause).
+    err="$(cat_resolve "$id" 2>&1 >/dev/null)" || case "$err" in
+      *"dependency loop"*) _cat_problem "$id: ${err#Error: }" ;;
+    esac
   done
 
+  for c in "${!CAT_DESC[@]}"; do
+    _cat_in_list "$c" "$CAT_VALID_CATS" || _cat_problem "catdesc '$c' is not a valid category. Use one of: $CAT_VALID_CATS."
+  done
   for c in "${!cat_used[@]}"; do
+    _cat_in_list "$c" "$CAT_VALID_CATS" || continue
     [ -n "${CAT_DESC[$c]+x}" ] || _cat_problem "category '$c' is used by an app but has no description. Add: catdesc $c \"...\""
   done
 
   for p in $CAT_VALID_PLATFORMS; do
     [ "$p" != none ] || continue
-    if [ -n "${plat_used[$p]:-}" ] || [ "${XX_LINT_ALL_PLATFORMS:-}" = yes ]; then
+    if [ -n "${plat_used[$p]:-}" ] || [ "${XX_LINT_PARTIAL:-}" != yes ]; then
       [ -n "${plat_easy[$p]:-}" ] || _cat_problem "platform '$p' has no easy=yes app. Every platform needs at least one easy app."
     fi
   done

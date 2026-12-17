@@ -8,6 +8,7 @@ setup() {
   source "$REPO_ROOT/lib/core.sh"
   source "$REPO_ROOT/lib/catalog.sh"
   MINI="$REPO_ROOT/tests/fixtures/apps-mini.sh"
+  export XX_LINT_PARTIAL=yes
 }
 
 @test "cat_ids lists ids in file order" {
@@ -143,6 +144,55 @@ setup() {
   assert_output ""
 }
 
+@test "lint is strict by default: unused platforms need an easy app" {
+  cat_load "$MINI"
+  unset XX_LINT_PARTIAL
+  run cat_lint
+  assert_failure
+  assert_output --partial "platform 'mesh' has no easy=yes app"
+  assert_output --partial "platform 'sdr' has no easy=yes app"
+  refute_output --partial "platform 'hf-digital'"
+}
+
+@test "cat_load with no path, XX_CATALOG or XX_REPO_DIR says so" {
+  unset XX_CATALOG XX_REPO_DIR
+  run cat_load
+  assert_failure
+  assert_output --partial "XX_CATALOG"
+  refute_output --partial "/apps.sh"
+}
+
+@test "lint flags catdesc for an invalid category, no description error for it" {
+  cat_load "$MINI"
+  catdesc bogus "x"
+  app q name=Q cat=bogus platform=none easy=no method=apt pkg=q desc=d
+  run cat_lint
+  assert_failure
+  assert_output --partial "catdesc 'bogus' is not a valid category"
+  refute_output --partial "category 'bogus' is used"
+}
+
+@test "lint reports a dep loop with the real cause, once per unknown dep" {
+  cat_load "$MINI"
+  app aa name=A cat=digital platform=none easy=no method=apt pkg=a deps=bb desc=d
+  app bb name=B cat=digital platform=none easy=no method=apt pkg=b deps=aa desc=d
+  app cc name=C cat=digital platform=none easy=no method=apt pkg=c deps=nothere desc=d
+  run cat_lint
+  assert_failure
+  assert_output --partial "aa: dependency loop: aa -> bb -> aa"
+  [ "$(grep -c "^cc:" <<<"$output")" -eq 1 ]
+}
+
+@test "lint validates yes/no fields" {
+  cat_load "$MINI"
+  app y1 name=Y cat=digital platform=none easy=no core=no i386=1 allow_float=maybe method=apt pkg=y desc=d
+  run cat_lint
+  assert_failure
+  assert_output --partial "y1: core 'no' is not valid"
+  assert_output --partial "y1: i386 '1' is not valid"
+  assert_output --partial "y1: allow_float 'maybe' is not valid"
+}
+
 @test "lint flags a deb missing sha256" {
   cat_load "$MINI"
   app bad name=Bad cat=digital platform=none easy=no method=deb ver=1 url=u desc=d
@@ -158,8 +208,8 @@ setup() {
   app b2 name=B cat=digital platform=none easy=no method=deb ver=1 url=u sha256=float desc=d
   run cat_lint
   assert_failure
-  assert_output --partial "b1"
-  assert_output --partial "b2"
+  assert_output --partial "b1: sha256 'xyz' must be 64 hex"
+  assert_output --partial "b2: sha256=float is only allowed with allow_float=yes"
 }
 
 @test "lint accepts float with allow_float=yes" {
@@ -174,7 +224,7 @@ setup() {
   app mm name=M cat=digital platform=mesh easy=no method=apt pkg=m desc=d
   run cat_lint
   assert_failure
-  assert_output --partial "mesh"
+  assert_output --partial "platform 'mesh' has no easy=yes app"
 }
 
 @test "lint flags an orphan ghost::install function" {
