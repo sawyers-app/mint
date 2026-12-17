@@ -39,12 +39,12 @@ log_error() { _log_write ERROR "$*"; printf 'Error: %s\n' "$*" >&2; }
 # Run a command with stdout+stderr appended to the log; return its exit code.
 run_logged() {
   local rc=0
-  _log_write CMD "$*"
-  if [ -n "${XX_LOG_FILE:-}" ]; then
-    "$@" >> "$XX_LOG_FILE" 2>&1 || rc=$?
-  else
-    "$@" >/dev/null 2>&1 || rc=$?
+  if [ -z "${XX_LOG_FILE:-}" ]; then
+    printf 'Internal error: run_logged called before log_init. Call log_init first.\n' >&2
+    return 70
   fi
+  _log_write CMD "$*"
+  "$@" >> "$XX_LOG_FILE" 2>&1 || rc=$?
   return "$rc"
 }
 

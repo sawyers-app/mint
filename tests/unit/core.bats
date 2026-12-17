@@ -92,11 +92,19 @@ fake_os() {
 
 @test "run_logged appends stdout and stderr to the log under set -e" {
   xx_paths_init; log_init
-  set -Eeuo pipefail
-  run_logged bash -c 'echo out-line; echo err-line >&2'
-  set +Eeuo pipefail
+  (
+    set -Eeuo pipefail
+    run_logged bash -c 'echo out-line; echo err-line >&2'
+  )
   grep -q out-line "$XX_LOG_FILE"
   grep -q err-line "$XX_LOG_FILE"
+}
+
+@test "run_logged fails loudly when no log is open" {
+  unset XX_LOG_FILE
+  run --separate-stderr run_logged true
+  assert_failure
+  [[ "$stderr" == *log_init* ]]
 }
 
 @test "die prints message to stderr and exits with the code" {
