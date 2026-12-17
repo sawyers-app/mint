@@ -1,7 +1,9 @@
 #!/bin/bash
 # sudo stub: logs argv, then runs the command directly (tests run in a sandbox).
+# `sudo -v` exits $SUDO_STUB_RC (default 0).
 # Leading VAR=value arguments are exported first, like real sudo does.
 printf 'sudo %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+[ "${1:-}" != "-v" ] || exit "${SUDO_STUB_RC:-0}"
 while [ $# -gt 0 ]; do
   case "$1" in
     [A-Za-z_]*=*) export "${1?}"; shift ;;

@@ -2,6 +2,7 @@
 # id stub: -un -> $ID_STUB_USER (default tester); -nG -> $ID_STUB_GROUPS (default "tester users").
 printf 'id %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 case "$*" in
+  "-u") echo "${ID_STUB_UID:-1000}" ;;
   *-un*) echo "${ID_STUB_USER:-tester}" ;;
   *-nG*) echo "${ID_STUB_GROUPS:-tester users}" ;;
   *) echo "uid=1000(${ID_STUB_USER:-tester})" ;;

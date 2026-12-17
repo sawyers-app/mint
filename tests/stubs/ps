@@ -1,0 +1,4 @@
+#!/bin/bash
+# ps stub: logs argv, prints $PS_STUB_COMM (default apt-get) as the process name.
+printf 'ps %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+echo "${PS_STUB_COMM:-apt-get}"

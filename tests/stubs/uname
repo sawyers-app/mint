@@ -1,0 +1,4 @@
+#!/bin/bash
+# uname stub: UNAME_STUB_M overrides `uname -m`; everything else is the real uname.
+if [ "${1:-}" = "-m" ] && [ -n "${UNAME_STUB_M:-}" ]; then echo "$UNAME_STUB_M"; exit 0; fi
+exec /usr/bin/uname "$@"
