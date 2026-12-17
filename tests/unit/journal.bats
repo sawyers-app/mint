@@ -1,0 +1,205 @@
+#!/usr/bin/env bats
+load '../helpers'
+bats_require_minimum_version 1.5.0
+
+setup() {
+  setup_sandbox
+  source "$REPO_ROOT/lib/brand.sh"
+  source "$REPO_ROOT/lib/core.sh"
+  source "$REPO_ROOT/lib/journal.sh"
+  xx_paths_init
+  log_init
+  export USER=tester
+  SB="$BATS_TEST_TMPDIR/root dir"   # path with a space on purpose
+  mkdir -p "$SB"
+}
+
+rows() { journal_list "${1:-}" | wc -l | tr -d ' '; }
+
+@test "file_install then undo restores the original content" {
+  printf 'orig' > "$SB/target.conf"
+  printf 'new' > "$SB/src.conf"
+  journal_file_install radio "$SB/src.conf" "$SB/target.conf" 0644
+  [ "$(cat "$SB/target.conf")" = new ]
+  [ "$(rows radio)" = 1 ]
+  journal_undo radio
+  [ "$(cat "$SB/target.conf")" = orig ]
+  [ "$(rows)" = 0 ]
+  run ls "$XX_STATE_DIR/backup/radio"
+  assert_output ""
+  grep -q 'sudo install' "$STUB_LOG"
+}
+
+@test "file_install of a new dest: undo removes it" {
+  printf 'new' > "$SB/src.conf"
+  journal_file_install radio "$SB/src.conf" "$SB/sub/new.conf"
+  [ -f "$SB/sub/new.conf" ]
+  journal_undo radio
+  [ ! -e "$SB/sub/new.conf" ]
+}
+
+@test "file_install applies the mode" {
+  printf 'x' > "$SB/src"
+  journal_file_install radio "$SB/src" "$SB/m.conf" 0600
+  [ "$(stat -c %a "$SB/m.conf")" = 600 ]
+}
+
+@test "file_install twice keeps the first backup and one row" {
+  printf 'orig' > "$SB/t"
+  printf 'v1' > "$SB/s1"
+  printf 'v2' > "$SB/s2"
+  journal_file_install radio "$SB/s1" "$SB/t"
+  journal_file_install radio "$SB/s2" "$SB/t"
+  [ "$(cat "$SB/t")" = v2 ]
+  [ "$(rows radio)" = 1 ]
+  journal_undo radio
+  [ "$(cat "$SB/t")" = orig ]
+}
+
+@test "file_install with a missing source fails and journals nothing" {
+  run --separate-stderr journal_file_install radio "$SB/nope" "$SB/t"
+  assert_failure
+  [ "$(rows)" = 0 ]
+}
+
+@test "group_add twice gives one row; undo runs gpasswd -d for the user" {
+  journal_group_add radio dialout
+  journal_group_add radio dialout
+  [ "$(rows radio)" = 1 ]
+  grep -q '^usermod -aG dialout tester$' "$STUB_LOG"
+  journal_undo radio
+  grep -q '^gpasswd -d tester dialout$' "$STUB_LOG"
+  [ "$(rows)" = 0 ]
+}
+
+@test "group_add for an existing member journals nothing and undo never removes it" {
+  export ID_STUB_GROUPS="tester dialout users"
+  journal_group_add radio dialout
+  [ "$(rows)" = 0 ]
+  ! grep -q usermod "$STUB_LOG"
+  journal_undo radio
+  ! grep -q gpasswd "$STUB_LOG"
+}
+
+@test "group_add does not match a group by substring" {
+  export ID_STUB_GROUPS="tester dialout2"
+  journal_group_add radio dialout
+  grep -q '^usermod -aG dialout tester$' "$STUB_LOG"
+}
+
+@test "apt_source installs both files, undo removes them" {
+  export XX_APT_DIR="$SB/apt"
+  printf 'S' > "$SB/x.sources"; printf 'K' > "$SB/x.gpg"
+  journal_apt_source radio foo "$SB/x.sources" "$SB/x.gpg"
+  [ "$(cat "$SB/apt/sources.list.d/foo.sources")" = S ]
+  [ "$(cat "$SB/apt/keyrings/foo.gpg")" = K ]
+  [ "$(rows radio)" = 2 ]
+  journal_undo radio
+  [ ! -e "$SB/apt/sources.list.d/foo.sources" ]
+  [ ! -e "$SB/apt/keyrings/foo.gpg" ]
+}
+
+@test "apt_source restores a pre-existing sources file on undo" {
+  export XX_APT_DIR="$SB/apt"
+  mkdir -p "$SB/apt/sources.list.d"
+  printf 'OLD' > "$SB/apt/sources.list.d/foo.sources"
+  printf 'S' > "$SB/x.sources"; printf 'K' > "$SB/x.gpg"
+  journal_apt_source radio foo "$SB/x.sources" "$SB/x.gpg"
+  journal_undo radio
+  [ "$(cat "$SB/apt/sources.list.d/foo.sources")" = OLD ]
+  [ ! -e "$SB/apt/keyrings/foo.gpg" ]
+}
+
+@test "cmd runs do, journals once, undo runs the undo-cmd" {
+  journal_cmd harden "echo did >> '$SB/out'" "echo undid >> '$SB/out'"
+  journal_cmd harden "echo did >> '$SB/out'" "echo undid >> '$SB/out'"
+  [ "$(rows harden)" = 1 ]
+  journal_undo harden
+  [ "$(cat "$SB/out")" = "$(printf 'did\nundid')" ]
+}
+
+@test "cmd whose do-cmd fails is not journaled" {
+  run --separate-stderr journal_cmd harden "false" "echo x"
+  assert_failure
+  [ "$(rows)" = 0 ]
+}
+
+@test "undo of one scope leaves other scopes intact" {
+  journal_group_add radio dialout
+  journal_cmd harden "true" "echo u >> '$SB/h'"
+  journal_undo harden
+  [ "$(rows radio)" = 1 ]
+  [ "$(rows harden)" = 0 ]
+  ! grep -q gpasswd "$STUB_LOG"
+}
+
+@test "undo replays newest first" {
+  journal_cmd install "true" "echo one >> '$SB/o'"
+  journal_cmd install "echo second" "echo two >> '$SB/o'"
+  journal_undo install
+  [ "$(cat "$SB/o")" = "$(printf 'two\none')" ]
+}
+
+@test "a failing undo step stops, keeps its row and older rows, and is re-runnable" {
+  journal_group_add install dialout
+  journal_cmd install "true" "echo ran >> '$SB/o'"
+  journal_cmd install "echo b" "exit 3"
+  run --separate-stderr journal_undo install
+  assert_failure
+  [ ! -e "$SB/o" ]
+  [ "$(rows install)" = 3 ]
+  # fix the problem: rewrite the failing undo-cmd so it works, then rerun
+  sed -i 's/exit 3/true/' "$XX_STATE_DIR/journal.tsv"
+  journal_undo install
+  [ "$(rows)" = 0 ]
+  [ "$(cat "$SB/o")" = ran ]
+  grep -q '^gpasswd -d tester dialout$' "$STUB_LOG"
+}
+
+@test "partial failure keeps entries already undone removed" {
+  export GPASSWD_STUB_FAIL=1
+  journal_group_add install dialout
+  journal_cmd install "true" "echo ran >> '$SB/o'"
+  run --separate-stderr journal_undo install
+  assert_failure
+  [ "$(cat "$SB/o")" = ran ]
+  [ "$(rows install)" = 1 ]
+  [ "$(journal_list install | cut -f3)" = group ]
+}
+
+@test "paths with spaces survive the TSV round trip" {
+  printf 'orig' > "$SB/a b.conf"; printf 'new' > "$SB/s s"
+  journal_file_install radio "$SB/s s" "$SB/a b.conf"
+  [ "$(journal_list radio | awk -F'\t' '{print NF" "$4}')" = "5 $SB/a b.conf" ]
+  journal_undo radio
+  [ "$(cat "$SB/a b.conf")" = orig ]
+}
+
+@test "tabs and newlines in arguments are rejected loudly" {
+  printf 'x' > "$SB/s"
+  run --separate-stderr journal_file_install radio "$SB/s" "$SB/a"$'\t'"b"
+  assert_failure
+  [[ "$stderr" == *"tab"* ]]
+  run --separate-stderr journal_cmd radio $'echo a\tb' "true"
+  assert_failure
+  run --separate-stderr journal_cmd radio $'echo a\nb' "true"
+  assert_failure
+  [ "$(rows)" = 0 ]
+}
+
+@test "unknown scope is rejected" {
+  run --separate-stderr journal_group_add bogus dialout
+  assert_failure
+  run --separate-stderr journal_undo bogus
+  assert_failure
+}
+
+@test "journal_list filters by scope and undo on empty journal succeeds" {
+  run journal_undo radio
+  assert_success
+  journal_group_add radio dialout
+  journal_cmd harden "true" "true"
+  [ "$(rows)" = 2 ]
+  [ "$(rows radio)" = 1 ]
+  [ "$(journal_list radio | cut -f2)" = radio ]
+}

@@ -1,0 +1,7 @@
+#!/bin/bash
+# id stub: -un -> $ID_STUB_USER (default tester); -nG -> $ID_STUB_GROUPS (default "tester users").
+case "$*" in
+  *-un*) echo "${ID_STUB_USER:-tester}" ;;
+  *-nG*) echo "${ID_STUB_GROUPS:-tester users}" ;;
+  *) echo "uid=1000(${ID_STUB_USER:-tester})" ;;
+esac

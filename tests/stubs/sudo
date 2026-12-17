@@ -1,0 +1,4 @@
+#!/bin/bash
+# sudo stub: logs argv, then runs the command directly (tests run in a sandbox).
+printf 'sudo %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+exec "$@"
