@@ -1,0 +1,4 @@
+Command stubs for tests. setup_sandbox (tests/helpers.bash) prepends this
+directory to PATH. Each stub appends its argv to the file named by
+"stub_log" ($STUB_LOG) and then exits 0 unless a test overrides it.
+Tests are exempt from dev/lint, so stubs may ignore errors.

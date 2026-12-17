@@ -1,0 +1,26 @@
+# Shared bats helpers. Load from a test with: load '../helpers'
+REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+export REPO_ROOT
+
+load "$REPO_ROOT/tests/lib/bats-support/load"
+load "$REPO_ROOT/tests/lib/bats-assert/load"
+
+# Path of the file the command stubs append their argv to.
+stub_log() {
+  printf '%s\n' "$BATS_TEST_TMPDIR/stub.log"
+}
+
+# Isolate HOME/XDG under the per-test tmp dir and put the stubs first on PATH.
+setup_sandbox() {
+  export HOME="$BATS_TEST_TMPDIR/home"
+  export XDG_CONFIG_HOME="$HOME/.config"
+  export XDG_DATA_HOME="$HOME/.local/share"
+  export XDG_STATE_HOME="$HOME/.local/state"
+  export XDG_CACHE_HOME="$HOME/.cache"
+  mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
+  STUB_LOG="$(stub_log)"
+  export STUB_LOG
+  : > "$STUB_LOG"
+  PATH="$REPO_ROOT/tests/stubs:$PATH"
+  export PATH
+}

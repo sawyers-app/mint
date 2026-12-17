@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Lint: ShellCheck on shell files, then forbid "|| true" without "# allow-fail:".
+# Usage: dev/lint [file...]   (no args: lib/ apps.sh bin/ cmd/ dev/ install.sh; tests/ exempt)
+set -Eeuo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+
+is_shell() {
+  case "$1" in *.sh|*.bash) return 0 ;; esac
+  head -n1 "$1" 2>/dev/null | grep -Eq '^#!.*(bash|/sh|env sh)'
+}
+
+files=()
+if (($# > 0)); then
+  files=("$@")
+else
+  for p in lib apps.sh bin cmd dev install.sh; do
+    if [[ -d $p ]]; then
+      while IFS= read -r f; do
+        is_shell "$f" && files+=("$f")
+      done < <(find "$p" -type f | sort)
+    elif [[ -f $p ]]; then
+      files+=("$p")
+    fi
+  done
+fi
+
+if ((${#files[@]} == 0)); then
+  echo "lint: no shell files to check"
+  exit 0
+fi
+
+rc=0
+shellcheck -x "${files[@]}" || rc=1
+
+# allow-fail marker rule: "|| true" must carry "# allow-fail: <reason>".
+bad="$(grep -nE '\|\|[[:space:]]*true([^[:alnum:]_]|$)' "${files[@]}" | grep -v '# allow-fail:' || test $? -eq 1)"
+if [[ -n $bad ]]; then
+  echo "lint: '|| true' swallows errors; add '# allow-fail: <reason>' or handle the error:" >&2
+  echo "$bad" >&2
+  rc=1
+fi
+exit "$rc"
