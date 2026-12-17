@@ -1,0 +1,9 @@
+#!/bin/bash
+# apt-get stub: logs argv. APT_STUB_OUT=text is printed; APT_STUB_RC=n sets the exit code.
+# APT_STUB_RC_FOR=<word> limits the failure to calls whose argv contains the word (e.g. update).
+printf 'apt-get %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+if [ -n "${APT_STUB_RC_FOR:-}" ]; then
+  case " $* " in *" $APT_STUB_RC_FOR "*) ;; *) exit 0 ;; esac
+fi
+[ -z "${APT_STUB_OUT:-}" ] || printf '%s\n' "$APT_STUB_OUT"
+exit "${APT_STUB_RC:-0}"

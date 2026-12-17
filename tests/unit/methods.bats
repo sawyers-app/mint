@@ -1,0 +1,442 @@
+#!/usr/bin/env bats
+load '../helpers'
+bats_require_minimum_version 1.5.0
+
+setup() {
+  setup_sandbox
+  source "$REPO_ROOT/lib/brand.sh"
+  source "$REPO_ROOT/lib/core.sh"
+  source "$REPO_ROOT/lib/ui.sh"
+  source "$REPO_ROOT/lib/journal.sh"
+  source "$REPO_ROOT/lib/download.sh"
+  source "$REPO_ROOT/lib/catalog.sh"
+  source "$REPO_ROOT/lib/methods.sh"
+  xx_paths_init
+  log_init
+  export USER=tester XX_UI=plain
+  export XX_OPT_DIR="$BATS_TEST_TMPDIR/opt"
+  export XX_STOW_TARGET="$BATS_TEST_TMPDIR/usr-local"
+  export XX_APT_DIR="$BATS_TEST_TMPDIR/apt"
+  export XX_FAIL_FILE="$BATS_TEST_TMPDIR/fail-class"
+  FX="$REPO_ROOT/tests/fixtures"
+  U="https://example.test"
+}
+
+sha() { sha256sum "$FX/$1" | cut -d' ' -f1; }
+
+# cat_from <app lines...>: write a one-off catalog and load it.
+cat_from() {
+  printf '%s\n' "$@" > "$BATS_TEST_TMPDIR/apps.sh"
+  cat_load "$BATS_TEST_TMPDIR/apps.sh"
+}
+
+fail_file_class() { cat "$XX_FAIL_FILE"; }
+
+# --- dispatch and failure plumbing ---------------------------------------
+
+@test "a defined <id>::install override is called instead of the generic" {
+  cat_from 'app foo name="Foo" cat=utilities platform=none easy=no method=apt pkg=foo desc="d"'
+  foo::install() { echo override-ran > "$BATS_TEST_TMPDIR/ov"; }
+  method_install foo
+  [ "$(cat "$BATS_TEST_TMPDIR/ov")" = override-ran ]
+  run grep -c apt-get "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "override check and remove take precedence too" {
+  cat_from 'app foo name="Foo" cat=utilities platform=none easy=no method=apt pkg=foo desc="d"'
+  foo::check() { return 0; }
+  foo::remove() { echo rm-ran > "$BATS_TEST_TMPDIR/ov"; }
+  method_check foo
+  method_remove foo
+  [ "$(cat "$BATS_TEST_TMPDIR/ov")" = rm-ran ]
+}
+
+@test "an override that fails without a class is classed unknown" {
+  cat_from 'app foo name="Foo" cat=utilities platform=none easy=no method=config desc="d"'
+  foo::install() { return 3; }
+  run method_install foo
+  [ "$status" -ne 0 ]
+  method_install foo || true  # re-run unwrapped so XX_FAIL_CLASS is visible here
+  [ "$XX_FAIL_CLASS" = unknown ]
+  [ "$(fail_file_class)" = unknown ]
+}
+
+@test "method_fail logs, sets the class, writes the fail file, returns 1" {
+  run --separate-stderr method_fail build "It broke."
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = build ]
+  [[ "$stderr" == *"It broke."* ]]
+}
+
+# --- apt -----------------------------------------------------------------
+
+@test "apt install runs apt-get install -y with a noninteractive frontend" {
+  cat_from 'app wsjtx name="WSJT-X" cat=digital platform=hf-digital easy=yes method=apt pkg="wsjtx wsjtx-doc" desc="d"'
+  method_install wsjtx
+  grep -qx 'sudo DEBIAN_FRONTEND=noninteractive apt-get install -y wsjtx wsjtx-doc' "$STUB_LOG"
+}
+
+@test "apt index refresh runs once per hour via the stamp file" {
+  cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg=a desc="d"' \
+           'app b name="B" cat=digital platform=none easy=no method=apt pkg=b desc="d"'
+  method_install a
+  method_install b
+  [ "$(grep -c '^apt-get update' "$STUB_LOG")" = 1 ]
+  [ -f "$XX_STATE_DIR/apt-updated" ]
+  touch -d '2 hours ago' "$XX_STATE_DIR/apt-updated"
+  method_install b
+  [ "$(grep -c '^apt-get update' "$STUB_LOG")" = 2 ]
+}
+
+@test "apt failures are classified: lock" {
+  cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg=a desc="d"'
+  APT_STUB_RC_FOR=install APT_STUB_RC=100 APT_STUB_OUT="E: Could not get lock /var/lib/dpkg/lock-frontend" run method_install a
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = apt_lock ]
+}
+
+@test "apt failures are classified: dpkg interrupted" {
+  cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg=a desc="d"'
+  APT_STUB_RC_FOR=install APT_STUB_RC=100 APT_STUB_OUT="E: dpkg was interrupted, you must manually run 'dpkg --configure -a'" run method_install a
+  [ "$(fail_file_class)" = dpkg_interrupted ]
+}
+
+@test "apt failures are classified: unable to locate package is unsupported" {
+  cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg=a desc="d"'
+  APT_STUB_RC_FOR=install APT_STUB_RC=100 APT_STUB_OUT="E: Unable to locate package a" run method_install a
+  [ "$(fail_file_class)" = unsupported ]
+}
+
+@test "other apt failures are dependency" {
+  cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg=a desc="d"'
+  APT_STUB_RC_FOR=install APT_STUB_RC=100 APT_STUB_OUT="E: Unmet dependencies." run method_install a
+  [ "$(fail_file_class)" = dependency ]
+}
+
+@test "apt check needs every package installed" {
+  cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg="p1 p2" desc="d"'
+  DPKG_STUB_INSTALLED="p1" run method_check a
+  [ "$status" -ne 0 ]
+  DPKG_STUB_INSTALLED="p1 p2" run method_check a
+  [ "$status" -eq 0 ]
+}
+
+@test "apt remove runs apt-get remove -y" {
+  cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg="p1 p2" desc="d"'
+  method_remove a
+  grep -qx 'sudo apt-get remove -y p1 p2' "$STUB_LOG"
+}
+
+# --- deb -----------------------------------------------------------------
+
+deb_cat() {
+  cat_from "app d name=\"D\" cat=utilities platform=none easy=no method=deb ver=1.0 url=\"$U/good.deb\" sha256=\"${1:-$(sha good.deb)}\" ${2:-} desc=\"d\""
+}
+
+@test "deb downloads then runs apt-get install -y ./file.deb" {
+  deb_cat "" 'pkg=dpkg-demo'
+  method_install d
+  grep -q 'apt-get install -y ./good.deb' "$STUB_LOG"
+}
+
+@test "deb with a wrong checksum fails with class checksum and installs nothing" {
+  deb_cat "$(printf '0%.0s' $(seq 64))" 'pkg=x'
+  run method_install d
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = checksum ]
+  run grep -c 'apt-get install' "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "deb download network failure maps to class network" {
+  deb_cat "" 'pkg=x'
+  CURL_STUB_RC=6 run method_install d
+  [ "$(fail_file_class)" = network ]
+}
+
+@test "deb check uses dpkg-query on pkg when set" {
+  deb_cat "" 'pkg=dpkg-demo'
+  DPKG_STUB_INSTALLED="dpkg-demo" run method_check d
+  [ "$status" -eq 0 ]
+  run method_check d
+  [ "$status" -ne 0 ]
+}
+
+@test "deb check falls back to command -v bin" {
+  deb_cat "" 'bin=sh'
+  run method_check d
+  [ "$status" -eq 0 ]
+  deb_cat "" 'bin=no-such-binary-xyz'
+  run method_check d
+  [ "$status" -ne 0 ]
+}
+
+@test "deb check with neither pkg nor bin is unsupported" {
+  deb_cat ""
+  run --separate-stderr method_check d
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = unsupported ]
+  [[ "$stderr" == *pkg* ]]
+}
+
+# --- apt-repo ------------------------------------------------------------
+
+repo_cat() {
+  cat_from "app r name=\"R\" cat=utilities platform=none easy=no method=apt-repo pkg=rpkg key_url=\"$U/repo-key.asc\" key_fpr=\"AAAA BBBB 1111\" sources=\"Types: deb\nURIs: https://repo.example/apt\nSuites: stable\nComponents: main\" desc=\"d\""
+}
+
+@test "apt-repo key fingerprint mismatch fails with class checksum and writes no sources file" {
+  repo_cat
+  GPG_STUB_FPR=FFFFFFFF run method_install r
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = checksum ]
+  [ ! -e "$XX_APT_DIR/sources.list.d/r.sources" ]
+  [ ! -e "$XX_APT_DIR/keyrings/r.gpg" ]
+  run grep -c 'apt-get install' "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "apt-repo with a matching fingerprint installs key, sources, refreshes, installs pkg" {
+  repo_cat
+  GPG_STUB_FPR=AAAABBBB1111 method_install r
+  [ -f "$XX_APT_DIR/keyrings/r.gpg" ]
+  grep -q '^URIs: https://repo.example/apt' "$XX_APT_DIR/sources.list.d/r.sources"
+  grep -q "^Signed-By: $XX_APT_DIR/keyrings/r.gpg" "$XX_APT_DIR/sources.list.d/r.sources"
+  grep -q 'gpg --show-keys --with-colons' "$STUB_LOG"
+  grep -q 'apt-get update' "$STUB_LOG"
+  grep -q 'apt-get install -y rpkg' "$STUB_LOG"
+  [ "$(journal_list install | wc -l)" = 2 ]
+}
+
+# --- flatpak -------------------------------------------------------------
+
+@test "flatpak adds the user flathub remote when missing and installs with --user" {
+  cat_from 'app f name="F" cat=utilities platform=none easy=no method=flatpak pkg=org.example.F desc="d"'
+  method_install f
+  grep -q 'flatpak remote-add --user --if-not-exists flathub' "$STUB_LOG"
+  grep -qx 'flatpak install --user -y --noninteractive flathub org.example.F' "$STUB_LOG"
+}
+
+@test "flatpak does not re-add an existing flathub remote" {
+  cat_from 'app f name="F" cat=utilities platform=none easy=no method=flatpak pkg=org.example.F desc="d"'
+  FLATPAK_STUB_REMOTES="flathub" method_install f
+  run grep -c 'remote-add' "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "flatpak check uses flatpak info --user; remove uninstalls --user" {
+  cat_from 'app f name="F" cat=utilities platform=none easy=no method=flatpak pkg=org.example.F desc="d"'
+  FLATPAK_STUB_INSTALLED="org.example.F" method_check f
+  grep -qx 'flatpak info --user org.example.F' "$STUB_LOG"
+  run method_check f
+  [ "$status" -ne 0 ]
+  method_remove f
+  grep -qx 'flatpak uninstall --user -y --noninteractive org.example.F' "$STUB_LOG"
+}
+
+# --- appimage ------------------------------------------------------------
+
+appimage_cat() {
+  cat_from "app Demo name=\"Demo App\" cat=utilities platform=none easy=no method=appimage ver=1.0 url=\"$U/Demo-1.0.AppImage\" sha256=\"$(sha Demo-1.0.AppImage)\" desc=\"A demo\""
+}
+
+@test "appimage installs executable file, desktop entry, and libfuse2t64" {
+  appimage_cat
+  method_install Demo
+  f="$HOME/Applications/DemoApp.AppImage"
+  [ -x "$f" ]
+  d="$HOME/.local/share/applications/Demo.desktop"
+  grep -qx "Exec=$f" "$d"
+  grep -qx 'Name=Demo App' "$d"
+  grep -qx 'Comment=A demo' "$d"
+  grep -qx 'Categories=HamRadio;Network;' "$d"
+  grep -q 'apt-get install -y libfuse2t64' "$STUB_LOG"
+  method_check Demo
+}
+
+@test "appimage remove deletes the file and the desktop entry" {
+  appimage_cat
+  method_install Demo
+  method_remove Demo
+  [ ! -e "$HOME/Applications/DemoApp.AppImage" ]
+  [ ! -e "$HOME/.local/share/applications/Demo.desktop" ]
+  run method_check Demo
+  [ "$status" -ne 0 ]
+}
+
+# --- tarball -------------------------------------------------------------
+
+tarball_cat() {
+  cat_from "app tool name=\"Tool\" cat=utilities platform=none easy=no method=tarball ver=1.0 bin=tool url=\"$U/tool-1.0.tar.gz\" sha256=\"$(sha tool-1.0.tar.gz)\" desc=\"d\""
+}
+
+@test "tarball extracts without the top-level dir and links bin" {
+  tarball_cat
+  method_install tool
+  [ -x "$HOME/.local/opt/tool-1.0/bin/tool" ]
+  [ -L "$HOME/.local/bin/tool" ]
+  [ "$(readlink "$HOME/.local/bin/tool")" = "$HOME/.local/opt/tool-1.0/bin/tool" ]
+  method_check tool
+}
+
+@test "tarball remove deletes the dir and the link" {
+  tarball_cat
+  method_install tool
+  method_remove tool
+  [ ! -e "$HOME/.local/opt/tool-1.0" ]
+  [ ! -e "$HOME/.local/bin/tool" ]
+}
+
+# --- pipx ----------------------------------------------------------------
+
+@test "pipx installs pkg==ver (and pipx itself when missing)" {
+  cat_from 'app p name="P" cat=utilities platform=none easy=no method=pipx pkg=cool-tool ver=2.1 desc="d"'
+  method_install p
+  grep -qx 'pipx install cool-tool==2.1' "$STUB_LOG"
+}
+
+@test "pipx check reads pipx list --short for 'pkg ver'" {
+  cat_from 'app p name="P" cat=utilities platform=none easy=no method=pipx pkg=cool-tool ver=2.1 desc="d"'
+  PIPX_STUB_LIST="other 1.0\ncool-tool 2.1" run method_check p
+  [ "$status" -eq 0 ]
+  grep -qx 'pipx list --short' "$STUB_LOG"
+  PIPX_STUB_LIST="cool-tool 2.0" run method_check p
+  [ "$status" -ne 0 ]
+  method_remove p
+  grep -qx 'pipx uninstall cool-tool' "$STUB_LOG"
+}
+
+# --- source --------------------------------------------------------------
+
+source_cat() {
+  cat_from "app hello name=\"Hello\" cat=utilities platform=none easy=no method=source ver=1.0 url=\"$U/hello-1.0.tar.gz\" sha256=\"$(sha hello-1.0.tar.gz)\" build_deps=\"gcc make\" build='${1:-mkdir -p \"\$DESTDIR\$PREFIX/bin\" && cp hello \"\$DESTDIR\$PREFIX/bin/hello\"}' desc=\"d\""
+}
+
+@test "source build lands under /opt/<id>-<ver>, is stowed, and is journaled" {
+  source_cat
+  method_install hello
+  [ -x "$XX_OPT_DIR/hello-1.0/bin/hello" ]
+  grep -q "stow -d $XX_OPT_DIR -t $XX_STOW_TARGET hello-1.0" "$STUB_LOG"
+  grep -q 'apt-get install -y gcc make' "$STUB_LOG"
+  journal_list install | grep -q 'stow -D'
+  method_check hello
+}
+
+@test "source build runs as the user, not through sudo" {
+  source_cat 'id -u > "$HOME/build-uid"; mkdir -p "$DESTDIR$PREFIX"'
+  method_install hello
+  [ -f "$HOME/build-uid" ]
+  ! grep -q 'sudo bash -c' "$STUB_LOG"
+}
+
+@test "source build failure is class build and nothing is stowed" {
+  source_cat 'false'
+  run method_install hello
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = build ]
+  [ ! -e "$XX_OPT_DIR/hello-1.0" ]
+  run grep -c '^stow\|^sudo stow' "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "source build that stages nothing is class build" {
+  source_cat 'true'
+  run method_install hello
+  [ "$(fail_file_class)" = build ]
+}
+
+@test "source remove unstows, deletes the opt dir, and drops the journal row" {
+  source_cat
+  method_install hello
+  method_remove hello
+  [ ! -e "$XX_OPT_DIR/hello-1.0" ]
+  grep -q "stow -D -d $XX_OPT_DIR" "$STUB_LOG"
+  [ "$(journal_list install | wc -l)" = 0 ]
+}
+
+# --- script / manual / bookmark / config --------------------------------
+
+@test "script downloads then runs it with bash, never piped" {
+  cat_from "app s name=\"S\" cat=utilities platform=none easy=no method=script ver=1.0 url=\"$U/setup-1.0.sh\" sha256=\"$(sha setup-1.0.sh)\" bin=sh desc=\"d\""
+  method_install s
+  [ -f "$HOME/script-ran" ]
+}
+
+@test "manual with empty input is user_skipped" {
+  cat_from 'app m name="M" cat=winlink platform=none easy=no method=manual hint="Get it from the author" desc="d"'
+  printf '\n' | { method_install m || true; }
+  [ "$(fail_file_class)" = user_skipped ]
+}
+
+@test "manual copies a valid file into the download cache" {
+  cat_from 'app m name="M" cat=winlink platform=none easy=no method=manual hint="Get it from the author" desc="d"'
+  printf 'payload' > "$BATS_TEST_TMPDIR/user.bin"
+  printf '%s\n' "$BATS_TEST_TMPDIR/user.bin" | method_install m
+  [ "$(cat "$XX_CACHE_DIR/downloads/user.bin")" = payload ]
+}
+
+@test "manual with a missing file is user_skipped" {
+  cat_from 'app m name="M" cat=winlink platform=none easy=no method=manual hint="Get it" desc="d"'
+  printf '%s\n' "$BATS_TEST_TMPDIR/nope" | { method_install m || true; }
+  [ "$(fail_file_class)" = user_skipped ]
+}
+
+bm_cat() {
+  cat_from 'app bm name="Cool Site" cat=utilities platform=none easy=no method=bookmark url="https://cool.example/?a=1&b=2" desc="d"' \
+           'app bm2 name="Other" cat=utilities platform=none easy=no method=bookmark url="https://other.example/" desc="d"'
+}
+
+@test "bookmark is idempotent and prints the import note once" {
+  bm_cat
+  f="$XDG_DATA_HOME/$XX_NAME/bookmarks.html"
+  run method_install bm
+  [[ "$output" == *"import"* ]]
+  run method_install bm
+  [[ "$output" != *"import"* ]]
+  run method_install bm2
+  [[ "$output" != *"import"* ]]
+  [ "$(grep -c 'cool.example' "$f")" = 1 ]
+  [ "$(grep -c 'other.example' "$f")" = 1 ]
+  grep -q 'NETSCAPE-Bookmark-file-1' "$f"
+  grep -q 'a=1&amp;b=2' "$f"
+  method_check bm
+}
+
+@test "bookmark remove drops only its entry" {
+  bm_cat
+  method_install bm
+  method_install bm2
+  method_remove bm
+  f="$XDG_DATA_HOME/$XX_NAME/bookmarks.html"
+  ! grep -q 'cool.example' "$f"
+  grep -q 'other.example' "$f"
+  run method_check bm
+  [ "$status" -ne 0 ]
+}
+
+@test "config install, check, remove are no-ops that succeed" {
+  cat_from 'app c name="C" cat=utilities platform=none easy=no method=config desc="d"'
+  method_install c
+  method_check c
+  method_remove c
+}
+
+# --- i386 ----------------------------------------------------------------
+
+@test "i386=yes adds the architecture once, journaled, then refreshes apt" {
+  cat_from 'app w name="W" cat=utilities platform=none easy=no method=apt pkg=w i386=yes desc="d"'
+  method_install w
+  grep -q 'dpkg --add-architecture i386' "$STUB_LOG"
+  journal_list install | grep -q 'dpkg --remove-architecture i386'
+  # second install: the journal row exists, so no second add
+  method_install w
+  [ "$(grep -c '^dpkg --add-architecture i386' "$STUB_LOG")" = 1 ]
+}
+
+@test "i386=yes skips the add when the architecture is already present" {
+  cat_from 'app w name="W" cat=utilities platform=none easy=no method=apt pkg=w i386=yes desc="d"'
+  DPKG_STUB_ARCHS="i386" method_install w
+  run grep -c 'add-architecture' "$STUB_LOG"
+  [ "$output" = 0 ]
+}

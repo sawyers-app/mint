@@ -1,0 +1,12 @@
+#!/bin/bash
+# gpg stub: logs argv. --show-keys prints a fpr record for $GPG_STUB_FPR;
+# --dearmor -o <out> <in> copies in to out.
+printf 'gpg %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+case "$1" in
+  --show-keys)
+    printf 'pub:-:255:22:AAAA:1700000000:::-:::scESC::::::23::0:\n'
+    printf 'fpr:::::::::%s:\n' "${GPG_STUB_FPR:-0000000000000000000000000000000000000000}" ;;
+  --dearmor)
+    [ "$2" = -o ] && cp "$4" "$3" ;;
+esac
+exit 0

@@ -1,0 +1,13 @@
+#!/bin/bash
+# flatpak stub: logs argv. `remotes` prints $FLATPAK_STUB_REMOTES; `info` succeeds only for
+# refs listed in $FLATPAK_STUB_INSTALLED; everything else exits 0.
+printf 'flatpak %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+case "$1" in
+  remotes) [ -z "${FLATPAK_STUB_REMOTES:-}" ] || printf '%s\n' $FLATPAK_STUB_REMOTES ;;
+  info)
+    case " ${FLATPAK_STUB_INSTALLED:-} " in
+      *" ${*: -1} "*) ;;
+      *) exit 1 ;;
+    esac ;;
+esac
+exit 0
