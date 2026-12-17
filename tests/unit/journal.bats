@@ -76,9 +76,10 @@ rows() { journal_list "${1:-}" | wc -l | tr -d ' '; }
   export ID_STUB_GROUPS="tester dialout users"
   journal_group_add radio dialout
   [ "$(rows)" = 0 ]
-  ! grep -q usermod "$STUB_LOG"
+  [ -s "$STUB_LOG" ]
+  run ! grep -q usermod "$STUB_LOG"
   journal_undo radio
-  ! grep -q gpasswd "$STUB_LOG"
+  run ! grep -q gpasswd "$STUB_LOG"
 }
 
 @test "group_add does not match a group by substring" {
@@ -130,7 +131,8 @@ rows() { journal_list "${1:-}" | wc -l | tr -d ' '; }
   journal_undo harden
   [ "$(rows radio)" = 1 ]
   [ "$(rows harden)" = 0 ]
-  ! grep -q gpasswd "$STUB_LOG"
+  [ -s "$STUB_LOG" ]
+  run ! grep -q gpasswd "$STUB_LOG"
 }
 
 @test "undo replays newest first" {
@@ -159,6 +161,7 @@ rows() { journal_list "${1:-}" | wc -l | tr -d ' '; }
 @test "partial failure keeps entries already undone removed" {
   export GPASSWD_STUB_FAIL=1
   journal_group_add install dialout
+  export GETENT_STUB_LINE="dialout:x:20:tester"
   journal_cmd install "true" "echo ran >> '$SB/o'"
   run --separate-stderr journal_undo install
   assert_failure
@@ -202,4 +205,63 @@ rows() { journal_list "${1:-}" | wc -l | tr -d ' '; }
   [ "$(rows)" = 2 ]
   [ "$(rows radio)" = 1 ]
   [ "$(journal_list radio | cut -f2)" = radio ]
+}
+
+@test "awk failure leaves journal.tsv unchanged and returns non-zero" {
+  journal_cmd harden "true" "echo u"
+  before="$(cat "$XX_STATE_DIR/journal.tsv")"
+  mkdir "$BATS_TEST_TMPDIR/failbin"
+  printf '#!/bin/sh\nexit 1\n' > "$BATS_TEST_TMPDIR/failbin/awk"
+  chmod 755 "$BATS_TEST_TMPDIR/failbin/awk"
+  PATH="$BATS_TEST_TMPDIR/failbin:$PATH" run --separate-stderr journal_undo harden
+  assert_failure
+  [ "$(cat "$XX_STATE_DIR/journal.tsv")" = "$before" ]
+  run ls "$XX_STATE_DIR"
+  refute_output --partial tmp
+}
+
+@test "backslash commands are journaled once and undo removes the row" {
+  journal_cmd harden "echo 'a\\.b' >> '$SB/bs'" "echo 'x\\.y' >> '$SB/bs'"
+  journal_cmd harden "echo 'a\\.b' >> '$SB/bs'" "echo 'x\\.y' >> '$SB/bs'"
+  [ "$(rows harden)" = 1 ]
+  journal_undo harden
+  [ "$(rows)" = 0 ]
+  [ "$(wc -l < "$SB/bs" | tr -d ' ')" = 2 ]
+}
+
+@test "group already in the group database (not yet active) is not ours" {
+  export GETENT_STUB_LINE="dialout:x:20:other,tester"
+  journal_group_add radio dialout
+  [ "$(rows)" = 0 ]
+  [ -s "$STUB_LOG" ]
+  run ! grep -q usermod "$STUB_LOG"
+}
+
+@test "file_install refuses a dest owned by another scope" {
+  printf 'a' > "$SB/s"
+  journal_file_install radio "$SB/s" "$SB/t"
+  run --separate-stderr journal_file_install harden "$SB/s" "$SB/t"
+  assert_failure
+  [[ "$stderr" == *"radio"* ]]
+  [ "$(rows harden)" = 0 ]
+  [ "$(rows radio)" = 1 ]
+}
+
+@test "undo of a group the user already left succeeds" {
+  export GPASSWD_STUB_FAIL=1
+  journal_group_add radio dialout
+  run --separate-stderr journal_undo radio
+  assert_success
+  [ "$(rows)" = 0 ]
+}
+
+@test "failed install leaves no journal row" {
+  printf 'orig' > "$SB/t"; printf 'n' > "$SB/s"
+  mkdir "$BATS_TEST_TMPDIR/failbin"
+  printf '#!/bin/sh\nexit 1\n' > "$BATS_TEST_TMPDIR/failbin/install"
+  chmod 755 "$BATS_TEST_TMPDIR/failbin/install"
+  PATH="$BATS_TEST_TMPDIR/failbin:$PATH" run --separate-stderr journal_file_install radio "$SB/s" "$SB/t"
+  assert_failure
+  [ "$(rows)" = 0 ]
+  [ "$(cat "$SB/t")" = orig ]
 }

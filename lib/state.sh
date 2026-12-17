@@ -36,13 +36,15 @@ state_set() {
   fi
   f="$(_state_file)"
   tmp="$f.tmp.$$"
-  {
-    if [ -f "$f" ]; then
-      awk -F'\t' -v id="$id" '$1 != id' "$f"
-    fi
-    printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$ver" "$method" "$status" "$(date +%s)"
-  } > "$tmp"
-  mv -f "$tmp" "$f"
+  if [ -f "$f" ]; then
+    XX_S_ID="$id" awk -F'\t' '$1 != ENVIRON["XX_S_ID"]' "$f" > "$tmp" \
+      || { rm -f "$tmp"; log_error "Could not update the state file. Check free disk space and retry."; return 1; }
+  else
+    : > "$tmp"
+  fi
+  printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$ver" "$method" "$status" "$(date +%s)" >> "$tmp" \
+    || { rm -f "$tmp"; log_error "Could not update the state file. Check free disk space and retry."; return 1; }
+  mv -f "$tmp" "$f" || { rm -f "$tmp"; log_error "Could not update the state file. Check free disk space and retry."; return 1; }
 }
 
 # state_get <id> <field>: print one field (id|ver|method|status|epoch); rc 1 if no row.
@@ -54,7 +56,7 @@ state_get() {
   esac
   f="$(_state_file)"
   [ -f "$f" ] || return 1
-  out="$(awk -F'\t' -v id="$id" -v c="$col" '$1 == id { print $c; found = 1; exit } END { exit !found }' "$f")" || return 1
+  out="$(XX_S_ID="$id" awk -F'\t' -v c="$col" '$1 == ENVIRON["XX_S_ID"] { print $c; found = 1; exit } END { exit !found }' "$f")" || return 1
   printf '%s\n' "$out"
 }
 

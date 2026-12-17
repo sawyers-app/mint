@@ -91,3 +91,14 @@ setup() {
   run state_is_current foo 1.0
   assert_failure
 }
+
+@test "state_set with a failing awk keeps the file and returns non-zero" {
+  state_set foo 1.0 apt ok
+  before="$(cat "$XX_STATE_DIR/state.tsv")"
+  mkdir "$BATS_TEST_TMPDIR/failbin"
+  printf '#!/bin/sh\nexit 1\n' > "$BATS_TEST_TMPDIR/failbin/awk"
+  chmod 755 "$BATS_TEST_TMPDIR/failbin/awk"
+  PATH="$BATS_TEST_TMPDIR/failbin:$PATH" run --separate-stderr state_set bar 2.0 apt ok
+  assert_failure
+  [ "$(cat "$XX_STATE_DIR/state.tsv")" = "$before" ]
+}

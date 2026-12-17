@@ -1,0 +1,5 @@
+#!/bin/bash
+# getent stub: `getent group X` prints $GETENT_STUB_LINE (default: none, rc 2 like a missing group).
+printf 'getent %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+[ -n "${GETENT_STUB_LINE:-}" ] || exit 2
+printf '%s\n' "$GETENT_STUB_LINE"

@@ -1,5 +1,6 @@
 #!/bin/bash
 # id stub: -un -> $ID_STUB_USER (default tester); -nG -> $ID_STUB_GROUPS (default "tester users").
+printf 'id %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 case "$*" in
   *-un*) echo "${ID_STUB_USER:-tester}" ;;
   *-nG*) echo "${ID_STUB_GROUPS:-tester users}" ;;

@@ -28,18 +28,29 @@ _journal_check_scope() {
 }
 
 # _journal_has <scope> <action> <arg1> [arg2]: 0 if a matching row exists.
+# Values go through ENVIRON, because awk -v would interpret backslash escapes.
 _journal_has() {
   local f
   f="$(_journal_file)"
   [ -f "$f" ] || return 1
-  awk -F'\t' -v s="$1" -v a="$2" -v a1="$3" -v a2="${4-}" -v chk2="$#" '
-    $2 == s && $3 == a && $4 == a1 && (chk2 < 4 || $5 == a2) { found = 1; exit }
+  XX_J_S="$1" XX_J_A="$2" XX_J_A1="$3" XX_J_A2="${4-}" XX_J_N="$#" awk -F'\t' '
+    $2 == ENVIRON["XX_J_S"] && $3 == ENVIRON["XX_J_A"] && $4 == ENVIRON["XX_J_A1"] \
+      && (ENVIRON["XX_J_N"] < 4 || $5 == ENVIRON["XX_J_A2"]) { found = 1; exit }
     END { exit !found }' "$f"
 }
 
-# _journal_append <scope> <action> <arg1> <arg2>
+# _journal_file_owner <dest>: print the scope that already journaled a file row for dest.
+_journal_file_owner() {
+  local f
+  f="$(_journal_file)"
+  [ -f "$f" ] || return 0
+  XX_J_A1="$1" awk -F'\t' '$3 == "file" && $4 == ENVIRON["XX_J_A1"] { print $2; exit }' "$f"
+}
+
+# _journal_append <scope> <action> <arg1> <arg2>: append a row; the row is left in _JOURNAL_LAST.
 _journal_append() {
-  printf '%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$1" "$2" "$3" "$4" >> "$(_journal_file)"
+  _JOURNAL_LAST="$(printf '%s\t%s\t%s\t%s\t%s' "$(date +%s)" "$1" "$2" "$3" "$4")"
+  printf '%s\n' "$_JOURNAL_LAST" >> "$(_journal_file)"
 }
 
 # _journal_remove_line <full line>: drop the first row equal to the line, atomically.
@@ -47,29 +58,47 @@ _journal_remove_line() {
   local f tmp
   f="$(_journal_file)"
   tmp="$f.tmp.$$"
-  awk -v line="$1" '!done && $0 == line { done = 1; next } { print }' "$f" > "$tmp"
-  mv -f "$tmp" "$f"
+  XX_J_LINE="$1" awk '!done && $0 == ENVIRON["XX_J_LINE"] { done = 1; next } { print }' "$f" > "$tmp" \
+    || { rm -f "$tmp"; log_error "Could not rewrite the journal. Check free disk space and retry."; return 1; }
+  mv -f "$tmp" "$f" || { rm -f "$tmp"; log_error "Could not update the journal. Check free disk space and retry."; return 1; }
 }
 
 # journal_file_install <scope> <src> <dest> [mode]
 # Backs up an existing dest (first time only), installs src over it with sudo.
 journal_file_install() {
-  local scope="${1:-}" src="${2:-}" dest="${3:-}" mode="${4:-0644}" backup="-" bdir
+  local scope="${1:-}" src="${2:-}" dest="${3:-}" mode="${4:-0644}" backup="-" bdir owner
   _journal_check_scope "$scope" || return 2
   _journal_check "$src" "$dest" "$mode" || return 2
   [ -f "$src" ] || { log_error "Journal: source file '$src' does not exist. Check the installer files are complete."; return 1; }
-  if ! _journal_has "$scope" file "$dest"; then
+  owner="$(_journal_file_owner "$dest")"
+  if [ -n "$owner" ] && [ "$owner" != "$scope" ]; then
+    log_error "$dest is already managed by the '$owner' changes. Undo those first (or choose a different file), then retry."
+    return 1
+  fi
+  if [ -z "$owner" ]; then
     if sudo test -e "$dest"; then
       bdir="$XX_STATE_DIR/backup/$scope"
       mkdir -p "$bdir"
       backup="$bdir/$(printf '%s' "$dest" | cksum | cut -d' ' -f1)-$(basename "$dest")"
       run_logged sudo cp -p "$dest" "$backup" || { log_error "Could not back up $dest. Free some disk space or check sudo, then retry."; return 1; }
     fi
-    run_logged sudo install -D -m "$mode" "$src" "$dest" || { log_error "Could not install $dest. Check sudo works ('sudo -v') and retry."; return 1; }
+    # Journal first: a crash mid-install must never leave an unjournaled change.
     _journal_append "$scope" file "$dest" "$backup"
+    if ! run_logged sudo install -D -m "$mode" "$src" "$dest"; then
+      _journal_remove_line "$_JOURNAL_LAST"
+      log_error "Could not install $dest. Check sudo works ('sudo -v') and retry."
+      return 1
+    fi
   else
     run_logged sudo install -D -m "$mode" "$src" "$dest" || { log_error "Could not update $dest. Check sudo works ('sudo -v') and retry."; return 1; }
   fi
+}
+
+# _journal_in_group_db <user> <group>: 0 if getent lists user as a member of group.
+_journal_in_group_db() {
+  local line
+  line="$(getent group "$2")" || return 1
+  printf '%s\n' "${line##*:}" | tr ',' '\n' | grep -qx -- "$1"
 }
 
 # journal_group_add <scope> <group>: add the current user to a group.
@@ -81,7 +110,8 @@ journal_group_add() {
   user="${USER:-$(id -un)}"
   _journal_check "$user" || return 2
   _journal_has "$scope" group "$group" "$user" && return 0
-  if id -nG "$user" | tr ' ' '\n' | grep -qx -- "$group"; then
+  # Session groups (id) miss memberships added but not yet active; check the group database too.
+  if id -nG "$user" | tr ' ' '\n' | grep -qx -- "$group" || _journal_in_group_db "$user" "$group"; then
     log_info "$user is already in group $group; nothing to journal."
     return 0
   fi
@@ -135,7 +165,13 @@ _journal_undo_one() {
         run_logged sudo cp -p "$3" "$2" && run_logged rm -f "$3"
       fi
       ;;
-    group) run_logged sudo gpasswd -d "$3" "$2" ;;
+    group)
+      if ! run_logged sudo gpasswd -d "$3" "$2"; then
+        # Already out of the group (removed by hand) counts as undone.
+        _journal_in_group_db "$3" "$2" && return 1
+        log_info "$3 is not in group $2; treating the undo as done."
+      fi
+      ;;
     cmd) run_logged bash -c "$3" ;;
     *) log_error "Journal: unknown action '$1' in journal.tsv."; return 1 ;;
   esac
@@ -151,7 +187,8 @@ journal_undo() {
   f="$(_journal_file)"
   [ -f "$f" ] || return 0
   snap="$f.undo.$$"
-  awk -F'\t' -v s="$scope" '$2 == s { a[n++] = $0 } END { for (i = n - 1; i >= 0; i--) print a[i] }' "$f" > "$snap"
+  awk -F'\t' -v s="$scope" '$2 == s { a[n++] = $0 } END { for (i = n - 1; i >= 0; i--) print a[i] }' "$f" > "$snap" \
+    || { rm -f "$snap"; log_error "Could not read the journal. Check free disk space and retry."; return 1; }
   while IFS= read -r line; do
     IFS=$'\t' read -r _ _ action a1 a2 <<< "$line"
     if ! _journal_undo_one "$action" "$a1" "$a2"; then
