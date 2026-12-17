@@ -1,0 +1,21 @@
+#!/bin/bash
+# curl stub: logs argv to $STUB_LOG; serves tests/fixtures/<url basename>.
+#   CURL_STUB_RC=n  -> exit n without writing anything (22 = HTTP error, 6/7 = network)
+printf 'curl %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+[ -n "${CURL_STUB_RC:-}" ] && exit "$CURL_STUB_RC"
+out=""
+url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o|--output) out="$2"; shift ;;
+    --retry|--retry-delay|--connect-timeout|--max-time) shift ;;
+    -*) ;;
+    *) url="$1" ;;
+  esac
+  shift
+done
+base="${url##*/}"
+base="${base%%\?*}"
+src="$(cd "$(dirname "${BASH_SOURCE[0]}")/../fixtures" && pwd)/$base"
+[ -f "$src" ] || exit 22
+cp "$src" "$out"
