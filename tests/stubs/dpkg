@@ -4,6 +4,7 @@ printf 'dpkg %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 case "$1" in
   --print-foreign-architectures) [ -z "${DPKG_STUB_ARCHS:-}" ] || printf '%s\n' $DPKG_STUB_ARCHS ;;
   --audit)
+    if [ -n "${DPKG_STUB_AUDIT_RC:-}" ]; then echo 'audit exploded' >&2; exit "$DPKG_STUB_AUDIT_RC"; fi
     # DPKG_STUB_AUDIT text is printed until `--configure` has run when DPKG_STUB_FIXABLE=1.
     if [ -n "${DPKG_STUB_AUDIT:-}" ] && ! { [ "${DPKG_STUB_FIXABLE:-}" = 1 ] && [ -e "${STUB_LOG}.configured" ]; }; then
       printf '%s\n' "$DPKG_STUB_AUDIT"

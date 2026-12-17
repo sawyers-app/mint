@@ -1,7 +1,8 @@
 #!/bin/bash
 # fuser stub: logs argv. FUSER_STUB_PID=<pid> -> that pid "holds" the file (prints it, exit 0); else exit 1.
 printf 'fuser %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+[ -z "${FUSER_STUB_RC:-}" ] || exit "$FUSER_STUB_RC"
 [ -n "${FUSER_STUB_PID:-}" ] || exit 1
 # FUSER_STUB_ONLY=<path>: only that file is held.
 [ -z "${FUSER_STUB_ONLY:-}" ] || [ "$1" = "$FUSER_STUB_ONLY" ] || exit 1
-printf '%s\n' "$FUSER_STUB_PID"
+printf '%s\n' " $FUSER_STUB_PID"  # real fuser pads PIDs with spaces

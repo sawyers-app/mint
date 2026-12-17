@@ -9,6 +9,7 @@
 
 PF_MSG=""
 PF_FIX=""
+PF_REPAIRABLE=0
 
 _pf_reset() { PF_MSG=""; PF_FIX=""; }
 
@@ -47,9 +48,19 @@ pf_sudo() {
 
 pf_internet() {
   _pf_reset
-  curl -sI --max-time 10 https://github.com >/dev/null && return 0
-  PF_MSG="Could not reach the internet (github.com did not answer within 10 seconds)."
+  local rc=0
+  curl -sI --max-time 10 https://github.com >/dev/null || rc=$?
+  [ "$rc" = 0 ] && return 0
   PF_FIX="Check your Wi-Fi or network cable and open a web page to confirm it works, then run the installer again."
+  case "$rc" in
+    28) PF_MSG="github.com did not answer within 10 seconds. Your connection may be very slow or down." ;;
+    6) PF_MSG="Could not look up github.com, so there is no working internet (or DNS) connection." ;;
+    7) PF_MSG="Could not connect to github.com. Your network may be blocking it." ;;
+    35|51|58|59|60|77|83)
+      PF_MSG="Reached the network but could not make a secure connection to github.com (curl error $rc)."
+      PF_FIX="If you are on public Wi-Fi, open a web page and finish the Wi-Fi login (captive portal) first; also check the computer's date and time. Then run the installer again." ;;
+    *) PF_MSG="Could not reach github.com (curl error $rc)." ;;
+  esac
   return 1
 }
 
@@ -86,27 +97,60 @@ pf_disk() {
   return 0
 }
 
+# Sets PF_REPAIRABLE=1 only when an interrupted install was actually detected.
 pf_dpkg_state() {
   _pf_reset
-  local audit updates="${XX_DPKG_UPDATES_DIR:-/var/lib/dpkg/updates}" broken=0
-  audit="$(dpkg --audit)" || { PF_MSG="Could not ask the package system for its status."; PF_FIX="Run 'sudo dpkg --audit' to see the error."; return 1; }
+  PF_REPAIRABLE=0
+  local audit updates="${XX_DPKG_UPDATES_DIR:-/var/lib/dpkg/updates}" broken=0 err="" errf
+  errf="$(mktemp)" || { PF_MSG="Could not create a temporary file."; PF_FIX="Check that /tmp is writable and has space."; return 1; }
+  if ! audit="$(dpkg --audit 2>"$errf")"; then
+    err="$(cat "$errf")"
+    rm -f "$errf"
+    PF_MSG="Could not check the package system: ${err:-dpkg --audit failed}"
+    PF_FIX="Run 'dpkg --audit' in a terminal to see the error, fix it, then run this again."
+    return 1
+  fi
+  rm -f "$errf"
   [ -z "$audit" ] || broken=1
   if [ -d "$updates" ] && [ -n "$(ls -A "$updates")" ]; then broken=1; fi
   [ "$broken" = 0 ] && return 0
   PF_MSG="A previous software install was interrupted and left the package system half-finished."
   PF_FIX="sudo dpkg --configure -a"
+  PF_REPAIRABLE=1
   return 1
 }
 
+# Needs sudo already cached (pf_sudo runs first): root-owned lock holders are
+# invisible to a normal user's fuser.
 pf_apt_lock() {
   _pf_reset
-  local f pids pid name
+  local f pids pid name rc errf
+  if ! command -v fuser >/dev/null 2>&1; then
+    PF_MSG="The 'fuser' tool is missing, so the installer cannot tell whether another install is running."
+    PF_FIX="sudo apt install psmisc"
+    return 1
+  fi
+  errf="${XX_LOG_FILE:-/dev/null}"
   for f in /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock; do
-    pids="$(fuser "$f" 2>/dev/null)" || continue
-    pid="${pids%% *}"
+    rc=0
+    pids="$(sudo fuser "$f" 2>>"$errf")" || rc=$?
+    case "$rc" in
+      0) ;;
+      1) continue ;;
+      127)
+        PF_MSG="The 'fuser' tool is missing, so the installer cannot tell whether another install is running."
+        PF_FIX="sudo apt install psmisc"
+        return 1 ;;
+      *)
+        log_error "fuser $f exited $rc"
+        PF_MSG="Could not check whether another program is using the package lock (fuser error $rc)."
+        PF_FIX="Run 'sudo fuser $f' in a terminal to see the error. Details are in ${XX_LOG_FILE:-the log}."
+        return 1 ;;
+    esac
+    read -r pid _ <<< "$pids"
     pid="${pid//[!0-9]/}"
     name=""
-    [ -z "$pid" ] || name="$(ps -o comm= -p "$pid" 2>/dev/null)" || name=""
+    if [ -n "$pid" ]; then name="$(ps -o comm= -p "$pid" 2>/dev/null)" || name=""; fi
     PF_MSG="Another program (${name:-unknown}${pid:+, process $pid}) is installing or updating software right now."
     PF_FIX="Wait for Update Manager (or the other installer) to finish, then run this again. Do not delete lock files."
     return 1
@@ -120,11 +164,13 @@ _pf_on_battery() {
     return
   fi
   local d
-  for d in /sys/class/power_supply/*/; do
+  for d in "${XX_POWER_SUPPLY_DIR:-/sys/class/power_supply}"/*/; do
     [ -r "${d}type" ] || continue
     [ -r "${d}status" ] || continue
     [ "$(cat "${d}type")" = Battery ] || continue
-    [ "$(cat "${d}status")" = Discharging ] && return 0
+    # Skip peripherals (wireless mouse, keyboard...): scope is "Device".
+    if [ -r "${d}scope" ] && [ "$(cat "${d}scope")" = Device ]; then continue; fi
+    if [ "$(cat "${d}status")" = Discharging ]; then return 0; fi
   done
   return 1
 }
@@ -165,10 +211,10 @@ _pf_label() {
 # Offer the interrupted-dpkg repair. 0 = fixed, 1 = not fixed (declined or failed).
 _pf_repair_dpkg() {
   if [ "${XX_YES:-}" = 1 ]; then
-    ui_note "Not repairing automatically. Run this yourself, then start again: $PF_FIX"
+    ui_note "Not repairing automatically. Run this yourself, then start again: sudo dpkg --configure -a"
     return 1
   fi
-  ui_confirm "Run '$PF_FIX' now to repair it?" || return 1
+  ui_confirm "Run 'sudo dpkg --configure -a' now to repair it?" || return 1
   if ! run_logged sudo dpkg --configure -a; then
     PF_MSG="The repair command failed. Details are in $XX_LOG_FILE"
     return 1
@@ -185,13 +231,19 @@ _pf_repair_dpkg() {
 # preflight_run [--force]: run every check, print one line each and a verdict.
 # Returns 0 when nothing blocking failed.
 preflight_run() {
-  local force=0 check name rc blocked=0 warned=0 repaired
-  [ "${1:-}" != --force ] || force=1
-  for name in os arch not_root sudo internet disk dpkg_state apt_lock battery wayland; do
+  local force=0 check name rc blocked=0 warned=0 repaired lock_held=0
+  case "${1:-}" in
+    '') ;;
+    --force) force=1 ;;
+    *) ui_fail "Unknown option '$1' for the preflight checks. The only option is --force."; return 2 ;;
+  esac
+  [ $# -le 1 ] || { ui_fail "Too many options for the preflight checks. The only option is --force."; return 2; }
+  for name in os arch not_root sudo internet disk apt_lock dpkg_state battery wayland; do
     check="pf_$name"
     rc=0
     "$check" || rc=$?
-    if [ "$rc" = 1 ] && [ "$name" = dpkg_state ]; then
+    [ "$name" != apt_lock ] || [ "$rc" = 0 ] || lock_held=1
+    if [ "$rc" = 1 ] && [ "$name" = dpkg_state ] && [ "$PF_REPAIRABLE" = 1 ] && [ "$lock_held" = 0 ]; then
       repaired=0
       _pf_repair_dpkg && repaired=1
       [ "$repaired" = 1 ] && rc=0

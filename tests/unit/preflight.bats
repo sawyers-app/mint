@@ -18,7 +18,7 @@ setup() {
   export XX_DPKG_UPDATES_DIR="$BATS_TEST_TMPDIR/updates"
   export XX_DF_GB=100 XX_ON_BATTERY=0 CURL_STUB_RC=0
   export XDG_SESSION_TYPE=x11
-  unset FUSER_STUB_ONLY FUSER_STUB_PID DPKG_STUB_AUDIT DPKG_STUB_FIXABLE SUDO_STUB_RC ID_STUB_UID UNAME_STUB_M XX_YES
+  unset DPKG_STUB_AUDIT_RC FUSER_STUB_RC XX_POWER_SUPPLY_DIR FUSER_STUB_ONLY FUSER_STUB_PID DPKG_STUB_AUDIT DPKG_STUB_FIXABLE SUDO_STUB_RC ID_STUB_UID UNAME_STUB_M XX_YES
 }
 
 @test "os: supported codename passes" {
@@ -54,7 +54,8 @@ setup() {
 @test "sudo: explains the reason first, then runs sudo -v" {
   run pf_sudo
   assert_success
-  assert_output --partial "your password is needed"
+  assert_line --index 0 --partial "your password is needed"
+  assert_line --index 1 "[sudo -v ran]"
   grep -q '^sudo -v' "$STUB_LOG"
 }
 
@@ -132,6 +133,76 @@ setup() {
   [[ "$PF_FIX" != *"rm "* ]]
 }
 
+@test "apt_lock: fuser not installed (exit 127) is blocking with a psmisc hint" {
+  export FUSER_STUB_RC=127
+  pf_apt_lock && status=0 || status=$?
+  [ "$status" -eq 1 ]
+  [[ "$PF_FIX" == *"apt install psmisc"* ]]
+}
+
+@test "apt_lock: fuser error (exit 2) is blocking, not a false pass" {
+  export FUSER_STUB_RC=2
+  pf_apt_lock && status=0 || status=$?
+  [ "$status" -eq 1 ]
+  [[ "$PF_MSG" == *"Could not check"* ]]
+  grep -q 'fuser .* exited 2' "$XX_LOG_FILE"
+}
+
+@test "apt_lock: runs fuser through sudo, and pads in PIDs are trimmed" {
+  export FUSER_STUB_PID=4242 PS_STUB_COMM=apt
+  pf_apt_lock && status=0 || status=$?
+  [ "$status" -eq 1 ]
+  [[ "$PF_MSG" == *"apt, process 4242"* ]]
+  grep -q '^sudo fuser /var/lib/dpkg/lock-frontend' "$STUB_LOG"
+}
+
+@test "dpkg_state: dpkg --audit itself failing is blocking with its error, no repair" {
+  export DPKG_STUB_AUDIT_RC=3
+  pf_dpkg_state && status=0 || status=$?
+  [ "$status" -eq 1 ]
+  [ "$PF_REPAIRABLE" = 0 ]
+  [[ "$PF_MSG" == *"audit exploded"* ]]
+}
+
+@test "internet: error message depends on the curl exit code" {
+  CURL_STUB_RC=28 pf_internet || true
+  [[ "$PF_MSG" == *"10 seconds"* ]]
+  CURL_STUB_RC=6 pf_internet || true
+  [[ "$PF_MSG" == *"look up github.com"* ]]
+  [[ "$PF_MSG" != *"10 seconds"* ]]
+  CURL_STUB_RC=60 pf_internet || true
+  [[ "$PF_FIX" == *"captive portal"* ]]
+  CURL_STUB_RC=99 pf_internet || true
+  [[ "$PF_MSG" == *"curl error 99"* ]]
+}
+
+@test "battery: real sysfs parsing, discharging battery" {
+  ps="$BATS_TEST_TMPDIR/ps"; mkdir -p "$ps/BAT0" "$ps/AC"
+  printf 'Battery\n' > "$ps/BAT0/type"; printf 'Discharging\n' > "$ps/BAT0/status"
+  printf 'Mains\n' > "$ps/AC/type"; printf 'Discharging\n' > "$ps/AC/status"
+  XX_ON_BATTERY="" XX_POWER_SUPPLY_DIR="$ps" run pf_battery
+  assert_failure 2
+}
+
+@test "battery: real sysfs parsing, AC only or charging is fine" {
+  ps="$BATS_TEST_TMPDIR/ps"; mkdir -p "$ps/BAT0" "$ps/AC"
+  printf 'Battery\n' > "$ps/BAT0/type"; printf 'Charging\n' > "$ps/BAT0/status"
+  printf 'Mains\n' > "$ps/AC/type"; printf 'Online\n' > "$ps/AC/status"
+  XX_ON_BATTERY="" XX_POWER_SUPPLY_DIR="$ps" run pf_battery
+  assert_success
+  rm -rf "$ps/BAT0"
+  XX_ON_BATTERY="" XX_POWER_SUPPLY_DIR="$ps" run pf_battery
+  assert_success
+}
+
+@test "battery: real sysfs parsing, peripheral-only battery (scope Device) is ignored" {
+  ps="$BATS_TEST_TMPDIR/ps"; mkdir -p "$ps/hidpp"
+  printf 'Battery\n' > "$ps/hidpp/type"; printf 'Discharging\n' > "$ps/hidpp/status"
+  printf 'Device\n' > "$ps/hidpp/scope"
+  XX_ON_BATTERY="" XX_POWER_SUPPLY_DIR="$ps" run pf_battery
+  assert_success
+}
+
 @test "battery: on battery warns, plugged in passes" {
   XX_ON_BATTERY=1 run pf_battery
   assert_failure 2
@@ -193,7 +264,8 @@ setup() {
   export DPKG_STUB_AUDIT="half configured" DPKG_STUB_FIXABLE=1
   run preflight_run <<< "n"
   assert_failure
-  ! grep -q 'dpkg --configure' "$STUB_LOG"
+  run grep -c 'dpkg --configure' "$STUB_LOG"
+  assert_output 0
 }
 
 @test "preflight_run: still broken after the fix is a blocking failure with the log path" {
@@ -207,6 +279,29 @@ setup() {
   export DPKG_STUB_AUDIT="half configured" DPKG_STUB_FIXABLE=1 XX_YES=1
   run preflight_run
   assert_failure
-  ! grep -q 'dpkg --configure' "$STUB_LOG"
   assert_output --partial "sudo dpkg --configure -a"
+  run grep -c 'dpkg --configure' "$STUB_LOG"
+  assert_output 0
+}
+
+@test "preflight_run: unknown argument is rejected" {
+  run preflight_run --forse
+  assert_failure 2
+  assert_output --partial "Unknown option"
+}
+
+@test "preflight_run: held apt lock blocks and no dpkg repair is offered" {
+  export FUSER_STUB_PID=4242 DPKG_STUB_AUDIT="half configured" DPKG_STUB_FIXABLE=1
+  run preflight_run <<< "y"
+  assert_failure
+  run grep -c 'dpkg --configure' "$STUB_LOG"
+  assert_output 0
+}
+
+@test "preflight_run: dpkg --audit error blocks and no repair is offered" {
+  export DPKG_STUB_AUDIT_RC=3
+  run preflight_run <<< "y"
+  assert_failure
+  run grep -c 'dpkg --configure' "$STUB_LOG"
+  assert_output 0
 }
