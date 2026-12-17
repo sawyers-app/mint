@@ -97,7 +97,7 @@ setup() {
 @test "status glyphs" {
   run ui_ok "done";   assert_output --partial "✓ done"
   run ui_skip "skip"; assert_output --partial "↷ skip"
-  run ui_fail "bad";  assert_output --partial "✗ bad"
+  run --separate-stderr ui_fail "bad"; [[ "$stderr" == *"✗ bad"* ]]; [ -z "$output" ]
   run ui_note "fyi";  assert_output --partial "• fyi"
 }
 
@@ -169,4 +169,59 @@ setup() {
   run --separate-stderr ui_choose "Pick" a b c <<< "3"
   assert_output "c"
   ! grep -q 'gum choose' "$STUB_LOG"
+}
+
+@test "colour: accent ANSI emitted on every glyph when forced" {
+  export XX_FORCE_COLOR=1
+  run ui_ok "done"
+  assert_output $'\033[38;2;255;140;0m✓\033[0m done'
+  run --separate-stderr ui_fail "bad"
+  [[ "$stderr" == $'\033[38;2;255;140;0m✗\033[0m bad' ]]
+}
+
+@test "colour: none when not a TTY and not forced" {
+  unset XX_FORCE_COLOR
+  run ui_ok "done"
+  assert_output "✓ done"
+  [[ "$output" != *$'\033'* ]]
+}
+
+@test "colour: NO_COLOR wins over force" {
+  export XX_FORCE_COLOR=1 NO_COLOR=1
+  run ui_note "x"
+  assert_output "• x"
+}
+
+@test "invalid XX_ACCENT falls back to amber instead of aborting" {
+  run bash -Eeuo pipefail -c '
+    export XX_ACCENT=nonsense XX_FORCE_COLOR=1
+    source "$REPO_ROOT/lib/ui.sh"
+    ui_ok hi; echo "$XX_ACCENT"'
+  assert_success
+  assert_output $'\033[38;2;255;140;0m✓\033[0m hi\n#FF8C00'
+}
+
+@test "gum backend: unexpected gum exit (2) is an error, not a cancel" {
+  export XX_UI=gum
+  GUM_STUB_FAIL=2 run --separate-stderr ui_choose "Pick" a b
+  assert_failure 2
+  [[ "$stderr" == *"gum choose failed (exit 2)"* ]]
+  GUM_STUB_RC=2 run --separate-stderr ui_confirm "Sure?"
+  assert_failure 2
+  [[ "$stderr" == *"gum confirm failed (exit 2)"* ]]
+  GUM_STUB_RC=1 run ui_confirm "Sure?"
+  assert_failure 1
+}
+
+@test "gum backend: ui_spin runs a shell function and returns its exit code" {
+  export XX_UI=gum
+  f() { return 7; }
+  run --separate-stderr ui_spin "Fn" f
+  assert_failure 7
+  [[ "$stderr" == *"✗ Fn (exit 7)"* ]]
+  grep -q 'gum spin .*--title Fn' "$STUB_LOG"
+  g() { echo hello; }
+  run ui_spin "Fn" g
+  assert_success
+  [[ "$output" == *hello* ]]
 }
