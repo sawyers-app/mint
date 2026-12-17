@@ -1,0 +1,172 @@
+#!/usr/bin/env bats
+load '../helpers'
+bats_require_minimum_version 1.5.0
+
+setup() {
+  setup_sandbox
+  source "$REPO_ROOT/lib/brand.sh"
+  source "$REPO_ROOT/lib/core.sh"
+  source "$REPO_ROOT/lib/ui.sh"
+  export XX_UI=plain
+}
+
+@test "plain ui_choose prints the numbered choice" {
+  run --separate-stderr ui_choose "Pick" a b c <<< "2"
+  assert_success
+  assert_output "b"
+}
+
+@test "plain ui_choose draws the menu on stderr, not stdout" {
+  run --separate-stderr ui_choose "Pick" a b c <<< "1"
+  assert_output "a"
+  [[ "$stderr" == *"Pick"* ]]
+  [[ "$stderr" == *"2) b"* ]]
+}
+
+@test "plain ui_choose returns 1 on q" {
+  run ui_choose "Pick" a b c <<< "q"
+  assert_failure 1
+}
+
+@test "plain ui_choose returns 1 on EOF" {
+  run ui_choose "Pick" a b c < /dev/null
+  assert_failure 1
+}
+
+@test "plain ui_choose re-asks after an invalid number" {
+  run --separate-stderr ui_choose "Pick" a b c <<< $'9\nx\n3'
+  assert_success
+  assert_output "c"
+  [[ "$stderr" == *"Please enter a number"* ]]
+}
+
+@test "plain ui_multi honours preselection on blank input" {
+  run --separate-stderr ui_multi "Pick" "a,c" a b c <<< ""
+  assert_success
+  assert_output $'a\nc'
+}
+
+@test "plain ui_multi takes numbers" {
+  run --separate-stderr ui_multi "Pick" "" a b c <<< "2 3"
+  assert_success
+  assert_output $'b\nc'
+}
+
+@test "plain ui_multi returns 1 on q" {
+  run ui_multi "Pick" "a" a b <<< "q"
+  assert_failure 1
+}
+
+@test "plain ui_confirm y returns 0, n returns 1" {
+  run ui_confirm "Sure?" <<< "y"
+  assert_success
+  run ui_confirm "Sure?" <<< "n"
+  assert_failure 1
+}
+
+@test "plain ui_input returns typed text, default on blank" {
+  run --separate-stderr ui_input "Call" <<< "W1AW"
+  assert_output "W1AW"
+  run --separate-stderr ui_input "Call" "N0CALL" <<< ""
+  assert_output "N0CALL"
+}
+
+@test "plain ui_input --password does not echo the typed value" {
+  run --separate-stderr ui_input "Token" "" --password <<< "s3cretvalue"
+  assert_success
+  assert_output "s3cretvalue"
+  [[ "$stderr" != *"s3cretvalue"* ]]
+}
+
+@test "ui_spin returns the command's exit code and shows its failure" {
+  run --separate-stderr ui_spin "Working" bash -c 'echo boom >&2; exit 7'
+  assert_failure 7
+  [[ "$stderr" == *"boom"* ]]
+  [[ "$stderr" == *"Working"* ]]
+  run ui_spin "Working" true
+  assert_success
+}
+
+@test "ui_spin can run a shell function in the plain backend" {
+  f() { echo ran; return 3; }
+  run ui_spin "Fn" f
+  assert_failure 3
+  [[ "$output" == *"ran"* ]]
+}
+
+@test "status glyphs" {
+  run ui_ok "done";   assert_output --partial "✓ done"
+  run ui_skip "skip"; assert_output --partial "↷ skip"
+  run ui_fail "bad";  assert_output --partial "✗ bad"
+  run ui_note "fyi";  assert_output --partial "• fyi"
+}
+
+@test "ui_header shows brand name and version" {
+  run ui_header "Setup"
+  assert_output --partial "Setup"
+  assert_output --partial "$XX_NAME"
+  assert_output --partial "$XX_VERSION"
+}
+
+@test "ui_table plain prints aligned columns" {
+  printf 'a\tbbb\ncc\td\n' > "$BATS_TEST_TMPDIR/t.tsv"
+  run ui_table "$BATS_TEST_TMPDIR/t.tsv"
+  assert_success
+  assert_output --partial "bbb"
+  [[ "$output" != *$'\t'* ]]
+}
+
+@test "gum backend: ui_choose passes header and options" {
+  export XX_UI=gum GUM_STUB_OUT=b
+  run ui_choose "Pick" a b c
+  assert_success
+  assert_output "b"
+  grep -q 'gum choose .*--header Pick' "$STUB_LOG"
+}
+
+@test "gum backend: ui_multi uses --no-limit and --selected" {
+  export XX_UI=gum GUM_STUB_OUT=$'a\nc'
+  run ui_multi "Pick" "a,c" a b c
+  assert_success
+  assert_output $'a\nc'
+  grep -q 'gum choose --no-limit .*--selected a,c' "$STUB_LOG"
+}
+
+@test "gum backend: Esc (130) makes ui_choose return 1 under set -e" {
+  export XX_UI=gum GUM_STUB_ESC=1
+  run bash -Eeuo pipefail -c '
+    source "$REPO_ROOT/lib/ui.sh"
+    r=0; ui_choose "Pick" a b || r=$?
+    echo "survived rc=$r"'
+  assert_success
+  assert_output "survived rc=1"
+}
+
+@test "gum backend: Esc on ui_confirm and ui_input returns 1" {
+  export XX_UI=gum GUM_STUB_ESC=1
+  run ui_confirm "Sure?"
+  assert_failure 1
+  run ui_input "Name"
+  assert_failure 1
+}
+
+@test "gum backend: ui_input --password passes --password" {
+  export XX_UI=gum GUM_STUB_OUT=pw
+  run ui_input "Token" "" --password
+  assert_output "pw"
+  grep -q 'gum input .*--password' "$STUB_LOG"
+}
+
+@test "gum backend: ui_spin returns the command's exit code" {
+  export XX_UI=gum
+  run ui_spin "Working" bash -c 'exit 5'
+  assert_failure 5
+  grep -q 'gum spin' "$STUB_LOG"
+}
+
+@test "non-TTY stdin forces plain even when gum exists and XX_UI is unset" {
+  unset XX_UI
+  run --separate-stderr ui_choose "Pick" a b c <<< "3"
+  assert_output "c"
+  ! grep -q 'gum choose' "$STUB_LOG"
+}
