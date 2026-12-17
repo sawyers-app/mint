@@ -116,7 +116,7 @@ setup() {
 }
 
 @test "float reuses a cached file whose sidecar still matches" {
-  dl_fetch https://example.test/good.deb float >/dev/null
+  dl_fetch https://example.test/good.deb float >/dev/null 3>&-
   : > "$STUB_LOG"
   run --separate-stderr dl_fetch https://example.test/good.deb float 3>&-
   assert_success
@@ -124,13 +124,64 @@ setup() {
 }
 
 @test "float re-downloads when the cached file no longer matches its sidecar" {
-  dl_fetch https://example.test/good.deb float >/dev/null
+  dl_fetch https://example.test/good.deb float >/dev/null 3>&-
   echo tampered > "$DL/good.deb"
   : > "$STUB_LOG"
   run --separate-stderr dl_fetch https://example.test/good.deb float 3>&-
   assert_success
   [ -s "$STUB_LOG" ]
   [ "$(cat "$DL/good.deb.sha256")" = "$GOOD_SHA" ]
+}
+
+@test "float cache hit re-emits the hash on an open fd 3" {
+  dl_fetch https://example.test/good.deb float >/dev/null 3>&-
+  : > "$STUB_LOG"
+  run --separate-stderr dl_fetch https://example.test/good.deb float 3>"$BATS_TEST_TMPDIR/fd3"
+  assert_success
+  [ ! -s "$STUB_LOG" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/fd3")" = "$GOOD_SHA" ]
+}
+
+@test "a broken fd 3 does not abort a float fetch" {
+  run --separate-stderr dl_fetch https://example.test/good.deb float 3</dev/null
+  assert_success
+  [ -f "$DL/good.deb" ]
+}
+
+@test "names made only of dots are rejected" {
+  run --separate-stderr dl_fetch https://example.test/good.deb "$GOOD_SHA" ..
+  [ "$status" -ne 0 ]
+  run --separate-stderr dl_fetch https://example.test/good.deb "$GOOD_SHA" .
+  [ "$status" -ne 0 ]
+}
+
+@test "other connectivity codes (18 28 35 52 56) return 10 and clean .part" {
+  for c in 18 28 35 52 56; do
+    CURL_STUB_RC=$c run --separate-stderr dl_fetch https://example.test/good.deb "$GOOD_SHA"
+    [ "$status" -eq 10 ]
+    [ ! -e "$DL/good.deb.part" ]
+  done
+}
+
+@test "write error (curl 23) returns 13 and maps to disk_full" {
+  CURL_STUB_RC=23 run --separate-stderr dl_fetch https://example.test/good.deb "$GOOD_SHA"
+  [ "$status" -eq 13 ]
+  [ ! -e "$DL/good.deb.part" ]
+  [ "$(dl_class_for_rc 13)" = disk_full ]
+}
+
+@test "unknown curl code returns 11 and names the code" {
+  CURL_STUB_RC=99 run --separate-stderr dl_fetch https://example.test/good.deb "$GOOD_SHA"
+  [ "$status" -eq 11 ]
+  [[ "$stderr" == *"99"* ]]
+  [[ "$stderr" != *"server answered"* ]]
+  [ ! -e "$DL/good.deb.part" ]
+}
+
+@test "curl gets the stall flags" {
+  run --separate-stderr dl_fetch https://example.test/good.deb "$GOOD_SHA"
+  run grep -F -e '--speed-limit 1024 --speed-time 60' "$STUB_LOG"
+  assert_success
 }
 
 @test "dl_class_for_rc maps 10/11/12" {

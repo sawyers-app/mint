@@ -2,7 +2,7 @@
 # Verified, cached downloads. Sourced, never executed. Needs lib/core.sh.
 #
 #   dl_fetch <url> <sha256|float> [name]   prints the cached file path
-#     rc 0 ok | 10 network | 11 HTTP error or HTML page | 12 checksum mismatch
+#     rc 0 ok | 10 network | 11 HTTP error or HTML page | 12 checksum mismatch | 13 disk full
 #     other nonzero: bad arguments or local file trouble
 #   dl_class_for_rc <rc>                   maps 10/11/12 to a failure class
 #
@@ -16,11 +16,6 @@ _dl_sha256() {
   printf '%s\n' "${out%% *}"
 }
 
-# True when fd 3 is open for writing in the caller.
-_dl_fd3_open() {
-  { : >&3; } 2>/dev/null
-}
-
 # True when the file starts (after whitespace) with an HTML document marker.
 _dl_looks_like_html() {
   local top
@@ -31,10 +26,10 @@ _dl_looks_like_html() {
   esac
 }
 
-# Emit a float hash on fd 3 if it is open.
+# Emit a float hash on fd 3 when it is open. A closed or broken fd 3 is fine.
 _dl_emit_float() {
-  if _dl_fd3_open; then
-    printf '%s\n' "$1" >&3
+  if { printf '%s\n' "$1" >&3; } 2>/dev/null; then
+    return 0
   fi
   return 0
 }
@@ -51,7 +46,7 @@ dl_fetch() {
     name="${name##*/}"
   fi
   case "$name" in
-    ''|*/*)
+    ''|.|..|*/*)
       log_error "Cannot pick a file name for $url. Pass a plain file name without '/'."
       return 2 ;;
   esac
@@ -87,15 +82,22 @@ dl_fetch() {
   rm -f "$part"
   log_info "Downloading $url"
   curl --fail --location --retry 3 --retry-delay 2 --connect-timeout 15 \
+    --speed-limit 1024 --speed-time 60 \
     --silent --show-error -o "$part" "$url" 2>>"${XX_LOG_FILE:-/dev/null}" || rc=$?
   if [ "$rc" -ne 0 ]; then
     rm -f "$part"
     case "$rc" in
-      6|7)
-        log_error "Could not reach the server for $name. Check your internet connection and run the installer again."
+      6|7|18|28|35|52|56)
+        log_error "Could not download $name because of a network problem (curl code $rc). Check your internet connection and run the installer again."
         return 10 ;;
+      23)
+        log_error "Could not save $name to disk (curl code 23). The disk may be full; free some space and run the installer again."
+        return 13 ;;
+      22)
+        log_error "The server refused or could not find $name (an HTTP error). Try again later; if it keeps failing the link may have moved."
+        return 11 ;;
       *)
-        log_error "The download of $name failed (the server answered with an error, curl code $rc). Try again later; if it keeps failing the link may have moved."
+        log_error "The download of $name failed (curl exit code $rc). Try again later; if it keeps failing, report this code."
         return 11 ;;
     esac
   fi
@@ -134,6 +136,7 @@ dl_class_for_rc() {
     10) printf 'network\n' ;;
     11) printf 'download\n' ;;
     12) printf 'checksum\n' ;;
+    13) printf 'disk_full\n' ;;
     *) return 1 ;;
   esac
 }
