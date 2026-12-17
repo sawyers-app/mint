@@ -1,12 +1,29 @@
 #!/bin/bash
-# gpg stub: logs argv. --show-keys prints a fpr record for $GPG_STUB_FPR;
-# --dearmor -o <out> <in> copies in to out.
+# gpg stub: logs argv (and GNUPGHOME when set).
+#   --show-keys: pub+fpr for $GPG_STUB_FPR, then a sub+fpr for $GPG_STUB_SUBFPR (default a fixed
+#     value); $GPG_STUB_FPR2 adds a second primary key; $GPG_STUB_RC makes it fail.
+#   --import: no-op.  --export --output <out> <fpr>: writes "exported <fpr>" to <out>.
 printf 'gpg %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
-case "$1" in
-  --show-keys)
-    printf 'pub:-:255:22:AAAA:1700000000:::-:::scESC::::::23::0:\n'
-    printf 'fpr:::::::::%s:\n' "${GPG_STUB_FPR:-0000000000000000000000000000000000000000}" ;;
-  --dearmor)
-    [ "$2" = -o ] && cp "$4" "$3" ;;
-esac
+[ -z "${GNUPGHOME:-}" ] || printf 'gnupghome %s\n' "$GNUPGHOME" >> "${STUB_LOG:-/dev/null}"
+[ -z "${GPG_STUB_RC:-}" ] || exit "$GPG_STUB_RC"
+args=("$@")
+for a in "$@"; do
+  case "$a" in
+    --show-keys)
+      printf 'pub:-:255:22:AAAA:1700000000:::-:::scESC::::::23::0:\n'
+      printf 'fpr:::::::::%s:\n' "${GPG_STUB_FPR:-0000000000000000000000000000000000000000}"
+      printf 'sub:-:255:18:BBBB:1700000000::::::e::::::23:\n'
+      printf 'fpr:::::::::%s:\n' "${GPG_STUB_SUBFPR:-1111111111111111111111111111111111111111}"
+      if [ -n "${GPG_STUB_FPR2:-}" ]; then
+        printf 'pub:-:255:22:CCCC:1700000000:::-:::scESC::::::23::0:\n'
+        printf 'fpr:::::::::%s:\n' "$GPG_STUB_FPR2"
+      fi
+      exit 0 ;;
+    --export)
+      out=""; prev=""
+      for b in "${args[@]}"; do [ "$prev" = --output ] && out="$b"; prev="$b"; done
+      [ -z "$out" ] || printf 'exported %s\n' "${*: -1}" > "$out"
+      exit 0 ;;
+  esac
+done
 exit 0

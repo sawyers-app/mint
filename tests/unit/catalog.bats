@@ -260,3 +260,17 @@ setup() {
   assert_output --partial "m2: key_fpr"
   assert_output --partial "m2: sources"
 }
+
+@test "lint flags unsafe ver, pkg and build_deps values" {
+  cat_load "$MINI"
+  app v1 name=V cat=digital platform=none easy=no method=pipx pkg=ok ver=1/../2 desc=d
+  app v2 name=V cat=digital platform=none easy=no method=apt pkg="good --reinstall" desc=d
+  app v3 name=V cat=digital platform=none easy=no method=source ver=1.0 url=u sha256=float allow_float=yes build=b build_deps="gcc -oFoo" desc=d
+  app v4 name=V cat=digital platform=none easy=no method=flatpak pkg="-bad" desc=d
+  run cat_lint
+  assert_failure
+  assert_output --partial "v1: ver '1/../2' is not valid"
+  assert_output --partial "v2: pkg 'good --reinstall'"
+  assert_output --partial "v3: build_deps 'gcc -oFoo'"
+  assert_output --partial "v4: pkg '-bad'"
+}

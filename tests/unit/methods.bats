@@ -20,6 +20,10 @@ setup() {
   export XX_FAIL_FILE="$BATS_TEST_TMPDIR/fail-class"
   FX="$REPO_ROOT/tests/fixtures"
   U="https://example.test"
+  REPO_FPR="AAAABBBBCCCCDDDDEEEEFFFF000011112222 3333"
+  REPO_FPR="${REPO_FPR// /}"
+  REPO_FPR_SPACED="AAAA BBBB CCCC DDDD EEEE FFFF 0000 1111 2222 3333"
+  OTHER_FPR="9999999999999999999999999999999999999999"
 }
 
 sha() { sha256sum "$FX/$1" | cut -d' ' -f1; }
@@ -183,12 +187,12 @@ deb_cat() {
 # --- apt-repo ------------------------------------------------------------
 
 repo_cat() {
-  cat_from "app r name=\"R\" cat=utilities platform=none easy=no method=apt-repo pkg=rpkg key_url=\"$U/repo-key.asc\" key_fpr=\"AAAA BBBB 1111\" sources=\"Types: deb\nURIs: https://repo.example/apt\nSuites: stable\nComponents: main\" desc=\"d\""
+  cat_from "app r name=\"R\" cat=utilities platform=none easy=no method=apt-repo pkg=rpkg key_url=\"$U/repo-key.asc\" key_fpr=\"${REPO_FPR_SPACED}\" sources=\"Types: deb\nURIs: https://repo.example/apt\nSuites: stable\nComponents: main\" desc=\"d\""
 }
 
 @test "apt-repo key fingerprint mismatch fails with class checksum and writes no sources file" {
   repo_cat
-  GPG_STUB_FPR=FFFFFFFF run method_install r
+  GPG_STUB_FPR="$OTHER_FPR" run method_install r
   [ "$status" -eq 1 ]
   [ "$(fail_file_class)" = checksum ]
   [ ! -e "$XX_APT_DIR/sources.list.d/r.sources" ]
@@ -199,14 +203,71 @@ repo_cat() {
 
 @test "apt-repo with a matching fingerprint installs key, sources, refreshes, installs pkg" {
   repo_cat
-  GPG_STUB_FPR=AAAABBBB1111 method_install r
+  GPG_STUB_FPR="$REPO_FPR" method_install r
   [ -f "$XX_APT_DIR/keyrings/r.gpg" ]
   grep -q '^URIs: https://repo.example/apt' "$XX_APT_DIR/sources.list.d/r.sources"
   grep -q "^Signed-By: $XX_APT_DIR/keyrings/r.gpg" "$XX_APT_DIR/sources.list.d/r.sources"
   grep -q 'gpg --show-keys --with-colons' "$STUB_LOG"
+  grep -q "gpg --batch --export --output .* $REPO_FPR" "$STUB_LOG"
+  grep -q '^gnupghome ' "$STUB_LOG"
+  grep -q "^exported $REPO_FPR" "$XX_APT_DIR/keyrings/r.gpg"
+  [ "$(grep -c '^Signed-By:' "$XX_APT_DIR/sources.list.d/r.sources")" = 1 ]
   grep -q 'apt-get update' "$STUB_LOG"
   grep -q 'apt-get install -y rpkg' "$STUB_LOG"
   [ "$(journal_list install | wc -l)" = 2 ]
+}
+
+@test "apt-repo: a key file with two primary keys fails with class checksum" {
+  repo_cat
+  GPG_STUB_FPR="$REPO_FPR" GPG_STUB_FPR2="$OTHER_FPR" run method_install r
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = checksum ]
+  [ ! -e "$XX_APT_DIR/sources.list.d/r.sources" ]
+}
+
+@test "apt-repo: a matching SUBKEY with a different primary key fails with class checksum" {
+  repo_cat
+  GPG_STUB_FPR="$OTHER_FPR" GPG_STUB_SUBFPR="$REPO_FPR" run method_install r
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = checksum ]
+  [ ! -e "$XX_APT_DIR/keyrings/r.gpg" ]
+}
+
+@test "apt-repo: an all-spaces or short key_fpr fails before anything is downloaded" {
+  cat_from "app r name=\"R\" cat=utilities platform=none easy=no method=apt-repo pkg=rpkg key_url=\"$U/repo-key.asc\" key_fpr=\"   \" sources=\"Types: deb\" desc=\"d\""
+  run method_install r
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = unsupported ]
+  run grep -c '^curl' "$STUB_LOG"
+  [ "$output" = 0 ]
+  cat_from "app r name=\"R\" cat=utilities platform=none easy=no method=apt-repo pkg=rpkg key_url=\"$U/repo-key.asc\" key_fpr=\"ABCD\" sources=\"Types: deb\" desc=\"d\""
+  run method_install r
+  [ "$(fail_file_class)" = unsupported ]
+}
+
+@test "apt-repo: gpg failure is class dependency, not checksum" {
+  repo_cat
+  GPG_STUB_RC=2 run method_install r
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = dependency ]
+}
+
+@test "apt-repo: an existing Signed-By in sources is replaced by our keyring" {
+  cat_from "app r name=\"R\" cat=utilities platform=none easy=no method=apt-repo pkg=rpkg key_url=\"$U/repo-key.asc\" key_fpr=\"$REPO_FPR\" sources=\"Types: deb\\nSigned-By: /evil/key.gpg\\nSuites: stable\" desc=\"d\""
+  GPG_STUB_FPR="$REPO_FPR" method_install r
+  f="$XX_APT_DIR/sources.list.d/r.sources"
+  ! grep -q evil "$f"
+  [ "$(grep -c '^Signed-By:' "$f")" = 1 ]
+  grep -q "^Signed-By: $XX_APT_DIR/keyrings/r.gpg" "$f"
+}
+
+@test "apt-repo: signing keys are cached per app, so equal key URLs do not collide" {
+  cat_from "app r1 name=\"R1\" cat=utilities platform=none easy=no method=apt-repo pkg=p1 key_url=\"$U/a/repo-key.asc\" key_fpr=\"$REPO_FPR\" sources=\"Types: deb\" desc=\"d\"" \
+           "app r2 name=\"R2\" cat=utilities platform=none easy=no method=apt-repo pkg=p2 key_url=\"$U/b/repo-key.asc\" key_fpr=\"$REPO_FPR\" sources=\"Types: deb\" desc=\"d\""
+  GPG_STUB_FPR="$REPO_FPR" method_install r1
+  GPG_STUB_FPR="$REPO_FPR" method_install r2
+  [ -f "$XX_CACHE_DIR/downloads/r1.signing-key" ]
+  [ -f "$XX_CACHE_DIR/downloads/r2.signing-key" ]
 }
 
 # --- flatpak -------------------------------------------------------------
@@ -247,12 +308,18 @@ appimage_cat() {
   f="$HOME/Applications/DemoApp.AppImage"
   [ -x "$f" ]
   d="$HOME/.local/share/applications/Demo.desktop"
-  grep -qx "Exec=$f" "$d"
+  grep -qx "Exec=\"$f\"" "$d"
   grep -qx 'Name=Demo App' "$d"
   grep -qx 'Comment=A demo' "$d"
   grep -qx 'Categories=HamRadio;Network;' "$d"
   grep -q 'apt-get install -y libfuse2t64' "$STUB_LOG"
   method_check Demo
+}
+
+@test "appimage name with a slash cannot escape ~/Applications" {
+  cat_from "app Demo name=\"Evil/../Name\" cat=utilities platform=none easy=no method=appimage ver=1.0 url=\"$U/Demo-1.0.AppImage\" sha256=\"$(sha Demo-1.0.AppImage)\" desc=\"d\""
+  method_install Demo
+  [ -x "$HOME/Applications/Evil..Name.AppImage" ]
 }
 
 @test "appimage remove deletes the file and the desktop entry" {
@@ -280,6 +347,14 @@ tarball_cat() {
   method_check tool
 }
 
+@test "tarball from a .zip installs unzip first and extracts without the top-level dir" {
+  cat_from "app ztool name=\"ZTool\" cat=utilities platform=none easy=no method=tarball ver=1.0 bin=ztool url=\"$U/tool-zip-1.0.zip\" sha256=\"$(sha tool-zip-1.0.zip)\" desc=\"d\""
+  method_install ztool
+  grep -q 'apt-get install -y unzip' "$STUB_LOG"
+  [ -x "$HOME/.local/opt/ztool-1.0/bin/ztool" ]
+  [ -L "$HOME/.local/bin/ztool" ]
+}
+
 @test "tarball remove deletes the dir and the link" {
   tarball_cat
   method_install tool
@@ -294,6 +369,24 @@ tarball_cat() {
   cat_from 'app p name="P" cat=utilities platform=none easy=no method=pipx pkg=cool-tool ver=2.1 desc="d"'
   method_install p
   grep -qx 'pipx install cool-tool==2.1' "$STUB_LOG"
+}
+
+@test "a catalog ver with path tricks is refused before any command runs" {
+  cat_from 'app p name="P" cat=utilities platform=none easy=no method=pipx pkg=cool-tool ver="1/../2" desc="d"'
+  run method_install p
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = unsupported ]
+  run grep -c '^pipx' "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "an apt pkg starting with a dash is refused before sudo runs" {
+  cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg="good --reinstall" desc="d"'
+  run method_install a
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = unsupported ]
+  run grep -c 'apt-get' "$STUB_LOG"
+  [ "$output" = 0 ]
 }
 
 @test "pipx check reads pipx list --short for 'pkg ver'" {
@@ -324,9 +417,9 @@ source_cat() {
 }
 
 @test "source build runs as the user, not through sudo" {
-  source_cat 'id -u > "$HOME/build-uid"; mkdir -p "$DESTDIR$PREFIX"'
+  source_cat '/usr/bin/id -u > "$HOME/build-uid"; mkdir -p "$DESTDIR$PREFIX"'
   method_install hello
-  [ -f "$HOME/build-uid" ]
+  [ "$(cat "$HOME/build-uid")" = "$(/usr/bin/id -u)" ]
   ! grep -q 'sudo bash -c' "$STUB_LOG"
 }
 
@@ -344,6 +437,23 @@ source_cat() {
   source_cat 'true'
   run method_install hello
   [ "$(fail_file_class)" = build ]
+}
+
+@test "source: a stow failure removes the copied /opt dir and check says not installed" {
+  source_cat
+  STOW_STUB_RC=1 run method_install hello
+  [ "$status" -eq 1 ]
+  [ ! -e "$XX_OPT_DIR/hello-1.0" ]
+  [ "$(journal_list install | wc -l)" = 0 ]
+  run method_check hello
+  [ "$status" -ne 0 ]
+}
+
+@test "source check needs the journal row, not just the directory" {
+  source_cat
+  mkdir -p "$XX_OPT_DIR/hello-1.0"
+  run method_check hello
+  [ "$status" -ne 0 ]
 }
 
 @test "source remove unstows, deletes the opt dir, and drops the journal row" {
@@ -365,7 +475,8 @@ source_cat() {
 
 @test "manual with empty input is user_skipped" {
   cat_from 'app m name="M" cat=winlink platform=none easy=no method=manual hint="Get it from the author" desc="d"'
-  printf '\n' | { method_install m || true; }
+  run method_install m <<< ""
+  [ "$status" -ne 0 ]
   [ "$(fail_file_class)" = user_skipped ]
 }
 
@@ -378,7 +489,8 @@ source_cat() {
 
 @test "manual with a missing file is user_skipped" {
   cat_from 'app m name="M" cat=winlink platform=none easy=no method=manual hint="Get it" desc="d"'
-  printf '%s\n' "$BATS_TEST_TMPDIR/nope" | { method_install m || true; }
+  run method_install m <<< "$BATS_TEST_TMPDIR/nope"
+  [ "$status" -ne 0 ]
   [ "$(fail_file_class)" = user_skipped ]
 }
 
@@ -389,7 +501,7 @@ bm_cat() {
 
 @test "bookmark is idempotent and prints the import note once" {
   bm_cat
-  f="$XDG_DATA_HOME/$XX_NAME/bookmarks.html"
+  f="$XX_CONFIG_DIR/bookmarks.html"
   run method_install bm
   [[ "$output" == *"import"* ]]
   run method_install bm
@@ -408,11 +520,24 @@ bm_cat() {
   method_install bm
   method_install bm2
   method_remove bm
-  f="$XDG_DATA_HOME/$XX_NAME/bookmarks.html"
-  ! grep -q 'cool.example' "$f"
+  f="$XX_CONFIG_DIR/bookmarks.html"
+  run grep -q 'cool.example' "$f"
+  [ "$status" -ne 0 ]
   grep -q 'other.example' "$f"
   run method_check bm
   [ "$status" -ne 0 ]
+}
+
+@test "bookmark with an empty url fails and remove never matches HREF=\"\"" {
+  cat_from 'app bm name="Cool" cat=utilities platform=none easy=no method=bookmark desc="d"' \
+           'app bm2 name="Other" cat=utilities platform=none easy=no method=bookmark url="https://other.example/" desc="d"'
+  method_install bm2
+  run method_install bm
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = unsupported ]
+  run method_remove bm
+  [ "$status" -eq 1 ]
+  grep -q 'other.example' "$XX_CONFIG_DIR/bookmarks.html"
 }
 
 @test "config install, check, remove are no-ops that succeed" {

@@ -184,6 +184,33 @@ _cat_visit() {
   _out+=("$id")
 }
 
+# cat_valid_ver <ver>: 0 for a safe version string (no path tricks, no leading dash).
+cat_valid_ver() {
+  local re='^[A-Za-z0-9._+~-]+$'
+  [[ "${1:-}" =~ $re ]] || return 1
+  case "$1" in -*|*..*) return 1 ;; esac
+}
+
+# cat_valid_words <kind> <words>: every space-separated word must be a safe name.
+#   apt     debian package name, optional :arch   (^[a-z0-9][a-z0-9.+:-]*$)
+#   flatpak application id                        (^[A-Za-z0-9._-]+$, no leading dash)
+#   pipx    python distribution name              (^[A-Za-z0-9][A-Za-z0-9._-]*$)
+# Empty input is valid (callers check presence separately). Globbing is off.
+cat_valid_words() {
+  local kind="$1" re w
+  local -a words=()
+  case "$kind" in
+    apt) re='^[a-z0-9][a-z0-9.+:-]*$' ;;
+    flatpak) re='^[A-Za-z0-9._][A-Za-z0-9._-]*$' ;;
+    pipx) re='^[A-Za-z0-9][A-Za-z0-9._-]*$' ;;
+    *) return 1 ;;
+  esac
+  read -ra words <<< "${2:-}"
+  for w in "${words[@]}"; do
+    [[ "$w" =~ $re ]] || return 1
+  done
+}
+
 # Report one lint problem; sets `bad` in cat_lint (dynamic scope).
 _cat_problem() { printf '%s\n' "$*"; bad=1; }
 
@@ -239,6 +266,20 @@ cat_lint() {
           [ -n "${CAT_DATA["$id|$f"]:-}" ] || _cat_problem "$id: $f is missing (method '$m' needs it)."
         done
       fi
+    fi
+
+    v="${CAT_DATA["$id|ver"]:-}"
+    if [ -n "$v" ] && ! cat_valid_ver "$v"; then
+      _cat_problem "$id: ver '$v' is not valid. Use letters, digits and . _ + ~ - only (no '..', no leading '-')."
+    fi
+    v="${CAT_DATA["$id|pkg"]:-}"
+    if [ -n "$v" ]; then
+      case "$m" in flatpak) f=flatpak ;; pipx) f=pipx ;; *) f=apt ;; esac
+      cat_valid_words "$f" "$v" || _cat_problem "$id: pkg '$v' is not a valid $f package name. Use plain names (no leading '-', no special characters)."
+    fi
+    v="${CAT_DATA["$id|build_deps"]:-}"
+    if [ -n "$v" ]; then
+      cat_valid_words apt "$v" || _cat_problem "$id: build_deps '$v' must be plain apt package names (lowercase letters, digits, . + - and :arch)."
     fi
 
     v="${CAT_DATA["$id|sha256"]:-}"
