@@ -5,6 +5,11 @@ printf 'dpkg-query %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 # `-W -f=...Architecture...` (no package): print $DPKG_STUB_ARCH_OUT, one architecture per line.
 case "$*" in *Architecture*) [ -z "${DPKG_STUB_ARCH_OUT:-}" ] || printf '%s\n' "$DPKG_STUB_ARCH_OUT"; exit 0 ;; esac
 pkg="${*: -1}"
+# `-L <pkg>`: print $DPKG_STUB_LIST_DIR/<pkg>.list when it exists (the package's files).
+if [ "${1:-}" = -L ]; then
+  [ -f "${DPKG_STUB_LIST_DIR:-/nonexistent}/$pkg.list" ] || { echo "dpkg-query: package '$pkg' is not installed" >&2; exit 1; }
+  cat "$DPKG_STUB_LIST_DIR/$pkg.list"; exit 0
+fi
 case " ${DPKG_STUB_INSTALLED:-} " in
   *" $pkg "*) printf 'ii ' ;;
   *) echo "dpkg-query: no packages found matching $pkg" >&2; exit 1 ;;

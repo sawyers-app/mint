@@ -12,7 +12,10 @@ CAT_VALID_CATS="digital winlink packet sdr mesh programming propagation comms em
 CAT_VALID_PLATFORMS="hf-digital hf-data winlink packet mesh messaging email fileshare sdr none"
 CAT_VALID_METHODS="apt deb appimage tarball apt-repo flatpak pipx source script manual bookmark config"
 CAT_REQUIRED_FIELDS="name cat platform easy method desc"
-CAT_OPTIONAL_FIELDS="deps bin i386 core note pkg allow_float build_deps sha256 ver url stow_only"
+CAT_OPTIONAL_FIELDS="deps bin i386 core note pkg allow_float build_deps sha256 ver url stow_only menu"
+# Sections of the AmRRON folder in the app menu (lib/menu.sh). An app's `menu` field picks
+# one; without it the section follows the app's cat.
+CAT_VALID_MENUS="digital winlink packet rig sdr mesh programming propagation maps comms email security utilities"
 CAT_METHOD_FIELDS="build key_url key_fpr sources hint"
 CAT_ALL_FIELDS="$CAT_REQUIRED_FIELDS $CAT_OPTIONAL_FIELDS $CAT_METHOD_FIELDS"
 
@@ -280,6 +283,10 @@ cat_lint() {
     v="${CAT_DATA["$id|stow_only"]:-}"
     if [ -n "$v" ] && ! [[ "$v" =~ ^[a-z0-9]+( [a-z0-9]+)*$ ]]; then
       _cat_problem "$id: stow_only '$v' must be top-level folder names such as: bin (lowercase, space-separated)."
+    fi
+    v="${CAT_DATA["$id|menu"]:-}"
+    if [ -n "$v" ] && ! _cat_in_list "$v" "$CAT_VALID_MENUS"; then
+      _cat_problem "$id: menu '$v' is not valid. Use one of: $CAT_VALID_MENUS."
     fi
     v="${CAT_DATA["$id|build_deps"]:-}"
     if [ -n "$v" ]; then

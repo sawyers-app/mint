@@ -1,0 +1,20 @@
+#!/bin/sh
+# Test stand-in for Vicinae-x86_64.AppImage: --appimage-extract unpacks a small
+# tree shaped like the real one into ./squashfs-root (the real runtime does the same).
+[ "${1:-}" = --appimage-extract ] || { echo "fixture AppImage: only --appimage-extract" >&2; exit 2; }
+r=squashfs-root
+mkdir -p "$r/usr/bin" "$r/usr/share/applications" "$r/usr/share/icons/hicolor/512x512/apps" \
+  "$r/usr/share/vicinae/themes" "$r/usr/lib/systemd/user" "$r/usr/libexec/vicinae"
+printf '#!/bin/sh\necho "vicinae $*"\n' > "$r/usr/bin/vicinae"
+chmod 755 "$r/usr/bin/vicinae"
+printf '#!/bin/sh\n' > "$r/AppRun"; chmod 755 "$r/AppRun"
+printf '#!/bin/sh\n' > "$r/usr/libexec/vicinae/vicinae-input-server"
+printf '[Desktop Entry]\nType=Application\nName=Vicinae\nExec=vicinae server --replace\nIcon=vicinae\n\n[Desktop Action toggle]\nName=Toggle Vicinae Window\nExec=vicinae toggle\n' \
+  > "$r/usr/share/applications/vicinae.desktop"
+printf '[Desktop Entry]\nType=Application\nName=Vicinae URL Handler\nExec=vicinae %%u\nNoDisplay=true\nMimeType=x-scheme-handler/vicinae;x-scheme-handler/raycast;\n' \
+  > "$r/usr/share/applications/vicinae-url-handler.desktop"
+echo png > "$r/usr/share/icons/hicolor/512x512/apps/vicinae.png"
+echo 'theme' > "$r/usr/share/vicinae/themes/fixture-dark.toml"
+printf '[Service]\nExecStart=vicinae server --replace\n' > "$r/usr/lib/systemd/user/vicinae.service"
+chmod 700 "$r/usr/share/vicinae"
+echo "extracted"

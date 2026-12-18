@@ -274,3 +274,22 @@ setup() {
   assert_output --partial "v3: build_deps 'gcc -oFoo'"
   assert_output --partial "v4: pkg '-bad'"
 }
+
+# --- Phase 1.2 L1: menu field (the app's section in the AmRRON app-menu folder) ------
+
+@test "menu: an app may name its AmRRON menu section; lint accepts the known sections" {
+  cat_load "$MINI"
+  app rigctl-gui name=R cat=digital platform=none easy=no method=apt pkg=x desc=d menu=rig
+  app mapper name=M cat=utilities platform=none easy=no method=apt pkg=y desc=d menu=maps
+  run cat_lint
+  assert_success
+  [ "$(cat_get rigctl-gui menu)" = rig ]
+}
+
+@test "menu: an unknown section is a lint problem that lists the valid ones" {
+  cat_load "$MINI"
+  app odd name=O cat=digital platform=none easy=no method=apt pkg=x desc=d menu=games
+  run cat_lint
+  assert_failure
+  assert_output --partial "odd: menu 'games' is not valid. Use one of: $CAT_VALID_MENUS."
+}

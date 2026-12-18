@@ -7,7 +7,7 @@ setup() {
   setup_sandbox
   export XX_UI=plain USER=tester
   unset XX_YES
-  for l in brand core ui state journal download catalog methods identity template; do
+  for l in brand core ui state journal download catalog methods identity template menu; do
     source "$REPO_ROOT/lib/$l.sh"
   done
   export XX_REPO_DIR="$REPO_ROOT"
