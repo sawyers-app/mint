@@ -1148,8 +1148,20 @@ n_upgrades() { grep -c '^mintupdate-cli upgrade' "$STUB_LOG"; }
   [ -z "$(ls -A "$TMPDIR")" ]
   [ ! -s "$CALLS" ]
   sleep 1
-  run pgrep -f 'sleep 37'
+  run /usr/bin/pgrep -f 'sleep 37'
   [ "$status" -ne 0 ]
+}
+
+@test "upgrade fix: Ctrl+C pressed twice still cleans up and says what to do" {
+  have_user
+  installed conky gum
+  export TMPDIR="$BATS_TEST_TMPDIR/tmp" MINTUPDATE_STUB_INT=2
+  mkdir -p "$TMPDIR"
+  run timeout 60 setsid -w "$REPO_ROOT/bin/dispatch" setup --only wsjtx --yes --upgrade
+  [ "$status" -eq 130 ]
+  [ ! -e "$STUB_LOG.int-again" ]   # the second SIGINT really was sent
+  [[ "$output" == *"The update was stopped part-way"* ]]
+  [ -z "$(ls -A "$TMPDIR")" ]
 }
 
 @test "upgrade fix: Ctrl+C read by the gum spinner is handled the same way" {
