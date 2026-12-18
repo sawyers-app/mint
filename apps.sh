@@ -1726,9 +1726,13 @@ _apps_vicinae_template() {
   done
 }
 
+# The shortcut's name in Keyboard settings: ours alone, so a "Vicinae" shortcut you made
+# yourself is never taken over or removed.
+_apps_vicinae_shortcut() { printf 'Vicinae (%s)\n' "$XX_PREFIX"; }
+
 vicinae::configure() {
   _apps_vicinae_template
-  keys_shortcut_set "Vicinae" "<Alt>space" "$(_apps_vicinae_command)" vicinae \
+  keys_shortcut_set "$(_apps_vicinae_shortcut)" "<Alt>space" "$(_apps_vicinae_command)" vicinae "vicinae toggle" \
     || ui_note "Vicinae is installed, but Alt+Space could not be set up (see: $XX_PREFIX log). Set it yourself in Keyboard settings: a custom shortcut running '$(_apps_vicinae_command)'."
 }
 
@@ -1736,7 +1740,7 @@ vicinae::remove() {
   local lib f td
   lib="$(_apps_vicinae_lib)"
   td="$(_apps_vicinae_themes)"
-  keys_shortcut_unset "Vicinae" "<Alt>space" "$(_apps_vicinae_command)" \
+  keys_shortcut_unset "$(_apps_vicinae_shortcut)" "<Alt>space" "$(_apps_vicinae_command)" vicinae \
     || { method_fail unknown "Could not remove the Alt+Space shortcut for Vicinae. Remove it in Keyboard settings, Shortcuts, then retry."; return 1; }
   # Only what came out of our copy of the AppImage (its file names), nothing of yours.
   for f in "$lib"/usr/share/applications/vicinae*.desktop; do

@@ -229,6 +229,29 @@ _doctor_mode() {
   done < <(_doctor_mode_units "$mode")
 }
 
+# Keyboard: the Caps Lock Hyper key (keyd running) and Vicinae's Alt+Space shortcut, each
+# only when it was set up. Silent otherwise.
+_doctor_keys() {
+  local name
+  declare -F keys_hyper_status >/dev/null || return 0
+  if [ "$(keys_hyper_status)" = on ]; then
+    if systemctl is-active keyd >/dev/null 2>&1; then
+      _doctor_ok "Caps Lock Hyper key (keyd is running)"
+    else
+      _doctor_bad "Caps Lock is set up as your Hyper key, but keyd is not running." "sudo systemctl restart keyd   (or put Caps Lock back: $XX_PREFIX keys --hyper off)"
+    fi
+  fi
+  name="Vicinae ($XX_PREFIX)"
+  keys_shortcut_recorded "$name" || return 0
+  if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    _doctor_info "Vicinae's Alt+Space shortcut can only be checked from your desktop."
+  elif bash "$(_keys_helper)" has "$name" 2>/dev/null; then
+    _doctor_ok "Alt+Space opens Vicinae"
+  else
+    _doctor_bad "Vicinae's Alt+Space shortcut is missing from Keyboard settings." "$XX_PREFIX setup --reinstall --only vicinae"
+  fi
+}
+
 _doctor_journal() {
   local lines
   lines="$(journal_list)" || return 1
@@ -251,6 +274,7 @@ cmd_main() {
   _DOCTOR_BAD=0
   _doctor_system
   _doctor_apps
+  _doctor_keys
   if [ "${XX_NO_HARDWARE:-}" = 1 ]; then
     # For test machines and containers with no radio: skip the sections that need one.
     printf '\n%s\n' "Radio"

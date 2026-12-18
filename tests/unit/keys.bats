@@ -17,7 +17,8 @@ setup() {
   export XX_SYSTEMD_SYSTEM_DIR="$BATS_TEST_TMPDIR/etc-systemd-system"
   export XX_STOW_TARGET="$BATS_TEST_TMPDIR/usr-local"
   mkdir -p "$XX_STOW_TARGET/bin"
-  printf '#!/bin/sh\nexit 0\n' > "$XX_STOW_TARGET/bin/keyd"; chmod +x "$XX_STOW_TARGET/bin/keyd"
+  printf '#!/bin/sh\nprintf "keyd %%s\\n" "$*" >> "%s"\nexit "${KEYD_STUB_RC:-0}"\n' "$STUB_LOG" > "$XX_STOW_TARGET/bin/keyd"
+  chmod +x "$XX_STOW_TARGET/bin/keyd"
   export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
   HELPER="$REPO_ROOT/config/keys/amrron-cinnamon-shortcut.sh"
   CUSTOM=org.cinnamon.desktop.keybindings.custom-keybinding:/org/cinnamon/desktop/keybindings/custom-keybindings
@@ -153,7 +154,7 @@ setup() {
   grep -qx '\[hyper:C-A-M-S\]' "$XX_KEYD_DIR/default.conf"
   grep -qx '\*' "$XX_KEYD_DIR/default.conf"
   grep -qx "ExecStart=$XX_STOW_TARGET/bin/keyd" "$XX_SYSTEMD_SYSTEM_DIR/keyd.service"
-  grep -q '^systemctl enable --now keyd$' "$STUB_LOG"
+  grep -q '^systemctl enable keyd$' "$STUB_LOG"
   [ "$(keys_hyper_status)" = on ]
   [[ "$output" == *"Backspace+Escape+Enter"* ]]
 }
@@ -163,7 +164,7 @@ setup() {
   : > "$STUB_LOG"
   run keys_hyper_off
   [ "$status" -eq 0 ]
-  grep -q '^systemctl disable --now keyd$' "$STUB_LOG"
+  grep -q '^systemctl disable keyd$' "$STUB_LOG"
   [ ! -e "$XX_KEYD_DIR/default.conf" ]
   [ ! -e "$XX_SYSTEMD_SYSTEM_DIR/keyd.service" ]
   [ "$(keys_hyper_status)" = off ]
@@ -293,7 +294,7 @@ _load_cmd() { source "$REPO_ROOT/cmd/keys.sh"; }
   m_source_install() { echo "m_source_install $*" >> "$STUB_LOG"; }
   keyd::install
   grep -q '^m_source_install keyd$' "$STUB_LOG"
-  run -1 grep -q 'enable' "$STUB_LOG"
+  run -1 grep -q '^systemctl enable' "$STUB_LOG"
   [ ! -e "$XX_KEYD_DIR/default.conf" ]
   grep -q 'groupadd --system keyd' "$STUB_LOG"
 }
@@ -305,4 +306,150 @@ _load_cmd() { source "$REPO_ROOT/cmd/keys.sh"; }
   keyd::remove
   [ "$(keys_hyper_status)" = off ]
   grep -q '^m_source_remove keyd$' "$STUB_LOG"
+}
+
+# ---- review fixes (Phase 1.2 L1 fix round 1) ---------------------------------------------
+
+_line() { grep -n -- "$1" "$STUB_LOG" | head -n 1 | cut -d: -f1; }
+
+@test "I3 helper: a change that does not stick (no session bus) is an error, not a silent success" {
+  GSETTINGS_STUB_NO_COMMIT=1 run bash "$HELPER" add "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"did not stick"* ]]
+  bash "$HELPER" add "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
+  GSETTINGS_STUB_NO_COMMIT=1 run bash "$HELPER" del "Vicinae (amrron)"
+  [ "$status" -ne 0 ]
+  GSETTINGS_STUB_NO_COMMIT=1 run bash "$HELPER" wm-free "<Alt>space"
+  [ "$status" -ne 0 ]
+}
+
+@test "I3 unset: no session bus keeps the journal rows and says to run the removal from the desktop" {
+  keys_shortcut_set "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
+  unset DBUS_SESSION_BUS_ADDRESS
+  run keys_shortcut_unset "Vicinae (amrron)" "<Alt>space" "vicinae toggle" vicinae
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"from your desktop"* ]]
+  [[ "$output" == *"amrron setup --remove vicinae"* ]]
+  [ "$(journal_list install | grep -c 'amrron-cinnamon-shortcut.sh')" -eq 2 ]
+}
+
+@test "I3 unset: a gsettings change that does not stick keeps the rows to retry" {
+  keys_shortcut_set "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
+  GSETTINGS_STUB_NO_COMMIT=1 run keys_shortcut_unset "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
+  [ "$status" -ne 0 ]
+  [ "$(journal_list install | grep -c 'amrron-cinnamon-shortcut.sh')" -eq 2 ]
+}
+
+@test "I2 helper: find-command reports a shortcut that already runs a command, whatever its name" {
+  gsettings set org.cinnamon.desktop.keybindings custom-list "['custom0']"
+  gsettings set "$CUSTOM/custom0/" name "'Vicinae'"
+  gsettings set "$CUSTOM/custom0/" command "'/usr/local/bin/vicinae toggle'"
+  gsettings set "$CUSTOM/custom0/" binding "['<Super>space']"
+  run bash "$HELPER" find-command "vicinae toggle"
+  [ "$status" -eq 0 ]
+  [ "$output" = "Vicinae	<Super>space" ]
+  run bash "$HELPER" find-command "vicinae toggle" "Vicinae"
+  [ -z "$output" ]
+}
+
+@test "I2 set: your own shortcut that already opens the launcher is left alone (no journal row)" {
+  gsettings set org.cinnamon.desktop.keybindings custom-list "['custom0']"
+  gsettings set "$CUSTOM/custom0/" name "'Vicinae'"
+  gsettings set "$CUSTOM/custom0/" command "'vicinae toggle'"
+  gsettings set "$CUSTOM/custom0/" binding "['<Super>space']"
+  run keys_shortcut_set "Vicinae (amrron)" "<Alt>space" "/home/u/.local/bin/vicinae toggle" "" "vicinae toggle"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already open"* ]]
+  [[ "$output" == *"Super+Space"* ]]
+  [ -z "$(journal_list install)" ]
+  [ "$(gsettings get org.cinnamon.desktop.keybindings custom-list)" = "['custom0']" ]
+  [ "$(gsettings get org.cinnamon.desktop.keybindings.wm activate-window-menu)" = "['<Alt>space']" ]
+}
+
+@test "I2 set: a slot with our name but no journal row is someone else's: it counts as a conflict" {
+  gsettings set org.cinnamon.desktop.keybindings custom-list "['custom0']"
+  gsettings set "$CUSTOM/custom0/" name "'Vicinae (amrron)'"
+  gsettings set "$CUSTOM/custom0/" command "'something else'"
+  gsettings set "$CUSTOM/custom0/" binding "['<Alt>space']"
+  run keys_shortcut_set "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
+  [[ "$output" == *"already used"* ]]
+  [ -z "$(journal_list install)" ]
+}
+
+@test "set: our shortcut deleted by hand is added again on reinstall" {
+  keys_shortcut_set "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
+  bash "$HELPER" del "Vicinae (amrron)"
+  keys_shortcut_set "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
+  bash "$HELPER" has "Vicinae (amrron)"
+  [ "$(journal_list install | grep -c ' add ')" -eq 1 ]
+}
+
+@test "M5 helper: conflicts also sees Cinnamon's own top-level keys and the menu applet hotkey" {
+  gsettings set org.cinnamon.desktop.keybindings looking-glass-keybinding "['<Alt>space']"
+  run bash "$HELPER" conflicts "<Alt>space"
+  [[ "$output" == *"looking-glass-keybinding"* ]]
+  [[ "$output" != *"custom-list"* ]]
+  gsettings reset org.cinnamon.desktop.keybindings looking-glass-keybinding
+  mkdir -p "$XDG_CONFIG_HOME/cinnamon/spices/menu@cinnamon.org"
+  printf '{\n "overlay-key": {\n  "type": "keybinding",\n  "value": "Super_L::<Alt>space"\n }\n}\n' \
+    > "$XDG_CONFIG_HOME/cinnamon/spices/menu@cinnamon.org/0.json"
+  run bash "$HELPER" conflicts "<Alt>space"
+  [[ "$output" == *"menu applet"* ]]
+}
+
+@test "M1 hyper: enable and start are separate undo steps; off stops, disables, then removes files" {
+  keys_hyper_on
+  grep -q '^systemctl enable keyd$' "$STUB_LOG"
+  grep -q '^systemctl start keyd$' "$STUB_LOG"
+  [ "$(_line '^systemctl enable keyd$')" -lt "$(_line '^systemctl start keyd$')" ]
+  : > "$STUB_LOG"
+  keys_hyper_off
+  stop="$(_line '^systemctl stop keyd$')"; dis="$(_line '^systemctl disable keyd$')"
+  unit="$(_line "^sudo rm -f $XX_SYSTEMD_SYSTEM_DIR/keyd.service$")"; conf="$(_line "^sudo rm -f $XX_KEYD_DIR/default.conf$")"
+  rel="$(grep -n '^systemctl daemon-reload$' "$STUB_LOG" | tail -n 1 | cut -d: -f1)"
+  [ "$stop" -lt "$dis" ] && [ "$dis" -lt "$unit" ] && [ "$unit" -lt "$conf" ] && [ "$conf" -lt "$rel" ]
+}
+
+@test "M2 hyper: keyd checks the settings before it starts; a rejected file is undone at once" {
+  KEYD_STUB_RC=1 run keys_hyper_on
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"keyd did not accept"* ]]
+  grep -q "^keyd check $XX_KEYD_DIR/default.conf$" "$STUB_LOG"
+  run -1 grep -q '^systemctl enable' "$STUB_LOG"
+  [ ! -e "$XX_KEYD_DIR/default.conf" ]
+  [ -z "$(journal_list hyper)" ]
+}
+
+@test "M3 doctor: Hyper on with keyd running is fine; keyd not running is a problem with a fix" {
+  source "$REPO_ROOT/cmd/doctor.sh"
+  keys_hyper_on
+  run _doctor_keys
+  [[ "$output" == *"Caps Lock Hyper key"* ]]
+  [[ "$output" != *"✗"* ]]
+  _DOCTOR_BAD=0
+  SYSTEMCTL_STUB_INACTIVE=keyd run _doctor_keys
+  [[ "$output" == *"keyd is not running"* ]]
+  [[ "$output" == *"sudo systemctl restart keyd"* ]]
+  [[ "$output" == *"amrron keys --hyper off"* ]]
+}
+
+@test "M3 doctor: Vicinae's Alt+Space shortcut gone while recorded is a problem with a fix" {
+  source "$REPO_ROOT/cmd/doctor.sh"
+  keys_shortcut_set "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
+  run _doctor_keys
+  [[ "$output" != *"✗"* ]]
+  bash "$HELPER" del "Vicinae (amrron)"
+  run _doctor_keys
+  [[ "$output" == *"Alt+Space"* ]]
+  [[ "$output" == *"amrron setup --reinstall --only vicinae"* ]]
+}
+
+@test "M3 doctor: nothing about keys is shown when neither was set up" {
+  source "$REPO_ROOT/cmd/doctor.sh"
+  run _doctor_keys
+  [ -z "$output" ]
+}
+
+@test "M6: config/ (the shortcut helper, the Conky scripts) is in the default lint scope" {
+  grep -qE '^  for p in .* config .*; do$' "$REPO_ROOT/dev/lint"
 }

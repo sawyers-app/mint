@@ -52,14 +52,17 @@ _block() { tr -d '\n' < "$MENU" | grep -o "<Menu>[[:space:]]*<Name>$1</Name>.*" 
   [ "$(menu_section hamclock)" = utilities ]
 }
 
-@test "refresh: one AmRRON folder with a subfolder per section, listing each installed app's own menu entry" {
+@test "refresh: each section is its own top-level menu category (AmRRON · <section>), listing each installed app's own entry" {
   installed_with_entries
   CAT_DATA["hamclock|menu"]=maps
   menu_refresh
   [ -f "$MENU" ]
   grep -q '<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"' "$MENU"
-  grep -q '<Name>AmRRON</Name>' "$MENU"
-  grep -q '<Directory>amrron.directory</Directory>' "$MENU"
+  # Sections sit directly under Applications: no wrapping AmRRON folder (Cinnamon's menu
+  # would flatten that into one category).
+  run -1 grep -q '<Name>AmRRON</Name>' "$MENU"
+  run -1 grep -q 'amrron.directory' "$MENU"
+  [[ "$(tr -d '\n ' < "$MENU")" == *"<Name>Applications</Name><Menu><Name>AmRRONDigitalModes</Name>"* ]]
   b="$(_block 'AmRRON Digital Modes')"
   [[ "$b" == *"<Directory>amrron-digital.directory</Directory>"* ]]
   [[ "$b" == *"<Filename>wsjtx.desktop</Filename>"* ]]
@@ -67,13 +70,55 @@ _block() { tr -d '\n' < "$MENU" | grep -o "<Menu>[[:space:]]*<Name>$1</Name>.*" 
   [[ "$b" == *"<Filename>org.example.GridTracker.desktop</Filename>"* ]]
   b="$(_block 'AmRRON Maps and GPS')"
   [[ "$b" == *"<Filename>hamclock.desktop</Filename>"* ]]
-  # Only sections with apps get a subfolder.
+  # Only sections with apps get a category.
   run -1 grep -q 'AmRRON Winlink' "$MENU"
-  grep -q '^Name=AmRRON$' "$DIRS/amrron.directory"
-  grep -q '^Type=Directory$' "$DIRS/amrron.directory"
-  grep -q '^Name=Digital Modes$' "$DIRS/amrron-digital.directory"
-  grep -q '^Name=Maps and GPS$' "$DIRS/amrron-maps.directory"
+  [ ! -e "$DIRS/amrron.directory" ]
+  grep -q '^Type=Directory$' "$DIRS/amrron-digital.directory"
+  grep -q '^Name=AmRRON · Digital Modes$' "$DIRS/amrron-digital.directory"
+  grep -q '^Name=AmRRON · Maps and GPS$' "$DIRS/amrron-maps.directory"
   [ ! -e "$DIRS/amrron-winlink.directory" ]
+}
+
+@test "refresh: the parent folder an earlier version wrote (amrron.directory) is removed" {
+  installed_with_entries
+  mkdir -p "$DIRS"
+  printf '[Desktop Entry]\nType=Directory\nName=AmRRON\n' > "$DIRS/amrron.directory"
+  menu_refresh
+  [ ! -e "$DIRS/amrron.directory" ]
+}
+
+@test "refresh: every menu entry an apt/deb app's packages ship is listed (gps: xgps and xgpsspeed)" {
+  export DPKG_STUB_LIST_DIR="$BATS_TEST_TMPDIR/lists"
+  mkdir -p "$DPKG_STUB_LIST_DIR"
+  state_set hamclock 1.0 apt ok
+  CAT_DATA["hamclock|pkg"]="hamclock hamclock-tools"
+  CAT_DATA["hamclock|menu"]=maps
+  printf '/usr/bin/hamclock\n/usr/share/applications/xhc.desktop\n/usr/share/applications/xhc-hidden.desktop\n' > "$DPKG_STUB_LIST_DIR/hamclock.list"
+  printf '/usr/share/applications/xhc-speed.desktop\n/usr/share/doc/x.desktop\n' > "$DPKG_STUB_LIST_DIR/hamclock-tools.list"
+  entry "$SYS/xhc.desktop" "xhamclock"
+  entry "$SYS/xhc-speed.desktop" "xhcspeed"
+  entry "$SYS/xhc-hidden.desktop" "xhc --helper" "NoDisplay=true"
+  menu_refresh
+  b="$(_block 'AmRRON Maps and GPS')"
+  [[ "$b" == *"<Filename>xhc.desktop</Filename>"* ]]
+  [[ "$b" == *"<Filename>xhc-speed.desktop</Filename>"* ]]
+  [[ "$b" != *"xhc-hidden"* ]]
+  [[ "$b" != *"x.desktop<"* ]]
+}
+
+@test "refresh: a source build's own menu entries (in /opt/<id>-<ver>) are all listed (fldigi and flarq)" {
+  export XX_OPT_DIR="$BATS_TEST_TMPDIR/opt"
+  state_set hamclock 1.0 source ok
+  CAT_DATA["hamclock|method"]=source
+  CAT_DATA["hamclock|ver"]=1.0
+  mkdir -p "$XX_OPT_DIR/hamclock-1.0/share/applications"
+  entry "$XX_OPT_DIR/hamclock-1.0/share/applications/hc-a.desktop" "hc-a"
+  entry "$XX_OPT_DIR/hamclock-1.0/share/applications/hc-b.desktop" "hc-b"
+  cp "$XX_OPT_DIR/hamclock-1.0/share/applications/"*.desktop "$SYS/"
+  menu_refresh
+  b="$(_block 'AmRRON Utilities')"
+  [[ "$b" == *"<Filename>hc-a.desktop</Filename>"* ]]
+  [[ "$b" == *"<Filename>hc-b.desktop</Filename>"* ]]
 }
 
 @test "refresh: apps' own menu entries are never copied or changed (package updates keep working)" {
@@ -147,7 +192,7 @@ _block() { tr -d '\n' < "$MENU" | grep -o "<Menu>[[:space:]]*<Name>$1</Name>.*" 
   : > "$XDG_CONFIG_HOME/menus/applications-merged"   # a file where the folder should be
   run menu_refresh
   [ "$status" -eq 0 ]
-  [[ "$output" == *"AmRRON menu folder"* ]]
+  [[ "$output" == *"AmRRON menu categories"* ]]
   [[ "$output" == *"amrron setup"* ]]
 }
 
@@ -176,7 +221,7 @@ _load_setup() {
   _setup_core_pending() { :; }
 }
 
-@test "setup: an install run refreshes the AmRRON menu folder" {
+@test "setup: an install run refreshes the AmRRON menu categories" {
   _load_setup
   entry "$SYS/wsjtx.desktop" "wsjtx"
   _setup_run wsjtx

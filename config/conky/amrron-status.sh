@@ -155,7 +155,8 @@ case "$field" in
   ip)
     ips=""
     if ips="$(hostname -I 2>/dev/null)" && [ -n "${ips// /}" ]; then
-      set -- $ips   # first address only; word splitting is the point
+      # shellcheck disable=SC2086  # first address only; word splitting is the point
+      set -- $ips
       printf '%s\n' "$1"
     else
       printf 'offline\n'
@@ -166,7 +167,7 @@ case "$field" in
       [ "$XX_ON_BATTERY" != 1 ] || onbat=1
     else
       for d in "${XX_POWER_SUPPLY_DIR:-/sys/class/power_supply}"/*/; do
-        [ -r "${d}type" ] && [ -r "${d}status" ] || continue
+        { [ -r "${d}type" ] && [ -r "${d}status" ]; } || continue
         read -r t < "${d}type" || continue
         [ "$t" = Battery ] || continue
         if [ -r "${d}scope" ] && read -r s < "${d}scope" && [ "$s" = Device ]; then continue; fi

@@ -5,6 +5,8 @@
 # (GVariant text, e.g. ['<Alt>space'] or 'text'). A few Cinnamon defaults are built in (below).
 # GSETTINGS_STUB_NO_CINNAMON=1: every org.cinnamon schema is missing (like a non-Cinnamon desktop).
 # GSETTINGS_STUB_FAIL_SET=1: every set fails.
+# GSETTINGS_STUB_NO_COMMIT=1: set/reset print dconf's warning, exit 0 and store nothing
+# (what real gsettings does without a session bus).
 printf 'gsettings %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 db="${GSETTINGS_STUB_DB:-${STUB_LOG%/*}/gsettings.db}"
 touch "$db"
@@ -38,10 +40,12 @@ case "$cmd" in
   set)
     no_schema "$1" && exit 1
     [ "${GSETTINGS_STUB_FAIL_SET:-}" != 1 ] || { echo "stub: set failed" >&2; exit 1; }
+    [ "${GSETTINGS_STUB_NO_COMMIT:-}" != 1 ] || { echo "warning: failed to commit changes to dconf" >&2; exit 0; }
     awk -F'\t' -v k="$1|$2" '$1 != k' "$db" > "$db.tmp" && mv "$db.tmp" "$db"
     printf '%s|%s\t%s\n' "$1" "$2" "$3" >> "$db" ;;
   reset)
     no_schema "$1" && exit 1
+    [ "${GSETTINGS_STUB_NO_COMMIT:-}" != 1 ] || { echo "warning: failed to commit changes to dconf" >&2; exit 0; }
     awk -F'\t' -v k="$1|$2" '$1 != k' "$db" > "$db.tmp" && mv "$db.tmp" "$db" ;;
   list-recursively)
     no_schema "$1" && exit 1

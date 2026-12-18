@@ -177,3 +177,31 @@ setup() {
   run vicinae::configure
   [[ "$output" != *'"imports"'* ]]
 }
+
+@test "I2: your own Vicinae shortcut (made by hand before) is left alone, and stays after removal" {
+  gsettings set org.cinnamon.desktop.keybindings custom-list "['custom0']"
+  gsettings set "$CUSTOM/custom0/" name "'Vicinae'"
+  gsettings set "$CUSTOM/custom0/" command "'vicinae toggle'"
+  gsettings set "$CUSTOM/custom0/" binding "['<Super>space']"
+  method_install vicinae
+  run vicinae::configure
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already open Vicinae"* ]]
+  [ "$(gsettings get org.cinnamon.desktop.keybindings custom-list)" = "['custom0']" ]
+  [ "$(gsettings get "$CUSTOM/custom0/" binding)" = "['<Super>space']" ]
+  method_remove vicinae
+  [ "$(gsettings get org.cinnamon.desktop.keybindings custom-list)" = "['custom0']" ]
+  [ "$(gsettings get "$CUSTOM/custom0/" name)" = "'Vicinae'" ]
+}
+
+@test "I2/I3: our shortcut is named 'Vicinae (amrron)'; removing without a desktop session keeps it on record" {
+  method_install vicinae
+  vicinae::configure
+  [ "$(gsettings get "$CUSTOM/custom0/" name)" = "'Vicinae (amrron)'" ]
+  unset DBUS_SESSION_BUS_ADDRESS
+  run method_remove vicinae
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"from your desktop"* ]]
+  [ ! -e "$LIB" ]
+  [ "$(journal_list install | grep -c 'amrron-cinnamon-shortcut.sh')" -eq 2 ]
+}
