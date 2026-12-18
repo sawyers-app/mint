@@ -190,10 +190,9 @@ write_radio_conf() { # extra lines…
 
 @test "doctor: with modes.sh loaded, a VOX setup is not checked for rigctld" {
   load_cmd doctor
-  mode_units_for() { if ! grep -q '^XX_PTT_METHOD=vox' "$XX_CONFIG_DIR/radio.conf"; then printf 'rigctld\n'; fi; printf 'pat\n'; }
-  _mode_unit_name() { printf 'amrron-%s.service\n' "$1"; }
-  printf 'js8\n' > "$XX_STATE_DIR/mode"
-  write_radio_conf 'XX_PTT_METHOD=vox'
+  # the real lib/modes.sh is loaded: rigctld only runs for cat/rts PTT or when a CAT device is set
+  printf 'winlink-ardop\n' > "$XX_STATE_DIR/mode"
+  printf 'XX_CAT_DEV=none\nXX_PTT_METHOD=vox\n' > "$XX_CONFIG_DIR/radio.conf"
   SYSTEMCTL_STUB_INACTIVE="amrron-rigctld.service" run -0 cmd_main
   run -1 grep -q 'amrron-rigctld' "$STUB_LOG"
   grep -q 'is-active amrron-pat.service' "$STUB_LOG"
