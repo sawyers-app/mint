@@ -889,7 +889,7 @@ meshchatx::install() {
 # `Label|field`; configure turns them into Conky lines and renders
 # config/templates/conky.conf.tmpl to ~/.config/conky/<name>.conf.
 conky::configure() {
-  local sections="$XX_CONFIG_DIR/conky-sections" status n=0 line label field body i
+  local sections="$XX_CONFIG_DIR/conky-sections" status qstatus n=0 line label field body i
   local conf="${XDG_CONFIG_HOME:-$HOME/.config}/conky/$XX_NAME.conf"
   local auto="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$XX_NAME-conky.desktop"
   status="$XX_REPO_DIR/config/conky/amrron-status.sh"
@@ -897,6 +897,15 @@ conky::configure() {
     { mkdir -p "$XX_CONFIG_DIR" && cp "$XX_REPO_DIR/config/conky/conky-sections.default" "$sections"; } \
       || { method_fail unknown "Could not create $sections. Check free disk space and permissions on ~/.config."; return 1; }
   fi
+  case "$status" in
+    *[\$\{\}\'\"]*|*$'\n'*)
+      method_fail unknown "The installer folder path ($status) contains a character Conky cannot handle ( \$ { } quotes). Move the installer to a plain path such as ~/.local/share and run 'amrron setup --only conky' again."
+      return 1 ;;
+  esac
+  qstatus="$(_apps_sq "$status")"
+  CONKY_ACCENT="${XX_ACCENT:-#FF8C00}"; CONKY_ACCENT="${CONKY_ACCENT#\#}"
+  # shellcheck disable=SC2034  # CONKY_* are read by template_render (indirect expansion)
+  CONKY_TITLE="${XX_DISPLAY_NAME:-$XX_NAME} Station"
   for i in $(seq 1 16); do unset "CONKY_L$i"; done
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line#"${line%%[![:space:]]*}"}"
@@ -904,14 +913,14 @@ conky::configure() {
     label="${line%%|*}"; field="${line#*|}"
     label="${label%"${label##*[![:space:]]}"}"
     field="${field#"${field%%[![:space:]]*}"}"; field="${field%"${field##*[![:space:]]}"}"
-    if [[ "$line" != *'|'* ]] || [ -z "$label" ] || [[ "$label" == *[\$\{\}]* ]]; then
-      log_warn "Conky: skipped the row '$line' in $sections (use Label|field, with no \$ { or } in the label)."
+    if [[ "$line" != *'|'* ]] || [ -z "$label" ] || [[ "$label" == *[\$\{\}\]]* ]]; then
+      log_warn "Conky: skipped the row '$line' in $sections (use Label|field, with no \$ { } or ] in the label)."
       continue
     fi
     case "$field" in
       utc) body='${tztime UTC %H:%M:%S}' ;;
       local) body='${time %H:%M:%S %Z}' ;;
-      call|grid|mode|rig|radio|ip|battery) body="\${execpi 5 $status $field}" ;;
+      call|grid|mode|rig|radio|ip|battery) body="\${execi 5 $qstatus $field}" ;;
       *) log_warn "Conky: skipped the row '$line' in $sections: '$field' is not one of call grid mode rig radio ip battery utc local."
          continue ;;
     esac
@@ -925,7 +934,7 @@ conky::configure() {
   template_render "$(_tpl_dir)/conky.conf.tmpl" "$conf" \
     || { method_fail unknown "Could not write the Conky config $conf. Read the message above, then run 'amrron setup --only conky' again."; return 1; }
   { mkdir -p "$(dirname "$auto")" \
-    && printf '[Desktop Entry]\nType=Application\nName=Conky status panel\nComment=AmRRON station status on the desktop\nExec=conky -c "%s"\nX-GNOME-Autostart-Delay=10\nX-GNOME-Autostart-enabled=true\nTerminal=false\n' \
+    && printf '[Desktop Entry]\nType=Application\nName=Conky status panel\nComment=AmRRON station status on the desktop\nExec=conky -c %s\nX-GNOME-Autostart-Delay=10\nX-GNOME-Autostart-enabled=true\nTerminal=false\n' \
       "$(_m_desktop_quote "$conf")" > "$auto"; } \
     || { method_fail unknown "Could not write the autostart entry $auto. Check free disk space and permissions on ~/.config."; return 1; }
   if [ -n "${DISPLAY:-}" ] && ! pgrep -u "$(id -u)" -f "conky.*$XX_NAME.conf" >/dev/null 2>&1; then

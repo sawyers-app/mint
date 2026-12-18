@@ -1,7 +1,7 @@
 {{! Conky 1.19+ (Lua syntax). Rendered by conky::configure in apps.sh to ~/.config/conky/<name>.conf.}}
 {{! The panel rows are NOT edited here: they come from ~/.config/<name>/conky-sections.}}
 {{! {{CONKY_L1}}..{{CONKY_L16}} are filled from that file; empty slots drop their line.}}
-{{! Brand accent (color1) is amber F2A900; change it here if the brand colour changes.}}
+{{! color1 is the project accent (XX_ACCENT in lib/ui.sh), passed in as CONKY_ACCENT; the title is CONKY_TITLE.}}
 conky.config = {
   alignment = 'top_right',
   gap_x = 24,
@@ -28,12 +28,12 @@ conky.config = {
   use_xft = true,
   font = 'DejaVu Sans Mono:size=10',
   default_color = 'E6E6E6',
-  color1 = 'F2A900',
+  color1 = '{{CONKY_ACCENT}}',
   color2 = '8A8A8A',
 }
 
 conky.text = [[
-${color1}${font DejaVu Sans Mono:bold:size=11}AmRRON Station${font}${color}
+${color1}${font DejaVu Sans Mono:bold:size=11}{{CONKY_TITLE}}${font}${color}
 ${color2}${hr 1}${color}
 {{?CONKY_L1}}{{CONKY_L1}}
 {{?CONKY_L2}}{{CONKY_L2}}

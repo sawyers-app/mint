@@ -32,8 +32,8 @@ setup() {
   run conky::configure
   [ "$status" -eq 0 ]
   [ -f "$CONF" ]
-  grep -q 'amrron-status.sh call' "$CONF"
-  grep -q 'amrron-status.sh mode' "$CONF"
+  grep -q 'amrron-status.sh. call' "$CONF"
+  grep -q 'amrron-status.sh. mode' "$CONF"
   grep -q 'own_window_type = .desktop.' "$CONF"
   grep -q 'undecorated,below,sticky,skip_taskbar,skip_pager' "$CONF"
   grep -q 'own_window_argb_value' "$CONF"
@@ -74,11 +74,11 @@ setup() {
   printf '# mine\nMode|mode\nCallsign|call\nBogus|nope\n' > "$SECT"
   run conky::configure
   [ "$status" -eq 0 ]
-  ! grep -q 'status.sh grid' "$CONF"
-  ! grep -q 'status.sh radio' "$CONF"
-  ! grep -q 'status.sh nope' "$CONF"
-  m="$(grep -n 'status.sh mode' "$CONF" | cut -d: -f1)"
-  c="$(grep -n 'status.sh call' "$CONF" | cut -d: -f1)"
+  ! grep -q 'status.sh. grid' "$CONF"
+  ! grep -q 'status.sh. radio' "$CONF"
+  ! grep -q 'status.sh. nope' "$CONF"
+  m="$(grep -n 'status.sh. mode' "$CONF" | cut -d: -f1)"
+  c="$(grep -n 'status.sh. call' "$CONF" | cut -d: -f1)"
   [ "$m" -lt "$c" ]
 }
 
@@ -146,4 +146,45 @@ setup() {
   [ "$status" -eq 0 ]
   [ -n "$output" ]
   [ $((SECONDS - s)) -lt 2 ]
+}
+
+@test "fix: status output is read as plain text (execi), never execpi" {
+  printf 'XX_CALL=${exec touch x}\n' > "$XX_CONFIG_DIR/user.conf"
+  conky::configure
+  grep -q 'execi 5 ' "$CONF"
+  ! grep -q 'execpi' "$CONF"
+}
+
+@test "fix: accent is the project accent FF8C00 and title comes from the brand" {
+  conky::configure
+  grep -q "color1 = 'FF8C00'" "$CONF"
+  ! grep -qi 'F2A900' "$CONF"
+  grep -q "AmRRON Station" "$CONF"
+}
+
+@test "fix: a label with ] is skipped" {
+  conky::configure
+  printf 'Bad]]|call\nOk|mode\n' > "$SECT"
+  conky::configure
+  ! grep -q 'status.sh. call' "$CONF"
+  grep -q 'status.sh. mode' "$CONF"
+}
+
+@test "fix: paths with spaces are quoted in conky and autostart; odd paths refused" {
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/my conf"
+  mkdir -p "$XDG_CONFIG_HOME"
+  CONF="$XDG_CONFIG_HOME/conky/$XX_NAME.conf"
+  export XX_REPO_DIR="$BATS_TEST_TMPDIR/my repo"
+  mkdir -p "$XX_REPO_DIR/config"; cp -r "$REPO_ROOT/config/conky" "$XX_REPO_DIR/config/conky"
+  cp -r "$REPO_ROOT/config/templates" "$XX_REPO_DIR/config/templates"
+  xx_paths_init
+  run conky::configure
+  [ "$status" -eq 0 ]
+  grep -q "execi 5 '$XX_REPO_DIR/config/conky/amrron-status.sh' call" "$CONF"
+  grep -q "^Exec=conky -c \"$CONF\"" "$XDG_CONFIG_HOME/autostart/$XX_NAME-conky.desktop"
+  export XX_REPO_DIR="$BATS_TEST_TMPDIR/bad}dir"
+  mkdir -p "$XX_REPO_DIR/config"; cp -r "$REPO_ROOT/config/conky" "$XX_REPO_DIR/config/conky"
+  cp -r "$REPO_ROOT/config/templates" "$XX_REPO_DIR/config/templates"
+  run conky::configure
+  [ "$status" -ne 0 ]
 }
