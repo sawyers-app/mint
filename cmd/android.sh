@@ -187,29 +187,55 @@ _android_owner_left() {
     END { exit !left }'
 }
 
+# _android_owner_state: 0 the phone positively reports no device or profile owner (and no
+# enabled Test DPC admin), 1 an owner or Test DPC admin is still there, 2 it could not be
+# read. Only a positive "no owners" answer counts as clean.
+_android_owner_state() {
+  local owners policy
+  owners="$(and_sh "cmd device_policy list-owners")" || return 2
+  policy="$(and_sh "dumpsys device_policy")" || return 2
+  _android_owner_left "$policy" && return 1
+  if printf '%s\n' "$owners" | grep -qix 'no owners'; then return 0; fi
+  if printf '%s\n' "$owners" | grep -Eqi 'DeviceOwner|ProfileOwner|owner:'; then return 1; fi
+  return 2
+}
+
 _step_dpc() {
   ui_header "Step 5 of 12: Remove Test DPC"
-  local out policy
-  if ! and_has_pkg "$AND_TESTDPC_PKG"; then
-    ui_ok "Test DPC is not on the phone. Nothing to remove."
+  local out st=0
+  and_has_pkg "$AND_TESTDPC_PKG" || st=$?
+  if [ "$st" -eq 2 ]; then
+    and_fail "Could not read the phone's app list, so it is not known whether Test DPC is still there." "Unlock the phone, keep it plugged in, then run: ${XX_PREFIX} android --step dpc"
+    return 1
+  fi
+  if [ "$st" -eq 1 ]; then
+    st=0; _android_owner_state || st=$?
+    if [ "$st" -ne 0 ]; then
+      and_fail "Test DPC is not installed, but the phone did not confirm it has no device owner." \
+        "Unlock the phone and run '${XX_PREFIX} android --step dpc' again. If it repeats, factory reset the phone (${XX_PREFIX} android --step reset) and start over."
+      return 1
+    fi
+    ui_ok "Test DPC is not on the phone and nothing manages it. Nothing to remove."
     and_mark_done dpc
     return 0
   fi
   and_sh "dumpsys activity service $AND_TESTDPC_PKG/.DeviceAdminService clear-device-owner" >/dev/null \
     || log_info "clear-device-owner returned an error; checking the result."
-  policy="$(and_sh "dumpsys device_policy")" || {
-    and_fail "Could not read the phone's device management status." "Unlock the phone, then run: ${XX_PREFIX} android --step dpc"
+  st=0; _android_owner_state || st=$?
+  if [ "$st" -eq 2 ]; then
+    and_fail "Could not read the phone's device management status, so Test DPC was NOT uninstalled." "Unlock the phone, then run: ${XX_PREFIX} android --step dpc"
     return 1
-  }
-  if _android_owner_left "$policy"; then
+  fi
+  if [ "$st" -eq 1 ]; then
     and_fail "Test DPC still manages this phone, so it was NOT uninstalled." \
       "Unlock the phone and run '${XX_PREFIX} android --step dpc' again. If it still fails, stop here: factory reset the phone (${XX_PREFIX} android --step reset) and start over."
     return 1
   fi
   ui_ok "Test DPC no longer manages the phone."
   out="$(and_sh "pm uninstall $AND_TESTDPC_PKG")" || true  # allow-fail: judged by the output and the check below
-  if [[ "$out" != *Success* ]] || and_has_pkg "$AND_TESTDPC_PKG"; then
-    and_fail "Test DPC could not be uninstalled: ${out:-no answer}" "Unlock the phone and run: ${XX_PREFIX} android --step dpc"
+  st=0; and_has_pkg "$AND_TESTDPC_PKG" || st=$?
+  if [[ "$out" != *Success* ]] || [ "$st" -ne 1 ]; then
+    and_fail "Test DPC could not be uninstalled (or the phone did not confirm it is gone): ${out:-no answer}" "Unlock the phone and run: ${XX_PREFIX} android --step dpc"
     return 1
   fi
   ui_ok "Test DPC was uninstalled."
@@ -218,14 +244,27 @@ _step_dpc() {
 
 _step_snapshot() {
   ui_header "Step 6 of 12: Save the starting state"
-  local tmp
+  local tmp id old
+  id="$(and_setting secure android_id)" || id=""
+  [[ "$id" =~ ^[0-9a-fA-F]+$ ]] || id=""
+  if [ -s "$AND_DIR/packages-before.txt" ] && [ -n "$id" ] && [ -s "$AND_DIR/android-id.txt" ] \
+      && [ "$id" != "$(cat "$AND_DIR/android-id.txt")" ]; then
+    # A factory reset gives the phone a new android_id: the saved state is for the old phone.
+    old="$AND_DIR.old-$(date +%Y%m%d-%H%M%S)"
+    if ! mv "$AND_DIR" "$old" || ! and_use_serial "$AND_SERIAL"; then
+      log_error "Could not move the old record aside. Check permissions on $(dirname "$AND_DIR")."
+      return 1
+    fi
+    ui_note "This phone was factory reset since its starting state was saved. The old record (and its undo list) is kept in $old; saving a fresh one."
+  fi
   if [ -s "$AND_DIR/packages-before.txt" ]; then
     ui_ok "The starting state was already saved on $(date -r "$AND_DIR/packages-before.txt" '+%Y-%m-%d %H:%M'); kept (the undo compares against it)."
     and_mark_done snapshot
     return 0
   fi
   tmp="$(mktemp -d "$AND_DIR/.snap.XXXXXX")" || { log_error "Could not write to $AND_DIR. Check free disk space."; return 1; }
-  if ! { and_getprop ro.build.fingerprint > "$tmp/build.txt" \
+  if ! { printf '%s\n' "$id" > "$tmp/android-id.txt" \
+      && and_getprop ro.build.fingerprint > "$tmp/build.txt" \
       && and_getprop ro.product.model > "$tmp/model.txt" \
       && and_pkgs > "$tmp/packages-before.txt" \
       && and_pkgs -s > "$tmp/system-before.txt" \
@@ -302,7 +341,7 @@ _step_defaults() {
   [ -s "$before" ] || { and_fail "The starting state has not been saved yet." "Run: ${XX_PREFIX} android --step snapshot"; return 1; }
   while :; do
     bad=0
-    ime="$(and_ime_pkg)"; browser="$(and_browser_pkg)"
+    ime="$(and_ime_pkg)" || ime=""; browser="$(and_browser_pkg)" || browser=""
     if [ -z "$ime" ] || grep -qxF -- "$ime" "$before"; then
       ui_fail "Keyboard: the phone still types with ${ime:-its original keyboard}. Install HeliBoard with Obtainium, then Settings > System > Keyboard > On-screen keyboard: turn HeliBoard on, make it the default, and type a few words to test."
       bad=1
@@ -315,7 +354,7 @@ _step_defaults() {
     else
       ui_ok "Browser: $browser"
     fi
-    if and_has_pkg me.zhanghai.android.files; then
+    if and_has_pkg me.zhanghai.android.files; then  # 1 or 2 (unreadable): ask again
       ui_ok "Files: Material Files"
     else
       ui_fail "Files: install Material Files with Obtainium and open a folder in it to test."
@@ -336,11 +375,16 @@ _step_defaults() {
 
 _step_debloat() {
   ui_header "Step 9 of 12: Remove the bloat"
-  local model="" name prov setup users policy n reason pkg last=""
+  local model="" name prov setup users n reason pkg last="" st=0 lost
   [ -s "$AND_DIR/packages-before.txt" ] || {
     and_fail "The starting state has not been saved yet, so there would be no record to undo from." "Run: ${XX_PREFIX} android --step snapshot"
     return 1
   }
+  if [ "${AND_DRY_RUN:-0}" != 1 ] && ! and_step_done defaults; then
+    and_fail "The replacement keyboard, browser and files app have not been checked yet; removing the originals first could leave the phone with no keyboard or browser." \
+      "Run: ${XX_PREFIX} android --step defaults   then: ${XX_PREFIX} android --step debloat   (--dry-run shows the list at any time)"
+    return 1
+  fi
   if model="$(and_model_detect)"; then
     ui_ok "Phone: $(and_model_field "$model" name)"
   else
@@ -366,11 +410,18 @@ _step_debloat() {
       "Remove the extra user or work profile (Settings > System > Multiple users, or Settings > Accounts > Work), or factory reset and choose 'Use for work only' at the QR step."
     return 1
   fi
-  policy="$(and_sh "dumpsys device_policy")" || policy=""
-  if _android_owner_left "$policy"; then
-    and_fail "Test DPC still manages this phone." "Run: ${XX_PREFIX} android --step dpc"
+  and_has_pkg "$AND_TESTDPC_PKG" || st=$?
+  if [ "$st" -eq 0 ]; then
+    and_fail "Test DPC is still on the phone." "Run: ${XX_PREFIX} android --step dpc"
     return 1
   fi
+  [ "$st" -eq 1 ] || { and_fail "Could not read the phone's app list." "Keep the phone unlocked and plugged in, then run: ${XX_PREFIX} android --step debloat"; return 1; }
+  st=0; _android_owner_state || st=$?
+  case "$st" in
+    0) ;;
+    1) and_fail "Test DPC (or another app) still manages this phone." "Run: ${XX_PREFIX} android --step dpc"; return 1 ;;
+    *) and_fail "Could not confirm that nothing manages this phone, so nothing was removed." "Unlock the phone, keep it plugged in, then run: ${XX_PREFIX} android --step dpc"; return 1 ;;
+  esac
   ui_note "Getting UAD-NG's package list (pinned to commit ${AND_UAD_COMMIT:0:12})…"
   and_build_plan "$model" || return 1
   n="$(grep -c . "$AND_DIR/plan.tsv" || [ $? -eq 1 ])"
@@ -380,12 +431,14 @@ _step_debloat() {
     return 0
   fi
   printf '\nThese %s apps will be removed from the phone (for its user; the system copy stays, so they can come back):\n' "$n"
-  while IFS=$'\t' read -r pkg reason; do
+  while IFS=$'\t' read -r pkg reason _; do
     if [ "$reason" != "$last" ]; then printf '  %s:\n' "$reason"; last="$reason"; fi
     printf '    %s\n' "$pkg"
   done < "$AND_DIR/plan.tsv"
-  printf 'Kept on purpose (needed to keep the phone working, your current keyboard and home screen, and apps you added): %s\n' "${AND_PLAN_KEPT:-0}"
-  ui_note "Google Play services and the Play Store are on the list (AmRRON's choice): Google sign-in, Google push messages and apps that need Google stop working. Obtainium, F-Droid and Aurora Store replace the store."
+  printf 'Kept on purpose (needed to keep the phone working, emergency calling, your keyboards, home screen and phone app, and apps you added): %s\n' "${AND_PLAN_KEPT:-0}"
+  if cut -f1 "$AND_DIR/plan.tsv" | grep -qxE 'com\.google\.android\.gms|com\.android\.vending'; then
+    ui_note "Google Play services or the Play Store are on the list (AmRRON's choice): Google sign-in, Google push messages and apps that need Google stop working. Obtainium, F-Droid and Aurora Store replace the store."
+  fi
   ui_note "The list is saved in $AND_DIR/plan.tsv"
   if [ "${AND_DRY_RUN:-0}" = 1 ]; then
     ui_skip "Dry run: nothing was removed. Run without --dry-run to remove these."
@@ -396,7 +449,24 @@ _step_debloat() {
     return 0
   fi
   log_mark_latest
-  and_apply_plan || { and_fail "The removal stopped part way." "Run '${XX_PREFIX} android --step debloat' to carry on, or '${XX_PREFIX} android --restore --all' to undo."; return 1; }
+  # Apps that are not part of the system image are deleted for good by removal: save their
+  # APKs first so --restore can reinstall them.
+  if awk -F'\t' '$3 == "user"' "$AND_DIR/plan.tsv" | grep -q .; then
+    lost="$(and_backup_user_apps)" || lost=""
+    if [ -n "$lost" ]; then
+      ui_note "These apps are not part of the phone's system and their install files could not be saved, so removing them cannot be undone (only reinstalled from a store):"
+      printf '%s\n' "$lost" | sed 's/^/    /'
+      if ! ui_confirm "Remove them anyway (cannot be undone)?"; then
+        while IFS= read -r pkg; do _and_tsv_drop "$AND_DIR/plan.tsv" "$pkg" || return 1; done <<< "$lost"
+        ui_skip "Left on the phone: ${lost//$'\n'/ }"
+      fi
+    fi
+  fi
+  and_apply_plan || {
+    and_fail "The removal stopped part way (the phone stopped answering). What was removed so far is recorded." \
+      "Plug the phone back in and unlock it, then run '${XX_PREFIX} android --step debloat' to carry on, or '${XX_PREFIX} android --restore --all' to undo."
+    return 1
+  }
   ui_ok "Removed ${AND_APPLY_OK:-0} apps."
   if [ "${AND_APPLY_FAILED:-0}" -gt 0 ]; then
     ui_note "${AND_APPLY_FAILED} could not be removed (normal for some system parts; they stay): ${AND_FAILED_PKGS% }"
@@ -433,33 +503,58 @@ _android_push() {
   return 1
 }
 
-# _android_atak_signature <apk>: verify the APK's signature with apksigner and record its
-# signing-certificate SHA-256 in $AND_DIR/atak-cert.txt. Google Play (and Aurora Store)
-# can only update the app later if Play's ATAK-CIV is signed with the same certificate.
-_android_atak_signature() {
-  local apk="$1" out rc=0 cert
-  if ! command -v apksigner >/dev/null 2>&1; then
-    if ui_confirm "Install apksigner (Android's signature checker) to check the ATAK APK before it goes on the phone?" --default-yes; then
-      run_install apksigner || { and_fail "apksigner did not install (see above)." "Run: sudo apt install apksigner   then: ${XX_PREFIX} android --step atak"; return 1; }
-    else
-      and_fail "The ATAK APK's signature cannot be checked without apksigner, so ATAK was not installed." \
-        "Run: sudo apt install apksigner   then: ${XX_PREFIX} android --step atak"
-      return 1
-    fi
+# _android_need_apksigner <what>: make sure apksigner is here (offer to install it).
+_android_need_apksigner() {
+  command -v apksigner >/dev/null 2>&1 && return 0
+  if ui_confirm "Install apksigner (Android's signature checker) to check $1 before it goes on the phone?" --default-yes; then
+    run_install apksigner && return 0
+    and_fail "apksigner did not install (see above)." "Run: sudo apt install apksigner   then: ${XX_PREFIX} android --step atak"
+    return 1
   fi
+  and_fail "$1 cannot be checked without apksigner, so it was not installed." \
+    "Run: sudo apt install apksigner   then: ${XX_PREFIX} android --step atak"
+  return 1
+}
+
+# _android_apk_cert <apk> <record file>: verify the APK's signature with apksigner, append
+# "file<TAB>cert sha256<TAB>epoch" to the record and set AND_CERT. rc 1 when it fails.
+_android_apk_cert() {
+  local apk="$1" out rc=0
+  AND_CERT=""
   out="$(apksigner verify --print-certs "$apk" 2>&1)" || rc=$?
   _log_write CMD "apksigner verify --print-certs $apk (exit $rc)"
-  cert="$(printf '%s\n' "$out" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' | head -n 1)"
-  if [ "$rc" -ne 0 ] || [[ ! "$cert" =~ ^[0-9a-fA-F]{64}$ ]]; then
+  AND_CERT="$(printf '%s\n' "$out" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' | head -n 1)"
+  if [ "$rc" -ne 0 ] || [[ ! "$AND_CERT" =~ ^[0-9a-fA-F]{64}$ ]]; then
     log_info "apksigner said: ${out//$'\n'/ }"
+    AND_CERT=""
+    return 1
+  fi
+  printf '%s\t%s\t%s\n' "${apk##*/}" "$AND_CERT" "$(date +%s)" >> "$2" \
+    || { log_error "Could not write $2. Check free disk space."; return 1; }
+}
+
+# _android_atak_signature <apk>: check the ATAK APK's signature and record its signing
+# certificate in $AND_DIR/atak-cert.txt. When AND_ATAK_CERT is set (a value TAK publishes),
+# a different certificate is refused. Google Play (and Aurora Store) can only update the
+# app later if Play's ATAK-CIV is signed with the same certificate.
+_android_atak_signature() {
+  local apk="$1" want="${AND_ATAK_CERT,,}"
+  _android_need_apksigner "the ATAK APK" || return 1
+  if ! _android_apk_cert "$apk" "$AND_DIR/atak-cert.txt"; then
     and_fail "${apk##*/} failed its signature check, so it was not installed. It may be damaged or altered." \
       "Download ATAK-CIV again from tak.gov or Google Play, put it in $AND_FILES, then run: ${XX_PREFIX} android --step atak"
     return 1
   fi
-  printf '%s\t%s\t%s\n' "${apk##*/}" "$cert" "$(date +%s)" >> "$AND_DIR/atak-cert.txt" \
-    || { log_error "Could not write $AND_DIR/atak-cert.txt. Check free disk space."; return 1; }
-  ui_ok "Signature checked. Signing certificate SHA-256: $cert"
-  ui_note "Recorded in $AND_DIR/atak-cert.txt. Google Play or Aurora Store can update this ATAK only if their ATAK-CIV carries the same certificate."
+  if [ -n "$want" ] && [ "${AND_CERT,,}" != "$want" ]; then
+    and_fail "${apk##*/} is signed with certificate $AND_CERT, which does not match TAK's published ATAK-CIV certificate ($want). It was not installed." \
+      "Download ATAK-CIV again from tak.gov, put it in $AND_FILES, then run: ${XX_PREFIX} android --step atak"
+    return 1
+  fi
+  ui_ok "Signature checked. Signing certificate SHA-256: $AND_CERT"
+  if [ -z "$want" ]; then
+    ui_note "TAK does not publish this fingerprint, so it cannot be matched automatically. It is recorded in $AND_DIR/atak-cert.txt: compare it with the one from a copy you trust."
+  fi
+  ui_note "Google Play or Aurora Store can update this ATAK only if their ATAK-CIV carries the same certificate."
 }
 
 # _android_uvcore: offer the UV-CORE plugin (BTECH UV-PRO radio) when ATAK is 5.6.x.
@@ -471,16 +566,25 @@ _android_uvcore() {
     *) ui_note "UV-CORE (the ATAK plugin for the BTECH UV-PRO radio that AmRRON uses) works only with ATAK-CIV $AND_UVCORE_ATAK; this phone has ATAK ${ver:-of an unknown version}, so it was not offered."
        return 0 ;;
   esac
-  if and_has_pkg "$AND_UVCORE_PKG"; then
+  local st=0
+  and_has_pkg "$AND_UVCORE_PKG" || st=$?
+  if [ "$st" -eq 0 ]; then
     ui_ok "UV-CORE (BTECH UV-PRO plugin) is already on the phone."
     return 0
   fi
+  [ "$st" -eq 1 ] || { ui_fail "Could not read the phone's app list; UV-CORE was not offered."; return 1; }
   ui_confirm "Install UV-CORE $AND_UVCORE_VER, the ATAK plugin for the BTECH UV-PRO radio (from github.com/atakmaps/TAK-UV-CORE)?" --default-yes || return 0
   apk="$(dl_fetch "$AND_UVCORE_URL" "$AND_UVCORE_SHA256")" || rc=$?
   if [ "$rc" -ne 0 ]; then
     ui_fail "UV-CORE could not be downloaded and checked (see above), so it was not installed."
     return 1
   fi
+  _android_need_apksigner "the UV-CORE plugin" || return 1
+  if ! _android_apk_cert "$apk" "$AND_DIR/plugin-certs.txt"; then
+    ui_fail "UV-CORE failed its signature check, so it was not installed."
+    return 1
+  fi
+  ui_note "UV-CORE signing certificate SHA-256 $AND_CERT (recorded in $AND_DIR/plugin-certs.txt)"
   _android_install_apk "$apk" "UV-CORE $AND_UVCORE_VER (BTECH UV-PRO plugin)" || return 1
   ui_note "In ATAK: Settings > Tool Preferences > Plugins, load UV-CORE; then Tools > UV-PRO to pair the radio."
 }
@@ -491,7 +595,13 @@ _step_atak() {
   local apk f rc=0 dest n
   local overlays=/sdcard/atak/overlays maps=/sdcard/atak/imagery/mobile/mapsources other=/sdcard/Download/amrron-atak
   local forms=/sdcard/atak/tools/reports/templates
-  if and_has_pkg "$AND_ATAK_PKG"; then
+  local st=0
+  and_has_pkg "$AND_ATAK_PKG" || st=$?
+  if [ "$st" -eq 2 ]; then
+    and_fail "Could not read the phone's app list." "Unlock the phone, keep it plugged in, then run: ${XX_PREFIX} android --step atak"
+    return 1
+  fi
+  if [ "$st" -eq 0 ]; then
     ui_ok "ATAK-CIV is already on the phone."
   else
     # Prefer a name with "civ" in it (the ATAK-CIV build); else any APK named ATAK.
@@ -515,6 +625,13 @@ _step_atak() {
     || ui_note "Open ATAK once and allow 'All files access' when it asks; it needs it to read its maps and layers."
   for f in "$AND_FILES/ATAK Plugins"/*.apk; do
     [ -f "$f" ] || continue
+    _android_need_apksigner "the ATAK plugins" || return 1
+    if ! _android_apk_cert "$f" "$AND_DIR/plugin-certs.txt"; then
+      ui_fail "Plugin ${f##*/} failed its signature check (damaged or altered), so it was not installed."
+      rc=1
+      continue
+    fi
+    ui_note "Plugin ${f##*/}: signing certificate SHA-256 $AND_CERT (recorded in $AND_DIR/plugin-certs.txt)"
     _android_install_apk "$f" "plugin ${f##*/}" || rc=1
   done
   _android_uvcore || rc=1
@@ -610,6 +727,7 @@ _step_copy() {
   if printf '%s\n' "$picks" | grep -qxF -- "$o_keys"; then
     for k in "${keys[@]}"; do _android_push "$k" /sdcard/Download/amrron/pgp-keys || rc=1; done
     ui_note "In OpenKeychain: the + button > Import from file > Download/amrron/pgp-keys, one key at a time."
+    ui_note "In PGPony: Keys > Import > Download/amrron/pgp-keys, one key at a time."
   fi
   if [ "$rc" -ne 0 ]; then
     and_fail "Some files did not copy (see above)." "Unlock the phone and run: ${XX_PREFIX} android --step copy"

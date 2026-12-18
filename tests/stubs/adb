@@ -3,16 +3,28 @@
 # $ADB_STUB_PHONE (default $BATS_TEST_TMPDIR/phone). Missing files mean defaults.
 #   devices    "SERIAL<TAB>STATE" lines for `adb devices` (default: STUB0001<TAB>device)
 #   packages   packages installed for user 0, one per line
-#   system     system packages (pm list packages -s)
+#   system     system packages (pm list packages -s). `pm uninstall -k --user 0` of a package
+#              NOT listed here deletes it for good (like a real single-user phone): only
+#              `adb install-multiple` of its pulled APK brings it back.
 #   disabled   disabled packages (pm list packages -d)
-#   removed    packages taken off with `pm uninstall -k --user 0` (install-existing brings them back)
+#   removed    system packages taken off with `pm uninstall -k --user 0` (install-existing brings them back)
 #   props      key=value lines for getprop
 #   settings   "<namespace> <key>=<value>" lines for `settings get`
-#   policy     text printed by `dumpsys device_policy`
+#   policy     text printed by `dumpsys device_policy` (default: an empty state); `cmd device_policy list-owners` says
+#              "no owners" unless it contains "Device Owner"
 #   home       package that resolves as the home screen; browser: package that opens https links
+#   homes      every package that answers HOME (default: home)
+#   imes       enabled keyboards, "pkg/class" lines for `ime list -s` (default: the default keyboard)
+#   dialer     the DIALER role holder and system dialer
+#   webview    the current WebView package (default com.google.android.webview)
 #   apkmap     "<apk basename><TAB><package>" lines: which package `adb install` adds
 #   atakver    versionName `dumpsys package com.atakmap.app.civ` reports
 # Env: ADB_STUB_FAIL_PKGS (space list): pm uninstall -k fails for them.
+#      ADB_STUB_FAIL_CMD=<glob>: an `adb shell` whose command line matches fails (exit 255).
+#      ADB_STUB_BATCH_DIE_AFTER=n: an `adb shell` batch dies (exit 255) right after the n-th
+#        `pm uninstall -k` has removed its package, before printing Success for it.
+#      ADB_STUB_GO_OFFLINE=1: with BATCH_DIE_AFTER, every later `adb shell` fails too.
+#      ADB_STUB_PULL_FAIL=1: adb pull fails.
 #      ADB_STUB_DPC_STUCK=1: clear-device-owner leaves the policy file as it is.
 #      ADB_STUB_INSTALL_FAIL=1: adb install prints a failure and exits 1.
 #      ADB_STUB_USERS: text for `pm list users` (default: one user 0).
@@ -27,6 +39,7 @@ if [ "${1:-}" = -s ]; then serial="$2"; shift 2; fi
 has() { grep -qxF -- "$2" "$P/$1"; }
 add() { has "$1" "$2" || printf '%s\n' "$2" >> "$P/$1"; }
 del() { grep -vxF -- "$2" "$P/$1" > "$P/$1.tmp"; mv "$P/$1.tmp" "$P/$1"; }
+setting() { sed -n "s/^$1 $2=//p" "$P/settings" | head -n 1; }
 
 list_packages() {
   local flag="" filter="" src="$P/packages" p
@@ -51,6 +64,7 @@ list_packages() {
   done < "$src"
 }
 
+uninstalls=0
 one() {  # one shell command, as a word list
   local a="$*" p
   case "$a" in
@@ -58,10 +72,21 @@ one() {  # one shell command, as a word list
     "getprop "*) sed -n "s/^${2//./\\.}=//p" "$P/props" | head -n 1 ;;
     "pm list packages"*) shift 3; list_packages "$@" ;;
     "pm list users") printf '%b\n' "${ADB_STUB_USERS:-Users:\n\tUserInfo{0:Owner:c13} running}" ;;
+    "pm path "*)
+      has packages "$3" || return 1
+      printf 'package:/data/app/~~x/%s-1/base.apk\n' "$3" ;;
     "pm uninstall -k --user 0 "*)
       p="$6"
       case " ${ADB_STUB_FAIL_PKGS:-} " in *" $p "*) echo "Failure [DELETE_FAILED_INTERNAL_ERROR]"; return 1 ;; esac
-      if has packages "$p"; then del packages "$p"; add removed "$p"; echo Success
+      if has packages "$p"; then
+        del packages "$p"
+        has system "$p" && add removed "$p"
+        uninstalls=$((uninstalls + 1))
+        if [ -n "${ADB_STUB_BATCH_DIE_AFTER:-}" ] && [ "$uninstalls" -ge "$ADB_STUB_BATCH_DIE_AFTER" ]; then
+          [ "${ADB_STUB_GO_OFFLINE:-}" != 1 ] || touch "$P/offline"
+          echo "error: closed" >&2; exit 255
+        fi
+        echo Success
       else echo "Failure [not installed for 0]"; return 1; fi ;;
     "pm uninstall "*)
       p="$3"
@@ -71,17 +96,30 @@ one() {  # one shell command, as a word list
       if has removed "$p"; then del removed "$p"; add packages "$p"; echo "Package $p installed for user: 0"
       else echo "android.content.pm.PackageManager\$NameNotFoundException: Package $p doesn't exist"; return 1; fi ;;
     "pm disable-user --user 0 "*) add disabled "$5"; echo "Package $5 new state: disabled-user" ;;
-    "settings get "*)
-      p="$(sed -n "s/^$3 $4=//p" "$P/settings" | head -n 1)"; printf '%s\n' "${p:-null}" ;;
+    "settings get "*) p="$(setting "$3" "$4")"; printf '%s\n' "${p:-null}" ;;
     "settings put "*) ;;
+    "ime list -s")
+      if [ -f "$P/imes" ]; then cat "$P/imes"; else p="$(setting secure default_input_method)"; [ -z "$p" ] || printf '%s\n' "$p"; fi ;;
+    "cmd package query-activities"*HOME*)
+      if [ -f "$P/homes" ]; then sed 's|$|/.Launcher|' "$P/homes"; elif [ -f "$P/home" ]; then printf '%s/.Launcher\n' "$(cat "$P/home")"; else echo "No activities found"; fi ;;
     "cmd package resolve-activity"*)
       case "$a" in
         *HOME*) [ -f "$P/home" ] && printf 'priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true\n%s/.Launcher\n' "$(cat "$P/home")" ;;
         *VIEW*) [ -f "$P/browser" ] && printf 'priority=0 preferredOrder=0 match=0x208000 specificIndex=-1 isDefault=true\n%s/.Browser\n' "$(cat "$P/browser")" ;;
       esac
       [ -f "$P/home" ] || [ -f "$P/browser" ] || echo "No activity found" ;;
+    "cmd role get-role-holders --user 0 android.app.role.DIALER"|"telecom get-system-dialer")
+      [ ! -f "$P/dialer" ] || cat "$P/dialer" ;;
+    "dumpsys webviewupdate")
+      printf 'Current WebView Update Service state\n  Current WebView package (name, version): (%s, 120.0.6099.193)\n' \
+        "$(cat "$P/webview" 2>/dev/null || echo com.google.android.webview)" ;;
     "dumpsys package "*) [ -f "$P/atakver" ] && [ "$3" = com.atakmap.app.civ ] && printf '    versionCode=1 minSdk=26\n    versionName=%s\n' "$(cat "$P/atakver")" ;;
-    "dumpsys device_policy") [ -f "$P/policy" ] && cat "$P/policy" ;;
+    "dumpsys device_policy")
+      if [ -f "$P/policy" ]; then cat "$P/policy"; else printf 'Current Device Policy Manager state:\n\n'; fi ;;
+    "cmd device_policy list-owners")
+      if [ -f "$P/policy" ] && grep -q 'Device Owner' "$P/policy"; then
+        printf '1 owner:\nUser  0: admin=ComponentInfo{com.afwsamples.testdpc/com.afwsamples.testdpc.DeviceAdminReceiver},DeviceOwner\n'
+      else echo "no owners"; fi ;;
     "dumpsys activity service com.afwsamples.testdpc/.DeviceAdminService clear-device-owner")
       [ "${ADB_STUB_DPC_STUCK:-}" = 1 ] || printf 'Current Device Policy Manager state:\n  Enabled Device Admins (User 0, provisioningState: 3):\n\n' > "$P/policy" ;;
     "mkdir -p "*|"appops set "*|"am get-current-user") [ "$a" != "am get-current-user" ] || echo 0 ;;
@@ -102,6 +140,16 @@ case "$cmd" in
     pkg="$(awk -F'\t' -v b="${f##*/}" '$1 == b { print $2; exit }' "$P/apkmap" 2>/dev/null)"
     [ -n "$pkg" ] && add packages "$pkg"
     echo "Performing Streamed Install"; echo Success ;;
+  install-multiple)
+    # the pulled APKs sit in <phone dir>/apks/<package>/: the folder name is the package
+    f="${*: -1}"; pkg="$(basename "$(dirname "$f")")"
+    add packages "$pkg"
+    echo Success ;;
+  pull)
+    [ "${ADB_STUB_PULL_FAIL:-}" != 1 ] || { echo "adb: error: failed to stat remote object '$1'" >&2; exit 1; }
+    printf '%s\n' "$1" >> "$P/pulled"
+    if [ -d "$2" ]; then printf 'apk\n' > "$2/${1##*/}"; else printf 'apk\n' > "$2"; fi
+    echo "$1: 1 file pulled, 0 skipped." ;;
   push)
     [ -e "$1" ] || { echo "adb: error: cannot stat '$1': No such file or directory" >&2; exit 1; }
     printf '%s\n' "$2" >> "$P/pushed"
@@ -109,6 +157,11 @@ case "$cmd" in
     mkdir -p "$P/fs$(dirname "$2")" && cp "$1" "$P/fs$2"
     echo "$1: 1 file pushed, 0 skipped." ;;
   shell)
+    [ ! -f "$P/offline" ] || { echo "error: device offline" >&2; exit 255; }
+    # shellcheck disable=SC2053  # the pattern is a glob on purpose
+    if [ -n "${ADB_STUB_FAIL_CMD:-}" ] && [[ "$*" == $ADB_STUB_FAIL_CMD ]]; then
+      echo "error: device offline" >&2; exit 255
+    fi
     rc=0
     # A single quoted argument may hold several commands separated by "; ".
     IFS=';' read -r -a cmds <<< "$*"

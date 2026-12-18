@@ -9,7 +9,7 @@ setup() {
   export XX_UI=plain
   export XX_REPO_DIR="$REPO_ROOT"
   export XX_ANDROID_WAIT=0
-  export XX_ANDROID_UAD_SHA256=01a1158fd46523f79b05adac2ba6fa88c5bfdd2fcc0fb55b85fcdbbf3fe81722
+  export XX_ANDROID_UAD_SHA256=2b38abb23d758565285cf6afbddd764f8bca4ad4396288ad1ecc02270401b4e2
   export XX_ANDROID_OBTAINIUM_SHA256=391de658663d796bd91429207f95d38b4f2e997d847e85df89de346173d1b937
   export DPKG_STUB_INSTALLED="adb android-sdk-platform-tools-common qrencode"
   P="$BATS_TEST_TMPDIR/phone"
@@ -31,13 +31,20 @@ moto_phone() {
   printf '%s\n' com.android.systemui com.android.settings com.motorola.launcher3 \
     com.motorola.bloat.rec com.motorola.bloat.adv com.motorola.expert.thing com.motorola.unsafe.thing \
     com.google.android.setupwizard com.google.android.inputmethod.latin com.google.android.apps.maps \
-    com.android.vending com.google.android.gms com.huub.tiger com.custom.launcher > "$P/packages"
+    com.android.vending com.google.android.gms com.huub.tiger com.custom.launcher \
+    com.motorola.needs.keep com.motorola.chain.a com.google.android.dialer org.codeaurora.ims \
+    com.android.chrome com.gboard.second com.other.home > "$P/packages"
   cp "$P/packages" "$P/system"
   printf '%s\n' com.google.android.apps.maps > "$P/disabled"
   printf '%s\n' 'global device_provisioned=1' 'secure user_setup_complete=1' \
-    'secure default_input_method=com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME' > "$P/settings"
+    'secure default_input_method=com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME' \
+    'secure android_id=0123456789abcdef' > "$P/settings"
   printf 'com.custom.launcher\n' > "$P/home"
+  printf 'com.google.android.dialer\n' > "$P/dialer"
 }
+
+# ready: the starting state is saved and the replacement apps were checked (defaults step).
+ready() { snapshot; printf 'defaults\n' >> "$ST/steps"; }
 
 samsung_phone() {
   moto_phone
@@ -316,7 +323,7 @@ snapshot() { run -0 android --step snapshot; }
 
 @test "debloat: answer no -> nothing removed" {
   moto_phone
-  snapshot
+  ready
   run -0 android --step debloat < <(printf 'n\n')
   [[ "$output" == *"Nothing was removed"* ]]
   run -1 grep -q 'pm uninstall' "$STUB_LOG"
@@ -324,7 +331,7 @@ snapshot() { run -0 android --step snapshot; }
 
 @test "debloat: answer yes -> pm uninstall -k --user 0 in batches, record kept, failures listed" {
   moto_phone
-  snapshot
+  ready
   export ADB_STUB_FAIL_PKGS=com.huub.tiger
   run -0 android --step debloat < <(printf 'y\n')
   [[ "$output" == *"could not be removed"*"com.huub.tiger"* ]]
@@ -337,7 +344,7 @@ snapshot() { run -0 android --step snapshot; }
   [ -s "$ST/packages-after.txt" ]
   grep -qx debloat "$ST/steps"
   # never one adb call per package: batches share one shell
-  [ "$(grep -c 'pm uninstall -k --user 0' "$STUB_LOG")" -lt 7 ]
+  [ "$(grep -c 'pm uninstall -k --user 0' "$STUB_LOG")" -lt 3 ]
 }
 
 @test "debloat: refuses when Android setup is not finished" {
@@ -384,7 +391,7 @@ snapshot() { run -0 android --step snapshot; }
 
 @test "debloat: UAD list checksum mismatch -> stops, nothing removed" {
   moto_phone
-  snapshot
+  ready
   export XX_ANDROID_UAD_SHA256=0000000000000000000000000000000000000000000000000000000000000000
   run -1 android --step debloat < <(printf 'y\n')
   run -1 grep -q 'pm uninstall' "$STUB_LOG"
@@ -394,7 +401,7 @@ snapshot() { run -0 android --step snapshot; }
 
 @test "restore --all: every removed app comes back, disabled ones stay disabled" {
   moto_phone
-  snapshot
+  ready
   run -0 android --step debloat < <(printf 'y\n')
   : > "$STUB_LOG"
   run -0 android --restore --all
@@ -407,7 +414,7 @@ snapshot() { run -0 android --step snapshot; }
 
 @test "restore <pkg>: only that app comes back" {
   moto_phone
-  snapshot
+  ready
   run -0 android --step debloat < <(printf 'y\n')
   run -0 android --restore com.huub.tiger
   grep -qx com.huub.tiger "$P/packages"
@@ -418,7 +425,7 @@ snapshot() { run -0 android --step snapshot; }
 
 @test "restore <pkg>: an app brought back by name is left alone by later debloat runs" {
   moto_phone
-  snapshot
+  ready
   run -0 android --step debloat < <(printf 'y\n')
   run -0 android --restore com.huub.tiger
   [[ "$output" == *"left alone"* ]]
@@ -673,4 +680,203 @@ atak_apk() {
   run -1 android --step atak --files "$FILES" < <(printf 'n\n')
   [[ "$output" == *"apksigner"* ]]
   run -1 grep -q 'install -r .*ATAK-CIV' "$STUB_LOG"
+}
+
+# --- review fixes: emergency calling, fail-closed reads, batches, user apps, neededBy ------
+
+@test "C1: the IMS stack and the default dialer are never removed" {
+  moto_phone
+  ready
+  run -0 android --step debloat --dry-run
+  run -1 inplan org.codeaurora.ims
+  run -1 inplan com.google.android.dialer
+}
+
+@test "C1: the dialer is read live: a different dialer app is protected, the stock one goes" {
+  moto_phone
+  printf 'com.other.home\n' > "$P/dialer"
+  ready
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.other.home
+  inplan com.google.android.dialer
+}
+
+@test "C1: the dialer cannot be read -> debloat stops, nothing removed" {
+  moto_phone
+  ready
+  export ADB_STUB_FAIL_CMD='*DIALER*'
+  run -1 android --step debloat < <(printf 'y\n')
+  [[ "$output" == *"dialer"* ]]
+  run -1 grep -q 'pm uninstall' "$STUB_LOG"
+}
+
+@test "I1: keyboard or home screen unreadable -> debloat stops, nothing removed" {
+  moto_phone
+  ready
+  export ADB_STUB_FAIL_CMD='*default_input_method*'
+  run -1 android --step debloat < <(printf 'y\n')
+  [[ "$output" == *"keyboard"* ]]
+  export ADB_STUB_FAIL_CMD='*query-activities*'
+  run -1 android --step debloat < <(printf 'y\n')
+  run -1 grep -q 'pm uninstall' "$STUB_LOG"
+}
+
+@test "I1: every enabled keyboard and every home app are protected" {
+  moto_phone
+  printf '%s\n' com.google.android.inputmethod.latin/.LatinIME com.gboard.second/.Ime > "$P/imes"
+  printf '%s\n' com.custom.launcher com.other.home > "$P/homes"
+  ready
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.gboard.second
+  run -1 inplan com.other.home
+}
+
+@test "I1: --step debloat needs the defaults step first (a dry run is still allowed)" {
+  moto_phone
+  snapshot
+  run -1 android --step debloat < <(printf 'y\n')
+  [[ "$output" == *"--step defaults"* ]]
+  run -1 grep -q 'pm uninstall' "$STUB_LOG"
+  run -0 android --step debloat --dry-run
+}
+
+@test "I2: the phone drops mid-batch -> what was removed is recorded, restore brings it back, step not done" {
+  moto_phone
+  ready
+  export ADB_STUB_BATCH_DIE_AFTER=2
+  run -1 android --step debloat < <(printf 'y\n')
+  [[ "$output" == *"--restore --all"* ]]
+  run -1 grep -qx debloat "$ST/steps"
+  [ "$(wc -l < "$P/removed")" -eq 2 ]
+  for p in $(cat "$P/removed"); do grep -qP "^${p//./\\.}\t" "$ST/removed.tsv" || grep -qP "^${p//./\\.}\t" "$ST/inflight.tsv"; done
+  unset ADB_STUB_BATCH_DIE_AFTER
+  run -0 android --restore --all
+  [ ! -s "$P/removed" ]
+}
+
+@test "I2: the package list cannot be re-read after a batch -> stops, inflight kept" {
+  moto_phone
+  ready
+  export ADB_STUB_BATCH_DIE_AFTER=1 ADB_STUB_GO_OFFLINE=1
+  run -1 android --step debloat < <(printf 'y\n')
+  [ -s "$ST/inflight.tsv" ]
+  run -1 grep -qx debloat "$ST/steps"
+}
+
+@test "I3: a non-system app's APK is pulled before removal and restore reinstalls it" {
+  moto_phone
+  printf 'com.user.preload\n' >> "$P/packages"
+  ready
+  run -0 android --step debloat < <(printf 'y\n')
+  grep -q 'pull /data/app/~~x/com.user.preload-1/base.apk' "$STUB_LOG"
+  [ -f "$ST/apks/com.user.preload/base.apk" ]
+  run -1 grep -qx com.user.preload "$P/packages"
+  run -0 android --restore com.user.preload
+  grep -q 'install-multiple' "$STUB_LOG"
+  grep -qx com.user.preload "$P/packages"
+}
+
+@test "I3: a non-system app whose APK cannot be saved needs its own yes" {
+  moto_phone
+  printf 'com.user.preload\n' >> "$P/packages"
+  ready
+  export ADB_STUB_PULL_FAIL=1
+  run -0 android --step debloat < <(printf 'y\nn\n')
+  [[ "$output" == *"cannot be undone"* ]]
+  grep -qx com.user.preload "$P/packages"
+  run -1 grep -qx com.motorola.bloat.rec "$P/packages"
+}
+
+@test "I4: a package UAD-NG says another kept package needs stays (and so does what it needs)" {
+  moto_phone
+  ready
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.motorola.needs.keep
+  run -1 inplan com.motorola.chain.a
+}
+
+@test "I5: the app list cannot be read -> dpc step fails, not 'nothing to remove'" {
+  moto_phone
+  export ADB_STUB_FAIL_CMD='pm list packages*'
+  run -1 android --step dpc
+  [[ "$output" != *"Nothing to remove"* ]]
+  [ ! -f "$ST/steps" ] || run -1 grep -qx dpc "$ST/steps"
+}
+
+@test "I5: device owner status unreadable -> dpc and debloat both refuse" {
+  moto_phone
+  printf 'com.afwsamples.testdpc\n' >> "$P/packages"
+  export ADB_STUB_FAIL_CMD='*device_policy*'
+  run -1 android --step dpc
+  run -1 grep -q 'pm uninstall com.afwsamples.testdpc' "$STUB_LOG"
+  unset ADB_STUB_FAIL_CMD
+  grep -v testdpc "$P/packages" > "$P/p2"; mv "$P/p2" "$P/packages"
+  ready
+  export ADB_STUB_FAIL_CMD='*device_policy*'
+  run -1 android --step debloat --dry-run
+  [[ "$output" == *"Fix:"* ]]
+}
+
+@test "I5: Test DPC still installed -> debloat refuses" {
+  moto_phone
+  ready
+  printf 'com.afwsamples.testdpc\n' >> "$P/packages"
+  run -1 android --step debloat --dry-run
+  [[ "$output" == *"--step dpc"* ]]
+}
+
+@test "I6: every plugin APK is signature-checked and its certificate recorded; a bad one is not installed" {
+  atak_on_phone 5.4.0.21
+  mkdir -p "$FILES/ATAK Plugins"
+  printf 'x' > "$FILES/ATAK Plugins/good.apk"
+  run -0 android --step atak --files "$FILES" < /dev/null
+  grep -q 'apksigner verify --print-certs .*good.apk' "$STUB_LOG"
+  grep -q 'good.apk' "$ST/plugin-certs.txt"
+  export APKSIGNER_STUB_RC=1
+  : > "$STUB_LOG"
+  run -1 android --step atak --files "$FILES" < /dev/null
+  run -1 grep -q 'install -r .*good.apk' "$STUB_LOG"
+}
+
+@test "I6: a pinned ATAK certificate that does not match refuses the APK" {
+  atak_apk
+  export XX_ANDROID_ATAK_CERT=1111111111111111111111111111111111111111111111111111111111111111
+  run -1 android --step atak --files "$FILES" < /dev/null
+  [[ "$output" == *"does not match"* ]]
+  run -1 grep -q 'install -r .*ATAK-CIV' "$STUB_LOG"
+}
+
+@test "M1: the WebView in use is protected even when it is Chrome" {
+  moto_phone
+  printf 'com.android.chrome\n' > "$P/webview"
+  ready
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.android.chrome
+}
+
+@test "M2: the Play services warning shows only when Play services or the Play Store are in the plan" {
+  unknown_phone
+  ready
+  run -0 android --step debloat --dry-run --force-model
+  [[ "$output" != *"Play services"* ]]
+}
+
+@test "M3: the copy step says how to import the keys in PGPony too" {
+  moto_phone
+  export XX_ANDROID_KEYS_DIR="$BATS_TEST_TMPDIR/keys"
+  mkdir -p "$XX_ANDROID_KEYS_DIR"
+  printf '%s\n' '-----BEGIN PGP PUBLIC KEY BLOCK-----' 'x' > "$XX_ANDROID_KEYS_DIR/a.asc"
+  run -0 android --step copy < <(printf '\n')
+  [[ "$output" == *"PGPony"* ]]
+}
+
+@test "M4: a factory-reset phone (new android_id) gets a fresh folder; the old one is kept aside" {
+  moto_phone
+  ready
+  printf 'com.x.y\tUAD-NG Advanced\t0\t1\n' > "$ST/removed.tsv"
+  sed -i 's/android_id=0123456789abcdef/android_id=fedcba9876543210/' "$P/settings"
+  run -0 android --step snapshot
+  [[ "$output" == *"reset"* ]]
+  [ ! -s "$ST/removed.tsv" ]
+  ls -d "$ST".old-* >/dev/null
 }

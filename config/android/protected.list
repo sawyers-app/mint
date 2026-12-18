@@ -2,7 +2,10 @@
 # One package per line; the text after # is why. Kept short on purpose: the rule is
 # "block only what is needed for the phone to keep working, strip everything else".
 # Also protected automatically, on top of this list:
-#   - the keyboard and the home screen the phone is using right now,
+#   - every enabled keyboard and every app that can be the home screen, read from the phone,
+#   - the phone (dialer) app and the system dialer, read from the phone (emergency calls),
+#   - the WebView the phone uses right now (some builds use Chrome),
+#   - anything UAD-NG says a package that stays on the phone needs,
 #   - every app installed after the starting state was saved (Obtainium, HeliBoard, ATAK...),
 #   - everything UAD-NG marks Unsafe.
 
@@ -54,6 +57,17 @@ com.android.providers.telephony            # phone and SMS database the phone se
 com.android.server.telecom                 # call routing
 com.android.carrierconfig                  # carrier settings, including the emergency numbers (UAD-NG: Advanced)
 com.google.android.carrierconfig           # same, Google's version (UAD-NG: Advanced)
+# IMS: VoLTE/VoWiFi calling. On 4G/5G-only networks (no 2G/3G fallback) 911 calls go over
+# IMS, with or without a SIM: removing it can leave a phone that cannot call 911.
+org.codeaurora.ims                         # IMS on Qualcomm phones (Moto)
+com.google.android.ims                     # Google's IMS service (Carrier Services)
+com.google.android.wfcactivation           # Wi-Fi calling activation
+com.android.service.ims                    # IMS framework service
+com.mediatek.ims                           # IMS on MediaTek phones
+com.shannon.imsservice                     # IMS on Samsung Exynos/Shannon modems
+com.sec.ims.android                        # Samsung IMS
+com.sec.imsservice                         # Samsung IMS service
+com.samsung.commonimsservice               # Samsung common IMS service
 
 # --- Setup and provisioning (the Straight Talk activation bypass) ---
 # The bypass finishes setup through Android's own QR provisioning. These packages run that

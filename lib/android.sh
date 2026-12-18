@@ -38,6 +38,10 @@ AND_OBTAINIUM_PKG=dev.imranr.obtainium
 AND_TESTDPC_PKG=com.afwsamples.testdpc
 AND_TESTDPC_QR='{"android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME":"com.afwsamples.testdpc/com.afwsamples.testdpc.DeviceAdminReceiver","android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM":"gJD2YwtOiWJHkSMkkIfLRlj-quNqG1fb6v100QmzM9w=","android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION":"https://testdpc-latest-apk.appspot.com"}'
 AND_ATAK_PKG=com.atakmap.app.civ
+# TAK's published ATAK-CIV signing-certificate SHA-256. TAK publishes none that could be
+# found (2026-12), so it is empty: the certificate is shown and recorded, not matched.
+# Set XX_ANDROID_ATAK_CERT to pin one you trust.
+AND_ATAK_CERT=${XX_ANDROID_ATAK_CERT:-}
 # UV-CORE (github.com/atakmaps/TAK-UV-CORE): the ATAK plugin for the BTECH UV-PRO radio that
 # AmRRON uses. Optional; built for ATAK-CIV 5.6 only. Release APK pinned by tag and sha256.
 AND_UVCORE_VER=3.0.2
@@ -178,22 +182,28 @@ and_getprop() { and_sh "getprop $1"; }
 # and_setting <namespace> <key>: print the setting ("null" when unset).
 and_setting() { and_sh "settings get $1 $2"; }
 
-# and_pkgs [-s|-d|-3]: sorted package names installed for user 0.
+# and_pkgs [-s|-d|-3]: sorted package names installed for user 0. rc 1 when unreadable.
 and_pkgs() {
   local out
-  out="$(and_sh "pm list packages ${1:-} --user 0")" || {
+  out="$(and_sh "pm list packages ${1:+$1 }--user 0")" || {
     log_error "Could not read the phone's app list: $out"
     return 1
   }
   printf '%s\n' "$out" | sed -n 's/^package://p' | LC_ALL=C sort -u
 }
 
-and_has_pkg() { and_pkgs | grep -qxF -- "$1"; }
+# and_has_pkg <package>: 0 installed, 1 not installed, 2 the app list could not be read.
+and_has_pkg() {
+  local l
+  l="$(and_pkgs)" || return 2
+  printf '%s\n' "$l" | grep -qxF -- "$1"
+}
 
-# _and_resolved_pkg <resolve-activity args>: package of the app that answers, or nothing.
+# _and_resolved_pkg <resolve-activity args>: package of the app that answers, or nothing
+# when no default has been picked. rc 1 when the phone could not be asked.
 _and_resolved_pkg() {
   local out last
-  out="$(and_sh "cmd package resolve-activity --brief --user 0 $1")" || return 0
+  out="$(and_sh "cmd package resolve-activity --brief --user 0 $1")" || return 1
   last="$(printf '%s\n' "$out" | tail -n 1)"
   case "$last" in
     */*) last="${last%%/*}" ;;
@@ -202,12 +212,52 @@ _and_resolved_pkg() {
   # "android" is the chooser: no default app has been picked yet.
   [ "$last" = android ] || printf '%s\n' "$last"
 }
-and_home_pkg() { _and_resolved_pkg "-a android.intent.action.MAIN -c android.intent.category.HOME"; }
 and_browser_pkg() { _and_resolved_pkg "-a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://example.com"; }
+
+# and_ime_pkg: package of the default keyboard. rc 1 when unreadable or not set.
 and_ime_pkg() {
   local v
-  v="$(and_setting secure default_input_method)" || return 0
-  case "$v" in */*) printf '%s\n' "${v%%/*}" ;; esac
+  v="$(and_setting secure default_input_method)" || return 1
+  case "$v" in */*) printf '%s\n' "${v%%/*}" ;; *) return 1 ;; esac
+}
+
+# --- What must never be removed, read live from the phone. Each reader fails closed:
+# rc 1 (and no output to trust) when the phone could not be asked.
+
+# and_ime_pkgs: the default keyboard and every enabled keyboard.
+and_ime_pkgs() {
+  local out
+  and_ime_pkg || return 1
+  out="$(and_sh "ime list -s")" || return 1
+  printf '%s\n' "$out" | awk -F/ 'NF >= 2 { print $1 }'
+}
+
+# and_home_pkgs: the default home screen and every app that can be the home screen.
+and_home_pkgs() {
+  local out pkgs
+  _and_resolved_pkg "-a android.intent.action.MAIN -c android.intent.category.HOME" || return 1
+  out="$(and_sh "cmd package query-activities --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME")" || return 1
+  pkgs="$(printf '%s\n' "$out" | awk -F/ 'NF >= 2 && $1 !~ /[[:space:]=]/ { print $1 }')"
+  [ -n "$pkgs" ] || return 1   # every phone has a home screen: none found means a bad read
+  printf '%s\n' "$pkgs"
+}
+
+# and_dialer_pkgs: the phone app (DIALER role holder) and the system dialer. Telecom uses
+# them to show emergency calls.
+and_dialer_pkgs() {
+  local a b
+  a="$(and_sh "cmd role get-role-holders --user 0 android.app.role.DIALER")" || return 1
+  b="$(and_sh "telecom get-system-dialer")" || return 1
+  printf '%s\n%s\n' "$a" "$b" | tr -s ';, ' '\n' | grep -E '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$' || [ $? -eq 1 ]
+}
+
+# and_webview_pkg: the WebView package in use (can be Chrome on some builds).
+and_webview_pkg() {
+  local out p
+  out="$(and_sh "dumpsys webviewupdate")" || return 1
+  p="$(printf '%s\n' "$out" | sed -n 's/.*Current WebView package (name, version): (\([^,)]*\),.*/\1/p' | head -n 1)"
+  and_valid_pkg "$p" || return 1
+  printf '%s\n' "$p"
 }
 
 # --- Steps progress -----------------------------------------------------------------------
@@ -260,43 +310,60 @@ and_uad_fetch() {
   printf '%s\n' "$f"
 }
 
-# and_uad_levels <file>: "package<TAB>removal level" for every package in the UAD-NG list.
+# and_uad_levels <file>: "package<TAB>removal level<TAB>neededBy (comma-separated)" for
+# every package in the UAD-NG list.
 and_uad_levels() {
   command -v jq >/dev/null 2>&1 || {
     and_fail "jq is needed to read UAD-NG's package list and was not found." "Run: sudo apt install jq   then try again."
     return 1
   }
-  jq -r 'to_entries[] | select(.value | type == "object") | "\(.key)\t\(.value.removal // "")"' "$1" || {
+  jq -r 'to_entries[] | select(.value | type == "object")
+    | "\(.key)\t\(.value.removal // "")\t\((.value.neededBy // []) | map(tostring) | join(","))"' "$1" || {
     and_fail "UAD-NG's package list could not be read." "Run the command again; if it repeats, report it."
     return 1
   }
 }
 
-# and_build_plan <model key or ""> : write $AND_DIR/plan.tsv (package<TAB>reason), sorted.
+# _and_live_protect <tmp file>: append everything read live that must stay; rc 1 (after
+# telling the user) if any of it could not be read. Nothing is removed on a bad read.
+_and_live_protect() {
+  local out="$1" what fn
+  for fn in and_ime_pkgs:keyboard and_home_pkgs:"home screen" and_dialer_pkgs:"phone (dialer) app" and_webview_pkg:"WebView"; do
+    what="${fn#*:}"; fn="${fn%%:*}"
+    if ! "$fn" >> "$out"; then
+      and_fail "Could not read which $what the phone uses, so nothing was removed (removing it could break the phone)." \
+        "Keep the phone unlocked and plugged in, then run: ${XX_PREFIX} android --step debloat"
+      return 1
+    fi
+  done
+}
+
+# and_build_plan <model key or ""> : write $AND_DIR/plan.tsv (package<TAB>reason<TAB>system|user).
 # Targets: UAD-NG Recommended + Advanced, then the model's extra lists, keeping only what is
-# installed now. Never: protected.list, the active keyboard and home screen, anything
-# installed after the starting state, anything UAD-NG marks Unsafe.
+# installed now. Never: protected.list, every enabled keyboard, every home app, the phone
+# app, the WebView in use, anything installed after the starting state, anything UAD-NG
+# marks Unsafe, apps brought back by name, and anything UAD-NG says a staying app needs.
 and_build_plan() {
-  local model="$1" uad levels conf lists l tmp protect
+  local model="$1" uad levels conf lists l tmp
   conf="$(and_conf_dir)"
   uad="$(and_uad_fetch)" || return 1
   tmp="$(mktemp -d "$XX_CACHE_DIR/android-plan.XXXXXX")" || { log_error "Could not make a temporary folder. Free some disk space."; return 1; }
   levels="$tmp/levels"
   and_uad_levels "$uad" > "$levels" || { rm -rf "$tmp"; return 1; }
-  and_pkgs > "$tmp/installed" || { rm -rf "$tmp"; return 1; }
-  and_pkgs -d > "$tmp/disabled" || { rm -rf "$tmp"; return 1; }
-  # The protected set.
+  if ! and_pkgs > "$tmp/installed" || ! and_pkgs -d > "$tmp/disabled" || ! and_pkgs -s > "$tmp/system"; then
+    rm -rf "$tmp"
+    and_fail "Could not read the phone's app lists, so nothing was removed." "Keep the phone unlocked and plugged in, then run: ${XX_PREFIX} android --step debloat"
+    return 1
+  fi
+  : > "$tmp/live"
+  _and_live_protect "$tmp/live" || { rm -rf "$tmp"; return 1; }
   {
     _and_list_file "$conf/protected.list"
-    and_ime_pkg
-    and_home_pkg
-    # added since the starting state
-    LC_ALL=C comm -13 "$AND_DIR/packages-before.txt" "$tmp/installed"
+    cat "$tmp/live"
+    LC_ALL=C comm -13 "$AND_DIR/packages-before.txt" "$tmp/installed"   # added since the starting state
     awk -F'\t' '$2 == "Unsafe" { print $1 }' "$levels"
-    # apps the user brought back by name with --restore <package>
-    [ ! -f "$AND_DIR/keep.txt" ] || cat "$AND_DIR/keep.txt"
+    [ ! -f "$AND_DIR/keep.txt" ] || cat "$AND_DIR/keep.txt"   # brought back by name
   } | sort -u > "$tmp/protected"
-  protect="$tmp/protected"
   # Candidates with their reason; the first reason given for a package wins.
   {
     awk -F'\t' '$2 == "Recommended" || $2 == "Advanced" { print $1 "\tUAD-NG " $2 }' "$levels"
@@ -307,19 +374,43 @@ and_build_plan() {
       done
     fi
   } > "$tmp/candidates"
-  awk -F'\t' -v P="$protect" -v I="$tmp/installed" '
-    BEGIN { while ((getline l < P) > 0) prot[l] = 1; while ((getline l < I) > 0) inst[l] = 1 }
-    ($1 in inst) && !($1 in prot) && !($1 in seen) { seen[$1] = 1; print }
-  ' "$tmp/candidates" | LC_ALL=C sort -t$'\t' -k2,2 -k1,1 > "$AND_DIR/plan.tsv.tmp" || {
+  # Choose, then drop (until nothing changes) every candidate UAD-NG says is needed by a
+  # package that stays on the phone.
+  if ! awk -F'\t' -v P="$tmp/protected" -v I="$tmp/installed" -v L="$levels" -v S="$tmp/system" \
+      -v K="$tmp/kept" -v D="$tmp/dropped" '
+    BEGIN {
+      while ((getline l < P) > 0) prot[l] = 1
+      while ((getline l < I) > 0) inst[l] = 1
+      while ((getline l < S) > 0) sys[l] = 1
+      while ((getline l < L) > 0) { split(l, f, "\t"); if (f[3] != "") need[f[1]] = f[3] }
+    }
+    ($1 in inst) && !($1 in seen) { seen[$1] = 1; if ($1 in prot) kept++; else { plan[$1] = $2; order[++n] = $1 } }
+    END {
+      changed = 1
+      while (changed) {
+        changed = 0
+        for (i = 1; i <= n; i++) {
+          p = order[i]
+          if (!(p in plan) || !(p in need)) continue
+          m = split(need[p], by, ",")
+          for (j = 1; j <= m; j++) {
+            q = by[j]
+            if ((q in inst) && !(q in plan)) { delete plan[p]; kept++; print p "\tneeded by " q > D; changed = 1; break }
+          }
+        }
+      }
+      for (i = 1; i <= n; i++) { p = order[i]; if (p in plan) print p "\t" plan[p] "\t" ((p in sys) ? "system" : "user") }
+      print kept + 0 > K
+    }' "$tmp/candidates" | LC_ALL=C sort -t$'\t' -k2,2 -k1,1 > "$AND_DIR/plan.tsv.tmp"; then
     rm -rf "$tmp" "$AND_DIR/plan.tsv.tmp"; log_error "Could not save the plan in $AND_DIR. Check free disk space."; return 1
-  }
+  fi
   mv -f "$AND_DIR/plan.tsv.tmp" "$AND_DIR/plan.tsv" || {
     rm -rf "$tmp"; log_error "Could not save the plan in $AND_DIR. Check permissions on that folder."; return 1
   }
-  # How many installed packages the protections kept (for the summary).
-  AND_PLAN_KEPT="$(awk -F'\t' -v P="$protect" -v I="$tmp/installed" '
-    BEGIN { while ((getline l < P) > 0) prot[l] = 1; while ((getline l < I) > 0) inst[l] = 1 }
-    ($1 in inst) && ($1 in prot) && !($1 in seen) { seen[$1] = 1; n++ } END { print n + 0 }' "$tmp/candidates")"
+  AND_PLAN_KEPT="$(cat "$tmp/kept")"
+  if [ -s "$tmp/dropped" ]; then
+    while IFS= read -r l; do log_info "Kept (UAD-NG dependency): $l"; done < "$tmp/dropped"
+  fi
   cp "$tmp/disabled" "$AND_DIR/.disabled-now" || { rm -rf "$tmp"; log_error "Could not save to $AND_DIR."; return 1; }
   rm -rf "$tmp"
 }
@@ -333,18 +424,51 @@ _and_tsv_drop() {
   fi
 }
 
+# and_backup_user_apps: for every plan row that is not a system app (removing it for user 0
+# deletes it for good on a one-user phone), copy its APK files to $AND_DIR/apks/<pkg>/ so
+# restore can reinstall it. Prints the packages whose APKs could NOT be saved.
+and_backup_user_apps() {
+  local pkg reason kind out path d ok
+  while IFS=$'\t' read -r pkg reason kind; do
+    [ "$kind" = user ] || continue
+    and_valid_pkg "$pkg" || continue
+    d="$AND_DIR/apks/$pkg"
+    ok=1
+    if mkdir -p "$d" && out="$(and_sh "pm path $pkg")"; then
+      while IFS= read -r path; do
+        path="${path#package:}"
+        [ -n "$path" ] || continue
+        if [[ ! "$path" =~ ^/[A-Za-z0-9._~/=+-]+\.apk$ ]]; then ok=0; break; fi
+        adb -s "$AND_SERIAL" pull "$path" "$d/" >> "$XX_LOG_FILE" 2>&1 || { ok=0; break; }
+      done <<< "$out"
+      compgen -G "$d/*.apk" >/dev/null || ok=0
+    else
+      ok=0
+    fi
+    if [ "$ok" = 1 ]; then
+      log_info "Saved the APK of $pkg in $d"
+    else
+      rm -rf "$d"
+      printf '%s\n' "$pkg"
+    fi
+  done < "$AND_DIR/plan.tsv"
+}
+
 # and_apply_plan: remove every package in plan.tsv, in batches of AND_BATCH, one adb
-# shell per batch. Successes go to removed.tsv; failures are printed. rc 0 even when some
-# packages refused (that is normal: some are part of the system image's core).
+# shell per batch. After each batch the app list is read again: whatever is gone is
+# recorded in removed.tsv, whatever the phone refused is listed. rc 1 (step not done) when
+# the connection dropped; when even the app list cannot be read, inflight.tsv is kept so
+# --restore --all still covers that batch.
 and_apply_plan() {
   local plan="$AND_DIR/plan.tsv" removed="$AND_DIR/removed.tsv" inflight="$AND_DIR/inflight.tsv"
   local -a batch=() reasons=()
-  local pkg reason n=0 total ok=0 failed=0 i line cur
+  local pkg reason n=0 total ok=0 failed=0
   total="$(grep -c . "$plan" || [ $? -eq 1 ])"
   touch "$removed" || { log_error "Could not write $removed. Check free disk space."; return 1; }
   AND_FAILED_PKGS=""
   _and_run_batch() {
-    local cmd="" out p was
+    local cmd="" out p was i line cur shrc=0 now
+    local -A said=()
     [ "${#batch[@]}" -gt 0 ] || return 0
     : > "$inflight" || return 1
     for i in "${!batch[@]}"; do
@@ -353,40 +477,63 @@ and_apply_plan() {
       printf '%s\t%s\t%s\t%s\n' "$p" "${reasons[$i]}" "$was" "$(date +%s)" >> "$inflight" || return 1
       cmd+="${cmd:+; }echo amrron-pkg:$p; pm uninstall -k --user 0 $p"
     done
-    out="$(and_sh "$cmd")" || log_info "The batch ended with an error status; checking each package."
+    out="$(and_sh "$cmd")" || shrc=$?
     cur=""
     while IFS= read -r line; do
       case "$line" in
         amrron-pkg:*) cur="${line#amrron-pkg:}" ;;
-        Success*)
-          [ -n "$cur" ] || continue
-          awk -F'\t' -v p="$cur" '$1 == p' "$inflight" >> "$removed" || return 1
-          ok=$((ok + 1)); cur="" ;;
-        Failure*)
-          [ -n "$cur" ] || continue
-          log_info "Not removed: $cur ($line)"
-          AND_FAILED_PKGS+="$cur "
-          failed=$((failed + 1)); cur="" ;;
+        Success*|Failure*) [ -z "$cur" ] || said[$cur]="$line"; cur="" ;;
       esac
     done <<< "$out"
+    # What is really gone decides, not what the output said.
+    if ! now="$(and_pkgs)"; then
+      AND_STOP="lost"
+      return 1   # inflight.tsv stays: --restore --all covers this batch
+    fi
+    for p in "${batch[@]}"; do
+      if ! printf '%s\n' "$now" | grep -qxF -- "$p"; then
+        awk -F'\t' -v p="$p" '$1 == p' "$inflight" >> "$removed" || return 1
+        ok=$((ok + 1))
+      elif [[ "${said[$p]:-}" == Failure* ]]; then
+        log_info "Not removed: $p (${said[$p]})"
+        AND_FAILED_PKGS+="$p "
+        failed=$((failed + 1))
+      fi
+    done
     rm -f "$inflight"
     batch=(); reasons=()
     printf '  … %s of %s done\n' "$((ok + failed))" "$total"
+    # 255 is adb itself failing (cable pulled, phone restarted): stop here.
+    if [ "$shrc" -eq 255 ]; then AND_STOP="dropped"; return 1; fi
   }
-  while IFS=$'\t' read -r pkg reason; do
+  AND_STOP=""
+  while IFS=$'\t' read -r pkg reason _; do
     and_valid_pkg "$pkg" || { log_warn "Skipping '$pkg': not a valid package name."; continue; }
     batch+=("$pkg"); reasons+=("$reason"); n=$((n + 1))
-    if [ "${#batch[@]}" -ge "$AND_BATCH" ]; then _and_run_batch || return 1; fi
+    if [ "${#batch[@]}" -ge "$AND_BATCH" ]; then _and_run_batch || break; fi
   done < "$plan"
-  _and_run_batch || return 1
+  [ -n "$AND_STOP" ] || _and_run_batch || true  # allow-fail: AND_STOP records why it stopped
   AND_APPLY_OK="$ok"; AND_APPLY_FAILED="$failed"
+  [ -z "$AND_STOP" ] || return 1
   and_pkgs > "$AND_DIR/packages-after.txt" || log_warn "Could not save the app list after removal."
 }
 
-# and_restore <--all | package...>: bring removed packages back (install-existing), then
-# put back a disabled state the package had before. Rows that came back leave removed.tsv.
+# _and_reinstall_saved <package>: install the APKs saved by and_backup_user_apps.
+_and_reinstall_saved() {
+  local d="$AND_DIR/apks/$1" out
+  local -a apks=()
+  [ -d "$d" ] || return 1
+  mapfile -t apks < <(find "$d" -maxdepth 1 -type f -name '*.apk' | sort)
+  [ "${#apks[@]}" -gt 0 ] || return 1
+  out="$(adb -s "$AND_SERIAL" install-multiple -r "${apks[@]}" 2>&1)" || { log_info "install-multiple: $out"; return 1; }
+  [[ "$out" == *Success* ]]
+}
+
+# and_restore <--all | package...>: bring removed packages back (install-existing, or the
+# saved APKs for non-system apps), then put back a disabled state the package had before.
+# Rows that came back leave removed.tsv.
 and_restore() {
-  local removed="$AND_DIR/removed.tsv" inflight="$AND_DIR/inflight.tsv" p reason was rc=0 out line
+  local removed="$AND_DIR/removed.tsv" inflight="$AND_DIR/inflight.tsv" p reason was rc=0 out line now=""
   local -a rows=()
   if [ "$1" = --all ]; then
     # An interrupted removal left its batch here: bring those back too.
@@ -414,11 +561,17 @@ and_restore() {
   if [ -f "$AND_DIR/build.txt" ] && [ "$(and_getprop ro.build.fingerprint)" != "$(cat "$AND_DIR/build.txt")" ]; then
     log_warn "The phone's firmware changed since the starting state was saved. Restoring anyway; an app the update dropped cannot come back."
   fi
+  now="$(and_pkgs)" || now=""
   for line in "${rows[@]}"; do
     IFS=$'\t' read -r p reason was _ <<< "$line"
     and_valid_pkg "$p" || { log_warn "Skipping '$p': not a valid package name."; continue; }
+    if [ -n "$now" ] && printf '%s\n' "$now" | grep -qxF -- "$p"; then
+      _and_tsv_drop "$removed" "$p" || return 1
+      log_info "$p is already on the phone; nothing to restore."
+      continue
+    fi
     out="$(and_sh "cmd package install-existing --user 0 $p")" || true  # allow-fail: judged by the output below
-    if [[ "$out" == *"installed for user"* ]]; then
+    if [[ "$out" == *"installed for user"* ]] || _and_reinstall_saved "$p"; then
       if [ "$was" = 1 ]; then
         and_sh "pm disable-user --user 0 $p" >/dev/null || log_warn "$p is back but could not be disabled again as it was before."
       fi
@@ -434,7 +587,7 @@ and_restore() {
     fi
   done
   if [ "$rc" -ne 0 ]; then
-    printf 'Fix: a package that no longer exists on the phone (a firmware update can remove it) cannot come back this way; a factory reset restores everything.\n' >&2
+    printf 'Fix: plug the phone in, unlock it and run the restore again. A package that no longer exists on the phone (a firmware update can remove it) cannot come back this way; a factory reset restores everything.\n' >&2
   fi
   return "$rc"
 }
