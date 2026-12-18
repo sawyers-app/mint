@@ -1,0 +1,11 @@
+{{! Every 15 minutes (AmRRON's own panel asks every 5), first 30 s after login. The random delay spreads the load on amrron.com. }}
+[Unit]
+Description=amrron: AmCON level for the Conky panel, every 15 minutes
+
+[Timer]
+OnActiveSec=30s
+OnUnitActiveSec=15min
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

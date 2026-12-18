@@ -1,0 +1,18 @@
+# Your nets for the Conky "Next net" rows. One net per line:
+#
+#   name|weekday|which weeks|HH:MM|time zone
+#
+#   weekday:     mon tue wed thu fri sat sun
+#   which weeks: 1,3 (1st and 3rd of the month), 2,4, or * for every week
+#   time zone:   UTC, local (this computer's time), or a zone such as America/Chicago
+#
+# Seeded from AmRRON's published schedule (same as AmRRON's own setup script):
+# https://amrron.com/nets-regional-national/amrron-regionalnational-nets/
+# Check that page for changes and for frequencies. Remove the # to show a net.
+#
+# This file is yours: updates never overwrite it.
+National Voice|tue|1,3|19:00|UTC
+National Digital|tue|1,3|20:00|UTC
+# Regional Digital|tue|1,3|20:00|local
+# Regional Voice|thu|1,3|20:00|local
+# CSRG Digital|tue|2,4|20:00|America/Los_Angeles

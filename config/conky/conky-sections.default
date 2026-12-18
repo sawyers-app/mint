@@ -3,6 +3,15 @@
 #   Label|what-to-show
 #
 # What you can show:  call  grid  mode  rig  radio  ip  battery  utc  local
+#                     amcon  nextnet  netwhen  cpu  mem  temp  wifi
+#
+#   amcon    AmRRON's current AmCON level and how old it is. While this row is
+#            here, a background job reads it from amrron.com every 15 minutes;
+#            remove the row and that job is switched off.
+#   nextnet  the name of your next net; netwhen: when it starts, and how soon.
+#            Your nets are in nets.conf, next to this file.
+#   cpu, mem, temp, wifi: computer load, memory in use, CPU temperature and
+#            the Wi-Fi network with its signal strength.
 #
 # To REMOVE a row:  put a # at the start of its line (or delete the line).
 # To REORDER rows:  move the lines up or down.
@@ -22,3 +31,10 @@ Rig|rig
 Radio|radio
 IP|ip
 Power|battery
+AmCON|amcon
+Next net|nextnet
+Net time|netwhen
+# CPU|cpu
+# Memory|mem
+# Temp|temp
+# Wi-Fi|wifi

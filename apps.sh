@@ -1223,14 +1223,21 @@ sdrpp::configure() {
 # config/conky/conky-sections.default, never overwritten). Each row is
 # `Label|field`; configure turns them into Conky lines and renders
 # config/templates/conky.conf.tmpl to ~/.config/conky/<name>.conf.
+# nets.conf (the "Next net" rows) is seeded the same way. An "amcon" row also
+# switches on the amrron-amcon.timer user unit that fetches the AmCON level; with no
+# such row the timer is switched off, so nothing is fetched unless it is shown.
 conky::configure() {
-  local sections="$XX_CONFIG_DIR/conky-sections" status qstatus n=0 line label field body i
+  local sections="$XX_CONFIG_DIR/conky-sections" status qstatus n=0 line label field body i amcon=off
   local conf="${XDG_CONFIG_HOME:-$HOME/.config}/conky/$XX_NAME.conf"
   local auto="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$XX_NAME-conky.desktop"
   status="$XX_REPO_DIR/config/conky/amrron-status.sh"
   if [ ! -f "$sections" ]; then
     { mkdir -p "$XX_CONFIG_DIR" && cp "$XX_REPO_DIR/config/conky/conky-sections.default" "$sections"; } \
       || { method_fail unknown "Could not create $sections. Check free disk space and permissions on ~/.config."; return 1; }
+  fi
+  if [ ! -f "$XX_CONFIG_DIR/nets.conf" ]; then
+    cp "$XX_REPO_DIR/config/conky/nets.conf.default" "$XX_CONFIG_DIR/nets.conf" \
+      || { method_fail unknown "Could not create $XX_CONFIG_DIR/nets.conf. Check free disk space and permissions on ~/.config."; return 1; }
   fi
   case "$status" in
     *[\$\{\}\'\"]*|*$'\n'*)
@@ -1255,14 +1262,20 @@ conky::configure() {
     case "$field" in
       utc) body='${tztime UTC %H:%M:%S}' ;;
       local) body='${time %H:%M:%S %Z}' ;;
+      cpu) body='${cpu cpu0}%' ;;
+      mem) body='${memperc}%' ;;
       call|grid|mode|rig|radio|ip|battery) body="\${execi 5 $qstatus $field}" ;;
-      *) log_warn "Conky: skipped the row '$line' in $sections: '$field' is not one of call grid mode rig radio ip battery utc local."
+      temp|wifi) body="\${execi 10 $qstatus $field}" ;;
+      nextnet|netwhen) body="\${execi 30 $qstatus $field}" ;;
+      amcon) body="\${execi 60 $qstatus $field}" ;;
+      *) log_warn "Conky: skipped the row '$line' in $sections: '$field' is not one of call grid mode rig radio ip battery utc local amcon nextnet netwhen cpu mem temp wifi."
          continue ;;
     esac
     if [ "$n" -ge 16 ]; then
       log_warn "Conky: only the first 16 rows of $sections are shown."
       break
     fi
+    [ "$field" != amcon ] || amcon=on
     n=$((n + 1))
     printf -v "CONKY_L$n" '%s' "\${color1}$label\${color}\${alignr}$body"
   done < "$sections"
@@ -1272,10 +1285,51 @@ conky::configure() {
     && printf '[Desktop Entry]\nType=Application\nName=Conky status panel\nComment=AmRRON station status on the desktop\nExec=conky -c %s\nX-GNOME-Autostart-Delay=10\nX-GNOME-Autostart-enabled=true\nTerminal=false\n' \
       "$(_m_desktop_quote "$conf")" > "$auto"; } \
     || { method_fail unknown "Could not write the autostart entry $auto. Check free disk space and permissions on ~/.config."; return 1; }
+  _apps_amcon_timer "$amcon"
   if [ -n "${DISPLAY:-}" ] && ! pgrep -u "$(id -u)" -f "conky.*$XX_NAME.conf" >/dev/null 2>&1; then
     run_logged conky -d -c "$conf" \
       || log_warn "Conky could not start now. It will start at your next login; to try again run: conky -c $conf"
   fi
+}
+
+# conky::remove: the package, plus the panel's autostart entry and the AmCON timer.
+conky::remove() {
+  _apps_amcon_timer off
+  rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$XX_NAME-conky.desktop"
+  m_apt_remove conky
+}
+
+# _apps_amcon_timer <on|off>: install and start, or stop and remove, the
+# amrron-amcon.timer user unit. Problems are warnings: the panel works without it
+# (the AmCON row then says how old its value is).
+_apps_amcon_timer() {
+  local dir="${XX_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}" out
+  local svc="amrron-amcon.service" tmr="amrron-amcon.timer"
+  if [ "$1" = on ]; then
+    # shellcheck disable=SC2034  # read by template_render (indirect expansion)
+    AMCON_FETCH="$XX_REPO_DIR/config/conky/amrron-amcon-fetch.sh"
+    case "$AMCON_FETCH" in
+      *[\"\\%\$]*|*$'\n'*)
+        log_warn "Conky: the AmCON level cannot be fetched because the installer folder ($XX_REPO_DIR) has a character systemd cannot handle (\" \\ % \$). Move the installer to a plain path such as ~/.local/share and run '$XX_PREFIX setup --only conky' again."
+        return 0 ;;
+    esac
+    if ! { template_render "$(_tpl_dir)/systemd/$svc.tmpl" "$dir/$svc" \
+           && template_render "$(_tpl_dir)/systemd/$tmr.tmpl" "$dir/$tmr"; }; then
+      log_warn "Conky: could not write the AmCON timer into $dir (see the message above), so the AmCON level will not update. Run '$XX_PREFIX setup --only conky' again."
+      return 0
+    fi
+    if ! out="$(systemctl --user daemon-reload 2>&1 && systemctl --user enable --now "$tmr" 2>&1)"; then
+      log_warn "Conky: the AmCON timer could not be started now (${out:-no message}). It starts at your next login; to start it now run: systemctl --user enable --now $tmr"
+    fi
+    return 0
+  fi
+  [ -e "$dir/$tmr" ] || [ -e "$dir/$svc" ] || return 0
+  out="$(systemctl --user disable --now "$tmr" 2>&1)" \
+    || log_warn "Conky: could not stop the AmCON timer (${out:-no message}). Stop it with: systemctl --user disable --now $tmr"
+  rm -f "$dir/$tmr" "$dir/$svc" \
+    || { log_warn "Conky: could not delete $dir/$tmr and $dir/$svc. Delete them by hand."; return 0; }
+  out="$(systemctl --user daemon-reload 2>&1)" \
+    || log_warn "Conky: systemd did not reload its unit list (${out:-no message}); it will at your next login."
 }
 
 # === Shared helper for several .deb files ===
