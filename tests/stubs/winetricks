@@ -1,0 +1,5 @@
+#!/bin/bash
+# winetricks stub: logs argv and the prefix. WINETRICKS_STUB_RC forces the exit code.
+printf 'winetricks %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+printf 'winetricks-env WINEPREFIX=%s WINEARCH=%s\n' "${WINEPREFIX:-}" "${WINEARCH:-}" >> "${STUB_LOG:-/dev/null}"
+exit "${WINETRICKS_STUB_RC:-0}"

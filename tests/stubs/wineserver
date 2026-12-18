@@ -1,0 +1,4 @@
+#!/bin/bash
+# wineserver stub: logs argv.
+printf 'wineserver %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+exit 0
