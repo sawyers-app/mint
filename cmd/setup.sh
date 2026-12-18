@@ -21,6 +21,8 @@ Usage: ${XX_PREFIX} setup [options]
                         skipped; add --upgrade to update)
   --force               keep going on a system this installer is not tested on
   --reinstall           install the chosen apps again even if they are already current
+  --desktop-shortcuts   put shortcuts to your installed radio apps on the desktop (and
+                        to the apps you install later)
 Examples:
   ${XX_PREFIX} setup                      the guided menu (start here)
   ${XX_PREFIX} setup --only js8call,wsjtx
@@ -183,6 +185,7 @@ _setup_run() {
   # menu finds it and switches from plain prompts to gum.
   hash -r
   _setup_render
+  _setup_desktop_offer
   return "$rc"
 }
 
@@ -565,6 +568,7 @@ _setup_remove() {
     fi
   done
   rm -rf "$tmp" || log_warn "Could not delete the temporary folder $tmp."
+  _setup_desktop_prune
   return "$rc"
 }
 
@@ -577,6 +581,179 @@ _setup_confirm_remove() {
   printf '    %s\n' "${names[@]}" >&2
   [ "${XX_YES:-}" != 1 ] || return 0
   ui_confirm "Remove them now?"
+}
+
+# --------------------------------------------------------------- desktop shortcuts
+# Optional: copies of the installed apps' own app-menu entries on the desktop, marked
+# executable and trusted (gio metadata::trusted) so the desktop starts them without
+# a warning. Asked once (the answer is kept in $XX_STATE_DIR/desktop-shortcuts);
+# after a yes, apps installed later get theirs too. Every shortcut we make is listed
+# in desktop-shortcuts.list (shortcut TAB menu entry) and removed again when its app's
+# menu entry goes away. A file already on the desktop is never overwritten.
+# Test overrides: XX_DESKTOP_DIR, XX_APPLICATIONS_DIRS (colon-separated).
+
+_setup_desktop_dir() {
+  local d=""
+  if [ -n "${XX_DESKTOP_DIR:-}" ]; then printf '%s\n' "$XX_DESKTOP_DIR"; return 0; fi
+  # xdg-user-dir prints $HOME when no desktop folder is set up: use ~/Desktop then.
+  if command -v xdg-user-dir >/dev/null 2>&1; then d="$(xdg-user-dir DESKTOP 2>/dev/null)" || d=""; fi
+  if [ -z "$d" ] || [ "$d" = "$HOME" ]; then d="$HOME/Desktop"; fi
+  printf '%s\n' "$d"
+}
+
+_setup_desktop_appdirs() {
+  local data="${XDG_DATA_HOME:-$HOME/.local/share}"
+  printf '%s\n' "${XX_APPLICATIONS_DIRS:-$data/applications:/usr/local/share/applications:/usr/share/applications:$data/flatpak/exports/share/applications:/var/lib/flatpak/exports/share/applications}" | tr ':' '\n'
+}
+
+# _setup_desktop_index: fill _SD_NAME[file name] and _SD_BIN[program] with menu entries
+# that are shown in the menu (no NoDisplay/Hidden); the first folder listed wins.
+_setup_desktop_index() {
+  local d f line ex hide grp w
+  declare -gA _SD_NAME=() _SD_BIN=()
+  while IFS= read -r d; do
+    [ -n "$d" ] && [ -d "$d" ] || continue
+    for f in "$d"/*.desktop; do
+      [ -f "$f" ] || continue
+      ex="" hide=0 grp=""
+      while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+          '['*) [ -z "$grp" ] || break; grp="$line" ;;
+          Exec=*) [ -n "$ex" ] || ex="${line#Exec=}" ;;
+          NoDisplay=true|Hidden=true) hide=1 ;;
+        esac
+      done < "$f"
+      [ "$hide" = 0 ] || continue
+      [ -n "${_SD_NAME[${f##*/}]+x}" ] || _SD_NAME[${f##*/}]="$f"
+      # The program: the first word of Exec (after "env VAR=value" words), no folder.
+      read -r -a w <<< "$ex"
+      while [ "${#w[@]}" -gt 0 ] && { [ "${w[0]}" = env ] || [[ "${w[0]}" == *=* ]]; }; do w=("${w[@]:1}"); done
+      [ "${#w[@]}" -gt 0 ] || continue
+      w[0]="${w[0]//\"/}"; w[0]="${w[0]##*/}"
+      [ -z "${w[0]}" ] || [ -n "${_SD_BIN[${w[0]}]+x}" ] || _SD_BIN[${w[0]}]="$f"
+    done
+  done < <(_setup_desktop_appdirs)
+}
+
+_setup_desktop_list() { printf '%s/desktop-shortcuts.list\n' "$XX_STATE_DIR"; }
+
+# _setup_desktop_candidates: "Name<TAB>menu entry" for each installed app (and VARA)
+# that has a menu entry not yet on the desktop and not handled before.
+_setup_desktop_candidates() {
+  local id f bin pkg desk list n
+  local -A seen=() done_src=()
+  desk="$(_setup_desktop_dir)"
+  list="$(_setup_desktop_list)"
+  if [ -f "$list" ]; then
+    while IFS=$'\t' read -r _ f; do [ -z "$f" ] || done_src[$f]=1; done < "$list"
+  fi
+  _setup_desktop_index
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    ! _setup_is_core "$id" || continue
+    f="${_SD_NAME[$id.desktop]:-}"
+    if [ -z "$f" ] && [ "$(cat_get "$id" method 2>/dev/null)" = flatpak ]; then
+      pkg="$(cat_get "$id" pkg 2>/dev/null)" || pkg=""
+      [ -z "$pkg" ] || f="${_SD_NAME[$pkg.desktop]:-}"
+    fi
+    if [ -z "$f" ]; then
+      bin="$(cat_get "$id" bin 2>/dev/null)" || bin=""
+      [ -z "$bin" ] || f="${_SD_BIN[$bin]:-}"
+    fi
+    [ -n "$f" ] || continue
+    [ -z "${seen[$f]:-}" ] && [ -z "${done_src[$f]:-}" ] && [ ! -e "$desk/${f##*/}" ] || continue
+    seen[$f]=1
+    printf '%s\t%s\n' "$(_setup_name "$id")" "$f"
+  done < <(_setup_installed_ids)
+  for n in "${!_SD_NAME[@]}"; do
+    case "$n" in "$XX_PREFIX"-vara-*.desktop) ;; *) continue ;; esac
+    f="${_SD_NAME[$n]}"
+    [ -z "${done_src[$f]:-}" ] && [ ! -e "$desk/$n" ] || continue
+    printf '%s\t%s\n' VARA "$f"
+  done
+}
+
+# _setup_desktop_add <menu entries…>: copy them to the desktop, executable and trusted.
+_setup_desktop_add() {
+  local desk list src dest added=0 untrusted=0
+  desk="$(_setup_desktop_dir)"
+  list="$(_setup_desktop_list)"
+  if ! mkdir -p "$desk" "${list%/*}"; then
+    ui_note "Could not create $desk, so no shortcuts were added. Check permissions on your home folder, then run: $XX_PREFIX setup --desktop-shortcuts"
+    return 0
+  fi
+  for src in "$@"; do
+    dest="$desk/${src##*/}"
+    [ ! -e "$dest" ] || continue
+    if ! { cp "$src" "$dest.tmp" && chmod 755 "$dest.tmp" && mv -f "$dest.tmp" "$dest"; }; then
+      rm -f "$dest.tmp"
+      ui_note "Could not put ${src##*/} on the desktop. Check free disk space, then run: $XX_PREFIX setup --desktop-shortcuts"
+      continue
+    fi
+    printf '%s\t%s\n' "$dest" "$src" >> "$list" \
+      || log_warn "Could not record $dest in $list; remove that shortcut yourself if you remove its app."
+    if ! command -v gio >/dev/null 2>&1 || ! gio set "$dest" metadata::trusted true >>"${XX_LOG_FILE:-/dev/null}" 2>&1; then
+      untrusted=1
+    fi
+    added=$((added + 1))
+  done
+  [ "$added" = 0 ] || ui_ok "Put $added shortcut(s) on your desktop."
+  [ "$untrusted" = 0 ] || ui_note "If a desktop shortcut says it is untrusted, right-click it and choose Allow Launching (or 'Trust and Launch')."
+}
+
+# _setup_desktop_prune: remove shortcuts we made whose app's menu entry is gone.
+_setup_desktop_prune() {
+  local list dest src tmp
+  list="$(_setup_desktop_list)"
+  [ -s "$list" ] || return 0
+  tmp="$list.tmp"
+  : > "$tmp" || { log_warn "Could not update $list."; return 0; }
+  while IFS=$'\t' read -r dest src; do
+    [ -n "$src" ] || continue
+    if [ -e "$src" ]; then
+      printf '%s\t%s\n' "$dest" "$src" >> "$tmp"
+    elif [ -e "$dest" ]; then
+      rm -f "$dest" || log_warn "Could not remove the desktop shortcut $dest; delete it yourself."
+    fi
+  done < "$list"
+  mv -f "$tmp" "$list" || log_warn "Could not update $list."
+}
+
+# _setup_desktop_offer: after installs. Asks once (never under --yes); after a yes,
+# adds the new apps' shortcuts without asking.
+_setup_desktop_offer() {
+  local choice="" f line name src
+  local -a names=() srcs=()
+  f="$XX_STATE_DIR/desktop-shortcuts"
+  _setup_desktop_prune
+  [ ! -f "$f" ] || choice="$(head -n 1 "$f")"
+  [ "$choice" != no ] || return 0
+  while IFS=$'\t' read -r name src; do
+    [ -n "$src" ] || continue
+    names+=("$name"); srcs+=("$src")
+  done < <(_setup_desktop_candidates)
+  [ "${#srcs[@]}" -gt 0 ] || return 0
+  if [ "$choice" != yes ]; then
+    [ "${XX_YES:-}" != 1 ] || return 0
+    printf '\n'
+    line="$(printf '%s, ' "${names[@]}")"
+    if ! ui_confirm "Put shortcuts on the desktop for ${line%, }?" --default-yes; then
+      printf 'no\n' > "$f" || log_warn "Could not save your answer in $f; you may be asked again."
+      ui_note "No shortcuts. Add them any time with: $XX_PREFIX setup --desktop-shortcuts"
+      return 0
+    fi
+    printf 'yes\n' > "$f" || log_warn "Could not save your answer in $f; you may be asked again."
+  fi
+  _setup_desktop_add "${srcs[@]}"
+}
+
+# _setup_desktop_now: setup --desktop-shortcuts: turn it on and add them now.
+_setup_desktop_now() {
+  local f="$XX_STATE_DIR/desktop-shortcuts"
+  mkdir -p "$XX_STATE_DIR" && printf 'yes\n' > "$f" \
+    || { ui_fail "Could not save the setting in $f."; printf '    Fix: check free disk space and permissions on ~/.local/state, then retry.\n' >&2; return 1; }
+  _setup_desktop_offer
+  [ -n "$(_setup_desktop_candidates)" ] || ui_note "Shortcuts are on: apps you install from now on get one on the desktop too."
 }
 
 # --------------------------------------------------------------- menus
@@ -744,12 +921,13 @@ cmd_main() {
       --force) pf+=(--force) ;;
       --reinstall) _SETUP_REINSTALL=1 ;;
       --upgrade) _SETUP_UPGRADE=1 ;;
+      --desktop-shortcuts) a=desktop ;;
       -h|--help) _setup_usage; return 0 ;;
       *) printf 'Unknown option: %s\n\n' "$1" >&2; _setup_usage >&2; return 2 ;;
     esac
     if [ -n "$a" ]; then
       if [ -n "$action" ] && [ "$action" != "$a" ]; then
-        printf 'Choose just one of --easy, --only, --category or --remove.\n' >&2
+        printf 'Choose just one of --easy, --only, --category, --remove or --desktop-shortcuts.\n' >&2
         return 2
       fi
       action="$a"
@@ -757,6 +935,11 @@ cmd_main() {
     shift
   done
 
+  # Only copies menu entries in $HOME: no checks, catalog or callsign needed.
+  if [ "$action" = desktop ]; then
+    _setup_desktop_now
+    return
+  fi
   if [ "$_SETUP_UPGRADE" = 1 ] && [ "$action" = remove ]; then
     printf -- '--upgrade cannot be combined with --remove. Run them one after the other.\n' >&2
     return 2
