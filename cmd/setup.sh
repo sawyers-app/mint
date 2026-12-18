@@ -615,7 +615,7 @@ _setup_desktop_list() { printf '%s/desktop-shortcuts.list\n' "$XX_STATE_DIR"; }
 # _setup_desktop_candidates: "Name<TAB>menu entry" for each installed app (and VARA)
 # that has a menu entry not yet on the desktop and not handled before.
 _setup_desktop_candidates() {
-  local id f desk list n
+  local id f desk list n label
   local -A seen=() done_src=()
   desk="$(_setup_desktop_dir)"
   list="$(_setup_desktop_list)"
@@ -632,10 +632,15 @@ _setup_desktop_candidates() {
     printf '%s\t%s\n' "$(_setup_name "$id")" "$f"
   done < <(_setup_installed_ids)
   for n in "${!_SD_NAME[@]}"; do
-    case "$n" in "$XX_PREFIX"-vara-*.desktop) ;; *) continue ;; esac
+    case "$n" in
+      "$XX_PREFIX"-vara-*.desktop) label=VARA ;;
+      "$XX_PREFIX"-varac.desktop) label=VarAC ;;
+      "$XX_PREFIX"-winlink-express.desktop) label="Winlink Express" ;;
+      *) continue ;;
+    esac
     f="${_SD_NAME[$n]}"
     if [ -n "${done_src[$f]:-}" ] || [ -e "$desk/$n" ]; then continue; fi
-    printf '%s\t%s\n' VARA "$f"
+    printf '%s\t%s\n' "$label" "$f"
   done
 }
 

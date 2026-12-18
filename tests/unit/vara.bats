@@ -574,3 +574,50 @@ ndp_reg() {
   [ ! -e "$XDG_DATA_HOME/amrron/wine/vara-hf-4.9.0" ]
   [[ "$output" != *"Nothing to remove"* ]]
 }
+
+# ---- integration: the AmRRON menu categories and desktop shortcuts follow VARA ----
+
+vara_desk_env() {
+  export XX_DESKTOP_DIR="$BATS_TEST_TMPDIR/Desktop" XX_APPLICATIONS_DIRS="$XDG_DATA_HOME/applications"
+  mkdir -p "$XX_DESKTOP_DIR"
+  MENU="$XDG_CONFIG_HOME/menus/applications-merged/${XX_PREFIX}.menu"
+}
+
+@test "install and --undo: VARA's launcher joins, then leaves, the AmRRON menu categories" {
+  vara_desk_env
+  run vara --hf --zip "$ZIP"
+  [ "$status" -eq 0 ]
+  grep -q "<Filename>${XX_PREFIX}-vara-hf.desktop</Filename>" "$MENU"
+  XX_YES=1 run vara --undo
+  [ "$status" -eq 0 ]
+  run grep -q "${XX_PREFIX}-vara-hf.desktop" "$MENU"
+  [ "$status" -ne 0 ]
+}
+
+@test "install and --undo: with desktop shortcuts on, VARA's shortcut is added, then dropped" {
+  vara_desk_env
+  mkdir -p "$XDG_STATE_HOME/amrron"; printf 'yes\n' > "$XDG_STATE_HOME/amrron/desktop-shortcuts"
+  run vara --hf --zip "$ZIP"
+  [ "$status" -eq 0 ]
+  [ -f "$XX_DESKTOP_DIR/${XX_PREFIX}-vara-hf.desktop" ]
+  XX_YES=1 run vara --undo
+  [ "$status" -eq 0 ]
+  [ ! -e "$XX_DESKTOP_DIR/${XX_PREFIX}-vara-hf.desktop" ]
+}
+
+@test "install: with desktop shortcuts never accepted, nothing goes on the desktop" {
+  vara_desk_env
+  run vara --hf --zip "$ZIP"
+  [ "$status" -eq 0 ]
+  [ -z "$(ls -A "$XX_DESKTOP_DIR")" ]
+}
+
+@test "VarAC: its launcher joins the AmRRON menu and, with shortcuts on, the desktop" {
+  vara_desk_env
+  mkdir -p "$XDG_STATE_HOME/amrron"; printf 'yes\n' > "$XDG_STATE_HOME/amrron/desktop-shortcuts"
+  printf 'MZ varac\n' > "$BATS_TEST_TMPDIR/VarAC_Installer_v12.0.0.exe"
+  run vara --varac "$BATS_TEST_TMPDIR/VarAC_Installer_v12.0.0.exe"
+  [ "$status" -eq 0 ]
+  grep -q "<Filename>${XX_PREFIX}-varac.desktop</Filename>" "$MENU"
+  [ -f "$XX_DESKTOP_DIR/${XX_PREFIX}-varac.desktop" ]
+}

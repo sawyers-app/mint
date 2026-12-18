@@ -171,9 +171,9 @@ _menu_write() {
       entries=$((entries + 1))
     done < <(menu_app_entries "$id")
   done < <(state_ids ok)
-  # VARA's launchers (amrron vara) are not catalog installs.
+  # VARA's launchers, VarAC and Winlink Express (amrron vara) are not catalog installs.
   for n in "${!_SD_NAME[@]}"; do
-    case "$n" in "$XX_PREFIX"-vara-*.desktop) ;; *) continue ;; esac
+    case "$n" in "$XX_PREFIX"-vara-*.desktop|"$XX_PREFIX"-varac.desktop|"$XX_PREFIX"-winlink-express.desktop) ;; *) continue ;; esac
     [ -z "${seen[$n]:-}" ] || continue
     seen[$n]=1
     files[winlink]+="$n"$'\n'

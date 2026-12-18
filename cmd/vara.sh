@@ -517,6 +517,18 @@ _vara_entry_names() {
   done | sort -u
 }
 
+# _vara_launchers_changed: after a launcher was added or removed, bring the AmRRON menu
+# categories (lib/menu.sh) and, for users who said yes to desktop shortcuts, the desktop
+# (cmd/setup.sh: it prunes dead shortcuts, then adds new ones) up to date. Never fails the run.
+_vara_launchers_changed() {
+  if declare -F menu_refresh >/dev/null; then menu_refresh; fi
+  if [ "$(head -n 1 "$XX_STATE_DIR/desktop-shortcuts" 2>/dev/null)" = yes ]; then
+    "$XX_REPO_DIR/bin/dispatch" setup --desktop-shortcuts \
+      || ui_note "The desktop shortcut could not be updated. Run: $XX_PREFIX setup --desktop-shortcuts"
+  fi
+  return 0
+}
+
 _vara_undo() {
   local p f d n any=0 kept names
   p="$(vara_prefix)"
@@ -552,6 +564,7 @@ _vara_undo() {
       _vara_record "$f" float skipped || return 1
     fi
   done
+  _vara_launchers_changed
   ui_ok "VARA was removed. Run '${XX_PREFIX} vara' to set it up again."
 }
 
@@ -639,6 +652,7 @@ _vara_extra() {
     return 1
   fi
   ui_ok "$label is ready. Start it from the menu ('$label (Wine)') or with: $(_vara_tool_launcher "$name")"
+  _vara_launchers_changed
   if [ ! -x "$(vara_launcher hf)" ] && [ ! -x "$(vara_launcher fm)" ]; then
     ui_note "$label uses the VARA modem, which is not set up yet. Run: ${XX_PREFIX} vara --hf"
   fi
@@ -791,5 +805,6 @@ cmd_main() {
   fi
   _vara_record "$flavor" "$ver" ok || return 1
   ui_ok "$label is ready."
+  _vara_launchers_changed
   _vara_registration_note "$flavor" "$label" "$name"
 }
