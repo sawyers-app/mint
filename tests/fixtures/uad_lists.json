@@ -1,0 +1,494 @@
+{
+  "com.motorola.bloat.rec": {
+    "list": "Oem",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bloat.adv": {
+    "list": "Oem",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.motorola.expert.thing": {
+    "list": "Oem",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Expert"
+  },
+  "com.motorola.unsafe.thing": {
+    "list": "Oem",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Unsafe"
+  },
+  "com.google.android.setupwizard": {
+    "list": "Google",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.google.android.inputmethod.latin": {
+    "list": "Google",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.google.android.apps.maps": {
+    "list": "Google",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.not.on.phone": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.custom.launcher": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.user.added.app": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.android.vending": {
+    "list": "Google",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Expert"
+  },
+  "com.sec.android.app.samsungapps": {
+    "list": "Oem",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Expert"
+  },
+  "com.amrron.listed.unsafe": {
+    "list": "Oem",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Unsafe"
+  },
+  "com.motorola.needs.keep": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [
+      "com.motorola.expert.thing"
+    ],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.motorola.chain.a": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [
+      "com.motorola.needs.keep"
+    ],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.google.android.dialer": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "org.codeaurora.ims": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.android.chrome": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.gboard.second": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.other.home": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.user.preload": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p01": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p02": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p03": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p04": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p05": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p06": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p07": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p08": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p09": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p10": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p11": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p12": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p13": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p14": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p15": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p16": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p17": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p18": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p19": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p20": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p21": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p22": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p23": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p24": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p25": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p26": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p27": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p28": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p29": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.bulk.p30": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.user.preload2": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.vendor.telephony.thing": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.cnn.mobile.android.phone": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.carrierconfig": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.google.android.expert.thing": {
+    "list": "Google",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Expert"
+  },
+  "com.google.android.gsf": {
+    "list": "Google",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Expert"
+  },
+  "com.google.android.gms": {
+    "list": "Google",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Expert"
+  },
+  "com.motorola.wallpaper.picker": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.android.wallpaper.livepicker": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.sec.android.wallpapercropper2": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  }
+}

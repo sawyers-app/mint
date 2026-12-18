@@ -1,0 +1,8 @@
+#!/bin/bash
+# apksigner stub: logs argv to $STUB_LOG. `verify --print-certs` prints one signer whose
+# SHA-256 digest is 5a5a… ; APKSIGNER_STUB_RC=n -> prints an error and exits n.
+printf 'apksigner %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+if [ -n "${APKSIGNER_STUB_RC:-}" ]; then echo "DOES NOT VERIFY" >&2; echo "ERROR: APK Signature Scheme v2 signer #1: APK integrity check failed" >&2; exit "$APKSIGNER_STUB_RC"; fi
+echo "Signer #1 certificate DN: CN=Android Tactical Assault Kit"
+echo "Signer #1 certificate SHA-256 digest: 5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+echo "Signer #1 certificate SHA-1 digest: 5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"

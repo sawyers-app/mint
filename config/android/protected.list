@@ -1,0 +1,117 @@
+# Never removed by `amrron android`, on any phone, whatever UAD-NG or another list says.
+# One package per line; the text after # is why. Kept short on purpose: the rule is
+# "block only what is needed for the phone to keep working, strip everything else".
+# Also protected automatically, on top of this list:
+#   - every enabled keyboard and every app that can be the home screen, read from the phone,
+#   - the phone (dialer) app and the system dialer, read from the phone (emergency calls),
+#   - the default text messaging app, read from the phone (texts to 911),
+#   - every package inside an APEX (Android system modules: `pm list packages -f` path /apex/),
+#   - Google-named parts of Android itself (AND_GOOGLE_SYSTEM in lib/android.sh: module APKs
+#     such as ext.services, modulemetadata, adservices, networkstack, permissioncontroller,
+#     documentsui, captiveportallogin, tethering, com.google.android.overlay.*, and
+#     *.resources / *.overlay / *.rro pieces),
+#   - every package the phone lists as an overlay (`cmd overlay list`),
+#   - Google packages UAD-NG rates Expert (except gms, gsf and the Play Store),
+#   - Gboard while it is the default keyboard (it goes once another keyboard is the default),
+#   - the WebView the phone uses right now (some builds use Chrome),
+#   - anything UAD-NG says a package that stays on the phone needs,
+#   - every app installed after the starting state was saved (Obtainium, HeliBoard, ATAK...),
+#   - everything UAD-NG marks Unsafe.
+
+# --- Boot and the screens you use every minute ---
+com.android.systemui                       # status bar, lock screen and navigation; without it the phone is unusable
+com.android.settings                       # Settings: needed for everything, including turning USB debugging off
+com.motorola.launcher3                     # Motorola home screen
+com.sec.android.app.launcher               # Samsung home screen
+com.android.launcher3                      # stock Android home screen (some builds)
+com.android.shell                          # the ADB shell itself: removing it would make undo impossible
+
+# --- Web pages inside apps ---
+com.google.android.webview                 # Android System WebView: apps show web pages and sign-ins with it
+com.android.webview                        # WebView on builds without Google's version
+com.google.android.trichromelibrary        # shared code that WebView loads on Android 10 and newer
+
+# --- Installing apps and granting permissions ---
+com.google.android.permissioncontroller    # permission prompts: Bluetooth, location and microphone for radio apps
+com.android.permissioncontroller           # same, on builds without Google's version
+com.google.android.packageinstaller        # installs and updates APKs (Obtainium uses it for every app)
+com.android.packageinstaller               # same, on builds without Google's version
+
+# --- Files (Obtainium imports its preset list through the system file picker) ---
+com.google.android.documentsui             # system file picker (DocumentsUI)
+com.android.documentsui                    # same, on builds without Google's version
+com.android.externalstorage                # the "internal storage" the file picker shows
+com.google.android.providers.media.module  # the media/files index behind shared storage
+com.android.providers.media                # same, on older builds
+
+# --- Bluetooth (the radio's KISS TNC connects over it) ---
+com.android.bluetooth                      # Bluetooth (Android 12 and older, Samsung)
+com.google.android.bluetooth               # Bluetooth (Android 13+ mainline module)
+
+# --- Wi-Fi and network ---
+com.google.android.networkstack            # connection checks for Wi-Fi and mobile data
+com.android.networkstack                   # same, on builds without Google's version
+com.google.android.networkstack.tethering  # hotspot and USB tethering
+com.android.networkstack.tethering         # same, on builds without Google's version
+com.google.android.wifi.resources          # Wi-Fi settings for this hardware
+com.android.wifi.resources                 # same, on builds without Google's version
+com.google.android.connectivity.resources  # network settings for this hardware
+com.google.android.captiveportallogin      # "sign in to Wi-Fi network" pages (UAD-NG: Advanced)
+com.android.captiveportallogin             # same, on builds without Google's version
+com.google.android.overlay.modules.captiveportallogin.forframework  # settings for the Wi-Fi sign-in page (UAD-NG: Advanced)
+
+# --- Telephony core (emergency calls work even without a SIM) ---
+com.android.phone                          # the phone service, including emergency (911) calls
+com.android.providers.telephony            # phone and SMS database the phone service needs
+com.android.server.telecom                 # call routing
+com.android.carrierconfig                  # carrier settings, including the emergency numbers (UAD-NG: Advanced)
+com.google.android.carrierconfig           # same, Google's version (UAD-NG: Advanced)
+# IMS: VoLTE/VoWiFi calling. On 4G/5G-only networks (no 2G/3G fallback) 911 calls go over
+# IMS, with or without a SIM: removing it can leave a phone that cannot call 911.
+org.codeaurora.ims                         # IMS on Qualcomm phones (Moto)
+com.google.android.ims                     # Google's IMS service (Carrier Services)
+com.google.android.wfcactivation           # Wi-Fi calling activation
+com.android.service.ims                    # IMS framework service
+com.mediatek.ims                           # IMS on MediaTek phones
+com.shannon.imsservice                     # IMS on Samsung Exynos/Shannon modems
+com.sec.ims.android                        # Samsung IMS
+com.sec.imsservice                         # Samsung IMS service
+com.samsung.commonimsservice               # Samsung common IMS service
+com.motorola.carrierconfig                 # Moto Carrier Services: "Needed for IMS, WiFi Calling" (UAD-NG: Advanced)
+com.samsung.advp.imssettings               # Samsung VoLTE settings (UAD-NG: "Needed for VoLTE")
+com.samsung.ims.smk                        # Samsung SimMobilityKit: VoLTE calling, IMS
+com.shannon.qualifiednetworksservice       # Exynos/Shannon: "Needed for RCS, IMS" (US A16 5G)
+vendor.qti.imsdatachannel                  # Qualcomm: "Needed for IMS"
+vendor.qti.iwlan                           # Qualcomm IWLAN: VoWiFi, 911 over Wi-Fi with no cell signal
+com.mediatek.gba                           # MediaTek IMS bootstrapping (GBA)
+com.android.carrierconfig.overlay.common   # overlay on carrierconfig (its neededBy is empty upstream)
+com.android.phone.auto_generated_characteristics_rro              # phone app config overlay
+com.android.providers.telephony.auto_generated_characteristics_rro  # telephony provider config overlay
+com.android.phone.overlay.motcommon        # Moto overlay on the phone app
+com.google.RilConfigService                # Pixel radio (RIL) config: UAD-NG "May break calls after remove"
+com.google.android.carrierlocation         # location shared with the carrier: possibly the E911 / Wi-Fi calling path
+com.android.stk                            # SIM toolkit: some prepaid (Straight Talk) SIMs provision through it
+# Belt and braces: any other candidate whose NAME looks like telephony (ims, telephony,
+# carrierconfig, emergency, iwlan, dialer, cellbroadcast, euicc, ...) is also kept, unless
+# telephony-allow.list names it. See and_build_plan in lib/android.sh.
+
+# --- Setup and provisioning (the Straight Talk activation bypass) ---
+# The bypass finishes setup through Android's own QR provisioning. These packages run that
+# flow; after setup they sit idle and cost nothing, but if Android ever decides setup is
+# not finished (for example after a firmware update) and the setup wizard is gone, the
+# phone can be left with no home screen. Kept as cheap insurance.
+com.google.android.setupwizard             # Google setup wizard (UAD-NG: Advanced)
+com.google.android.overlay.setupwizard     # its settings overlay (UAD-NG: Advanced)
+com.google.android.setupwizard.a_overlay   # its settings overlay (UAD-NG: Advanced)
+com.android.provision                      # marks the phone as set up
+com.android.managedprovisioning            # the QR provisioning flow used by the bypass
+com.motorola.setup                         # Motorola setup screens
+com.sec.android.app.SecSetupWizard         # Samsung setup screens (UAD-NG: Advanced)
+
+# --- The apps this guide installs (also protected as "installed after the starting state") ---
+dev.imranr.obtainium                       # Obtainium, the app manager
+helium314.keyboard                         # HeliBoard keyboard
+me.zhanghai.android.files                  # Material Files
+org.mozilla.fennec_fdroid                  # Fennec browser
+com.stoutner.privacybrowser.standard       # Privacy Browser
+com.atakmap.app.civ                        # ATAK-CIV
