@@ -258,3 +258,12 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   run vara --hf --zip ''
   [[ "$output" == *"Only use a zip from that official page"* ]]
 }
+
+@test "vara: a run that changes things points latest.log at its log" {
+  local latest="$XDG_STATE_HOME/amrron/logs/latest.log"
+  [ ! -e "$latest" ]
+  run bash -c "echo n | '$REPO_ROOT/bin/dispatch' vara --undo"
+  [ "$status" -eq 0 ]
+  [ -L "$latest" ]
+  [ -f "$(readlink "$latest")" ]
+}

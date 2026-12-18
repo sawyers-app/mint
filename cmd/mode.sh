@@ -24,7 +24,7 @@ cmd_main() {
   fi
   case "${1:-status}" in
     status) mode_status ;;
-    off|stop) mode_off ;;
+    off|stop) log_mark_latest; mode_off ;;
     -h|--help) _mode_usage ;;
     *)
       if ! mode_valid "$1"; then
@@ -32,6 +32,7 @@ cmd_main() {
         _mode_usage >&2
         return 2
       fi
+      log_mark_latest
       mode_start "$1"
       ;;
   esac

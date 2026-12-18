@@ -15,8 +15,8 @@ declare -gA MODE_UNITS=(
   [js8]="rigctld"
   [fldigi]="rigctld"
   [ft8]="rigctld"
-  [aprs]="direwolf"
-  [packet]="direwolf"
+  [aprs]="rigctld direwolf"
+  [packet]="rigctld direwolf"
 )
 declare -gA MODE_APPS=(
   [winlink-ardop]=""
@@ -52,22 +52,35 @@ mode_active() {
   printf '%s\n' "$m"
 }
 
-# mode_wants_rigctld: rc 0 when PTT goes through rigctld (cat or rts) or a CAT device is configured.
-# While it runs, rigctld is the only process that opens the CAT/PTT serial port.
-mode_wants_rigctld() {
-  local ptt dev
+# _mode_ptt_rigctld: rc 0 when rigctld keys the radio (PTT cat or rts).
+_mode_ptt_rigctld() {
+  local ptt
   ptt="$(_mode_conf XX_PTT_METHOD)" || ptt=""
+  [ "$ptt" = cat ] || [ "$ptt" = rts ]
+}
+
+# mode_wants_rigctld: rc 0 when PTT goes through rigctld (cat or rts) or the radio has CAT
+# (a real Hamlib model and a CAT device): the same rule lib/template.sh uses to point
+# WSJT-X, JS8Call and fldigi at rigctld. While it runs, rigctld is the only process that
+# opens the serial port.
+mode_wants_rigctld() {
+  local dev model
+  if _mode_ptt_rigctld; then return 0; fi
   dev="$(_mode_conf XX_CAT_DEV)" || dev=""
-  if [ "$ptt" = cat ] || [ "$ptt" = rts ]; then return 0; fi
-  if [ -n "$dev" ] && [ "$dev" != none ]; then return 0; fi
+  model="$(_mode_conf XX_RIG_MODEL)" || model=""
+  if [ -n "$dev" ] && [ "$dev" != none ] && [ -n "$model" ] && [ "$model" != 1 ]; then return 0; fi
   return 1
 }
 
 # mode_units_for <mode>: the units this mode will run here, one per line, in start order.
+# Dire Wolf (aprs, packet) needs rigctld only to key the radio (PTT RIG 2 localhost:4532).
 mode_units_for() {
   local u
   for u in ${MODE_UNITS[$1]}; do
-    if [ "$u" = rigctld ] && ! mode_wants_rigctld; then continue; fi
+    if [ "$u" = rigctld ]; then
+      mode_wants_rigctld || continue
+      case "$1" in aprs|packet) _mode_ptt_rigctld || continue ;; esac
+    fi
     printf '%s\n' "$u"
   done
 }

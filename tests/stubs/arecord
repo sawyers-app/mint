@@ -1,0 +1,13 @@
+#!/bin/bash
+# arecord stub: logs argv. `-l` prints $ARECORD_STUB_LIST under the usual header.
+# A recording copies $ARECORD_STUB_RAW (default: empty) to the last argument and
+# exits $ARECORD_STUB_RC (default 0).
+printf 'arecord %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+if [ "${1:-}" = -l ]; then
+  echo '**** List of CAPTURE Hardware Devices ****'
+  [ -z "${ARECORD_STUB_LIST:-}" ] || printf '%s\n' "$ARECORD_STUB_LIST"
+  exit 0
+fi
+out="${*: -1}"
+if [ -n "${ARECORD_STUB_RAW:-}" ]; then cp "$ARECORD_STUB_RAW" "$out"; else : > "$out"; fi
+exit "${ARECORD_STUB_RC:-0}"

@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # summary: Check that everything is installed and working (changes nothing)
-# Sourced by bin/dispatch; defines cmd_main. Never runs sudo and never changes anything.
+# Sourced by bin/dispatch (which has loaded the radio and mode libraries); defines cmd_main. Never runs sudo and never changes anything.
 
 _doctor_usage() {
   cat <<U
@@ -53,17 +53,6 @@ _doctor_required_groups() {
   else
     printf '%s\n' dialout audio plugdev
   fi
-}
-
-# Load the radio and mode libraries when this checkout has them (dispatch does not yet).
-_doctor_load_libs() {
-  local f
-  for f in radio modes; do
-    if [ -f "$XX_REPO_DIR/lib/$f.sh" ]; then
-      # shellcheck source=/dev/null
-      source "$XX_REPO_DIR/lib/$f.sh"
-    fi
-  done
 }
 
 _doctor_conky_installed() { command -v conky >/dev/null 2>&1; }
@@ -222,7 +211,6 @@ cmd_main() {
   esac
   [ $# -eq 0 ] || { _doctor_usage >&2; return 2; }
   _DOCTOR_BAD=0
-  _doctor_load_libs
   _doctor_system
   _doctor_apps
   _doctor_radio

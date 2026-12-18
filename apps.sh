@@ -341,7 +341,7 @@ app sdrpp \
   url="https://github.com/AlexandreRouma/SDRPlusPlus/releases/download/nightly/sdrpp_ubuntu_noble_amd64.deb" \
   sha256=float \
   desc="Software-defined radio receiver with a waterfall display." \
-  note="Only a daily 'nightly' build exists, so it can change or break without warning; the installer records the file's checksum when it installs."
+  note="Only a daily 'nightly' build exists, so it can change or break without warning; the installer records the file's checksum when it installs. Using an RTL-SDR stick? Also run: amrron radio --rtlsdr"
 
 # --- Radio programming --------------------------------------------------------
 
@@ -882,6 +882,18 @@ meshchatx::install() {
 
 # === GPS tools ===
 # Generic apt method; nothing to override.
+
+# === SDR++ ===
+# USB permissions for RTL-SDR, HackRF and Airspy receivers (udev rules + plugdev group),
+# journaled under "radio" (lib/radio.sh). The RTL-SDR TV-driver blacklist is only added
+# when the user says they have that stick: amrron radio --rtlsdr.
+sdrpp::configure() {
+  if ! declare -F radio_sdr_apply >/dev/null; then
+    # shellcheck source=/dev/null
+    source "$XX_REPO_DIR/lib/radio.sh" || return 1
+  fi
+  radio_sdr_apply
+}
 
 # === Conky ===
 # The panel rows come from ~/.config/<name>/conky-sections (seeded once from

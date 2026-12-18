@@ -196,13 +196,14 @@ mode_of() { stat -c %a "$1"; }
   run "$BATS_TEST_TMPDIR/bin/amrron" ../lib/core
   [ "$status" -eq 2 ]
 }
-@test "amrron user --edit prompts, saves, calls template_render_all if defined" {
-  cat > "$BATS_TEST_TMPDIR/tr.sh" <<'T'
-template_render_all() { echo RENDERED; }
-T
-  run bash -c "XX_UI=plain; source '$BATS_TEST_TMPDIR/tr.sh'; export -f template_render_all; printf 'kd7abc\ncn87up\nPat\n' | '$BATS_TEST_TMPDIR/bin/amrron' user --edit"
+@test "amrron user --edit prompts, saves, and re-renders the installed apps' configs" {
+  # bin/dispatch loads lib/template.sh, so the real template_render_all runs: an app with
+  # an ok state row gets its config written with the new callsign.
+  source "$REPO_ROOT/lib/state.sh"
+  state_set js8call 1.0 apt ok
+  run bash -c "XX_UI=plain; printf 'kd7abc\ncn87up\nPat\n' | '$BATS_TEST_TMPDIR/bin/amrron' user --edit"
   [ "$status" -eq 0 ]
-  [[ "$output" == *RENDERED* ]]
+  grep -qx 'MyCall=KD7ABC' "$XDG_CONFIG_HOME/JS8Call.ini"
   XX_CALL="" XX_GRID="" XX_NAME_OP=""
   id_load
   [ "$XX_CALL" = KD7ABC ]; [ "$XX_GRID" = CN87up ]

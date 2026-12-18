@@ -1,0 +1,9 @@
+#!/bin/bash
+# aplay stub: logs argv. `-l` prints $APLAY_STUB_LIST (default: $ARECORD_STUB_LIST).
+printf 'aplay %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+if [ "${1:-}" = -l ]; then
+  echo '**** List of PLAYBACK Hardware Devices ****'
+  l="${APLAY_STUB_LIST-${ARECORD_STUB_LIST:-}}"
+  [ -z "$l" ] || printf '%s\n' "$l"
+fi
+exit 0
