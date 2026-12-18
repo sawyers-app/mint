@@ -1,0 +1,4 @@
+#!/bin/bash
+# journalctl stub: logs argv; prints $JOURNALCTL_STUB_OUT (default: one placeholder line).
+printf 'journalctl %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+printf '%s\n' "${JOURNALCTL_STUB_OUT:-stub journal line}"

@@ -21,6 +21,8 @@ setup() {
   D="$REPO_ROOT/bin/dispatch"
   # This login session already has the radio groups (tests that need a fresh login unset it).
   export ID_STUB_SESSION_GROUPS="tester users dialout audio plugdev"
+  # No settle delay after starting the services.
+  export XX_MODE_SETTLE=0
 }
 
 radio_conf() {  # radio_conf <ptt> [cat_dev] [ptt_dev]
@@ -250,6 +252,23 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   export ID_STUB_SESSION_GROUPS="tester users"
   run "$D" mode js8
   [ "$status" -eq 0 ]
+}
+@test "mode: every started service is checked; one that does not stay up shows its log, mode not recorded" {
+  radio_conf cat
+  export SYSTEMCTL_STUB_INACTIVE=amrron-pat.service JOURNALCTL_STUB_OUT="pat: invalid addr format"
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 1 ]
+  grep -qx 'systemctl --user is-active amrron-rigctld.service' "$STUB_LOG"
+  grep -qx 'systemctl --user is-active amrron-ardop.service' "$STUB_LOG"
+  grep -qx 'journalctl --user -u amrron-pat.service -n 5 --no-pager' "$STUB_LOG"
+  run grep -q 'journalctl --user -u amrron-rigctld.service' "$STUB_LOG"
+  [ "$status" -ne 0 ]
+  run "$D" mode winlink-ardop
+  [[ "$output" == *"amrron-pat.service"* ]]
+  [[ "$output" == *"invalid addr format"* ]]
+  [[ "$output" == *"Fix"*"$XX_PREFIX mode winlink-ardop"* ]]
+  [[ "$output" != *"Mode: winlink-ardop"* ]]
+  [ ! -e "$XX_STATE_DIR/mode" ]
 }
 @test "mode: a model or baud with a space is refused before anything changes" {
   radio_conf cat
