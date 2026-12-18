@@ -39,6 +39,11 @@ cmd_main() {
     --set-winlink-password)
       secret_set winlink || return 1
       ui_ok "Saved your Winlink password."
+      # Pat reads it from its own config.json (secure_login_password).
+      if declare -F template_render_all >/dev/null && ! template_render_all; then
+        ui_fail "Your Winlink password is saved, but Pat's settings could not be updated with it (see the message above). Fix that, then run: $XX_PREFIX user --set-winlink-password"
+        return 1
+      fi
       ;;
     -h|--help) _user_usage ;;
     *)
