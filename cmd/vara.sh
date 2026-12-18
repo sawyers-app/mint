@@ -41,6 +41,7 @@ _VARA_PFX=""
 _VARA_KEEP=""
 _VARA_FAIL_CLASS=unknown
 _VARA_FLAVOR=""
+_VARA_MARK=""
 
 _vara_usage() {
   cat <<U
@@ -299,13 +300,28 @@ _vara_prepare() {
   fi
 }
 
+# _vara_ndp_release: the .NET 4 "Release" number Wine's registry file holds for the
+# current prefix (HKLM\Software\Microsoft\NET Framework Setup\NDP\v4\Full), in decimal.
+_vara_ndp_release() {
+  local f hex
+  f="$(_vara_cur_prefix)/system.reg"
+  [ -f "$f" ] || return 1
+  hex="$(XX_SEC='[Software\\Microsoft\\NET Framework Setup\\NDP\\v4\\Full]' awk '
+    index($0, ENVIRON["XX_SEC"]) == 1 { sec = 1; next }
+    /^\[/ { sec = 0 }
+    sec && /^"Release"=dword:[0-9a-fA-F]+/ { sub(/^"Release"=dword:/, ""); print; exit }
+  ' "$f")" || return 1
+  [[ "$hex" =~ ^[0-9a-fA-F]{1,8}$ ]] || return 1
+  printf '%d\n' "$((16#$hex))"
+}
+
 # _vara_dotnet <retry>: .NET Framework 4.8 for VarAC and Winlink Express, from
-# Microsoft via winetricks. Skipped when .NET 4 is already in the prefix.
+# Microsoft via winetricks. Skipped when the prefix already has 4.8 (Release >= 528040;
+# Microsoft's documented minimum for 4.8). An older 4.x is upgraded.
 _vara_dotnet() {
-  local p
-  p="$(_vara_cur_prefix)"
-  if [ -f "$p/drive_c/windows/Microsoft.NET/Framework/v4.0.30319/mscorlib.dll" ]; then
-    ui_ok ".NET Framework 4 is already installed in the Wine prefix."
+  local rel
+  if rel="$(_vara_ndp_release)" && [ "$rel" -ge 528040 ]; then
+    ui_ok ".NET Framework 4.8 is already installed in the Wine prefix."
     return 0
   fi
   ui_note "Installing Microsoft .NET Framework 4.8 (winetricks downloads it from Microsoft). This is slow: often 15 to 30 minutes. Please leave it running."
@@ -324,16 +340,24 @@ _vara_unpack_setup() {
   printf '%s\n' "$found"
 }
 
-# _vara_find_exe <name>...: path of the first program with one of these names on C:.
+# _vara_find_exe [--fresh] <name>...: path of the first program with one of these names
+# on C:. --fresh: only one written during this install (its change time is after the
+# marker _vara_run_setup touches; installers keep the files' original modify times,
+# so ctime is the honest clock). An old copy from an earlier install does not count.
 _vara_find_exe() {
-  local p args=() n out
+  local p args=() n out fresh=()
+  if [ "${1:-}" = --fresh ]; then
+    shift
+    [ -n "$_VARA_MARK" ] && [ -f "$_VARA_MARK" ] || return 1
+    fresh=(-cnewer "$_VARA_MARK")
+  fi
   p="$(_vara_cur_prefix)/drive_c"
   [ -d "$p" ] || return 1
   for n in "$@"; do
     [ ${#args[@]} -eq 0 ] || args+=(-o)
     args+=(-iname "$n")
   done
-  out="$(find "$p" -maxdepth 4 -path "$p/windows" -prune -o -type f \( "${args[@]}" \) -print | sort | sed -n 1p)" || return 1
+  out="$(find "$p" -maxdepth 4 -path "$p/windows" -prune -o -type f \( "${args[@]}" \) "${fresh[@]}" -print | sort | sed -n 1p)" || return 1
   [ -n "$out" ] || return 1
   printf '%s\n' "$out"
 }
@@ -344,7 +368,18 @@ _vara_find_exe() {
 # Menu-entry and web-browser helpers are off so nothing appears on the desktop and
 # no web page opens (VarAC's installer otherwise opens the VARA download page).
 _vara_run_setup() {
-  local label="$1" hint="$2" setup="$3" done_fn="$4" ovr="winemenubuilder.exe=d;winebrowser.exe=d"
+  local label="$1" hint="$2" setup="$3" done_fn="$4" ovr="winemenubuilder.exe=d;winebrowser.exe=d" rc=0
+  shift 5
+  _VARA_MARK="$(mktemp "$XX_CACHE_DIR/vara-install-mark.XXXXXX")" \
+    || { log_error "Could not make a temporary file in $XX_CACHE_DIR. Free some disk space and retry."; return 1; }
+  _vara_run_setup_inner "$label" "$hint" "$setup" "$done_fn" "$ovr" "$@" || rc=$?
+  rm -f "$_VARA_MARK" || log_warn "Could not remove the temporary file $_VARA_MARK. You can delete it."
+  _VARA_MARK=""
+  return "$rc"
+}
+
+_vara_run_setup_inner() {
+  local label="$1" hint="$2" setup="$3" done_fn="$4" ovr="$5"
   shift 5
   if ! ui_spin "Installing $label quietly" \
     _vara_logged env "WINEDLLOVERRIDES=$ovr" wine "$setup" "$@"; then
@@ -365,8 +400,11 @@ _vara_run_setup() {
 _vara_done_vara() {
   [ -f "$(_vara_cur_prefix)/drive_c/$(_vara_dir "$_VARA_FLAVOR")/$(_vara_exe "$_VARA_FLAVOR")" ]
 }
-_vara_done_varac() { _vara_find_exe VarAC.exe >/dev/null; }
+# VarAC (NSIS, overwrites by default): the exe must be written during this install.
+_vara_done_varac() { _vara_find_exe --fresh VarAC.exe >/dev/null; }
 # Winlink Express: the quiet run must also leave Inno's "Installation process succeeded."
+# in a log removed before the run, which is the fresh proof here (Inno may keep an
+# unchanged same-version exe, so the exe's own times prove nothing).
 _vara_done_wle() {
   _vara_find_exe "RMS Express.exe" "Winlink Express.exe" >/dev/null || return 1
   [ "$1" = window ] && return 0
@@ -554,6 +592,7 @@ _vara_extra() {
     _vara_skip none "No $label installer given." "${XX_PREFIX} vara $opt"
     return 0
   fi
+  if [[ "$file" == \~/* ]]; then file="$HOME/${file:2}"; fi
   case "$file" in /*) ;; *) file="$PWD/$file" ;; esac
   local retry="${XX_PREFIX} vara $opt \"$file\""
   _vara_check_file "$file" "$label installer" "$page" "$retry" || return 1
@@ -689,7 +728,7 @@ cmd_main() {
   case "$zip" in /*) ;; *) zip="$PWD/$zip" ;; esac
   label="$(_vara_label "$flavor")"
   retry="${XX_PREFIX} vara --${flavor}$([ "$keep" = 0 ] || printf ' --keep-version') --zip \"$zip\""
-  _vara_check_zip "$zip" "$label zip" "$VARA_OFFICIAL_PAGE" "${XX_PREFIX} vara --${flavor} --zip <path>" || rc=$?
+  _vara_check_zip "$zip" "$label zip" "$VARA_OFFICIAL_PAGE" "$retry" || rc=$?
   if [ "$rc" = 3 ]; then
     _vara_record "$flavor" float failed:dependency || log_warn "Could not save the failure in the state file."
     return 1

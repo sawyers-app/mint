@@ -332,14 +332,68 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   [ ! -f "$STATE" ] || run -1 grep -qP '^vara-hf\t' "$STATE"
 }
 
-@test "VarAC: dotnet48 is skipped when .NET 4 is already in the prefix" {
-  mkdir -p "$PREFIX_DIR/drive_c/windows/Microsoft.NET/Framework/v4.0.30319"
-  : > "$PREFIX_DIR/drive_c/windows/Microsoft.NET/Framework/v4.0.30319/mscorlib.dll"
-  : > "$PREFIX_DIR/system.reg"
+# system.reg with .NET 4.x "Release" <hex dword> under NDP\v4\Full, as Wine writes it.
+ndp_reg() {
+  mkdir -p "$PREFIX_DIR/drive_c"
+  printf 'WINE REGISTRY Version 2\n\n[Software\\\\Microsoft\\\\NET Framework Setup\\\\NDP\\\\v4\\\\Full] 1700000000\n#time=1\n"Install"=dword:00000001\n"Release"=dword:%s\n"Version"="4.8.03761"\n\n[Software\\\\Other] 1700000000\n"Release"=dword:00000001\n' "$1" > "$PREFIX_DIR/system.reg"
+}
+
+@test "VarAC: dotnet48 is skipped when .NET 4.8 (Release >= 528040) is already in the prefix" {
+  ndp_reg 00080ff8
   printf 'MZ varac\n' > "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
   run vara --varac "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
   [ "$status" -eq 0 ]
   run -1 grep -q 'dotnet48' "$STUB_LOG"
+}
+
+@test "VarAC: an older .NET 4 (4.5, Release 378389) still gets dotnet48, even with mscorlib.dll present" {
+  ndp_reg 0005c615
+  mkdir -p "$PREFIX_DIR/drive_c/windows/Microsoft.NET/Framework/v4.0.30319"
+  : > "$PREFIX_DIR/drive_c/windows/Microsoft.NET/Framework/v4.0.30319/mscorlib.dll"
+  printf 'MZ varac\n' > "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
+  run vara --varac "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
+  [ "$status" -eq 0 ]
+  grep -q 'winetricks -q dotnet48' "$STUB_LOG"
+}
+
+@test "VarAC re-run: an old VarAC.exe does not count as a successful install" {
+  mkdir -p "$PREFIX_DIR/drive_c/VarAC"
+  : > "$PREFIX_DIR/drive_c/VarAC/VarAC.exe"
+  : > "$PREFIX_DIR/system.reg"
+  export WINE_STUB_NO_INSTALL=1
+  printf 'MZ varac\n' > "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
+  run vara --varac "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"amrron vara --varac"* ]]
+  [ ! -e "$XDG_DATA_HOME/amrron/bin/amrron-varac" ]
+}
+
+@test "VarAC re-run over an old install succeeds when the installer writes VarAC.exe again" {
+  mkdir -p "$PREFIX_DIR/drive_c/VarAC"
+  : > "$PREFIX_DIR/drive_c/VarAC/VarAC.exe"
+  : > "$PREFIX_DIR/system.reg"
+  printf 'MZ varac\n' > "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
+  run vara --varac "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^wine .*VarAC_Installer.exe' "$STUB_LOG")" -eq 1 ]
+}
+
+@test "--varac=~/file and --winlink-express=~/file expand ~ to the home folder" {
+  printf 'MZ varac\n' > "$HOME/VarAC_Installer.exe"
+  run vara '--varac=~/VarAC_Installer.exe'
+  [ "$status" -eq 0 ]
+  [ -x "$XDG_DATA_HOME/amrron/bin/amrron-varac" ]
+  cp "$REPO_ROOT/tests/fixtures/vara-winlink.zip" "$HOME/Winlink_Express_install.zip"
+  run vara '--winlink-express=~/Winlink_Express_install.zip'
+  [ "$status" -eq 0 ]
+  [ -x "$XDG_DATA_HOME/amrron/bin/amrron-winlink-express" ]
+}
+
+@test "a bad zip with --keep-version shows the full retry command" {
+  cp "$REPO_ROOT/tests/fixtures/vara-blocked.zip" "$BATS_TEST_TMPDIR/VARA HF v4.9.0.zip"
+  run vara --hf --keep-version --zip "$BATS_TEST_TMPDIR/VARA HF v4.9.0.zip"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"amrron vara --hf --keep-version --zip"* ]]
 }
 
 @test "VarAC: dotnet48 failure stops before the installer, with a fix" {
@@ -449,8 +503,6 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   K="$XDG_DATA_HOME/amrron/wine/vara-hf-4.9.0"
   [ -f "$K/drive_c/VARA/VARA.exe" ]
   grep -q "WINEPREFIX=$K WINEARCH=win32" "$STUB_LOG"
-  # the kept prefix gets the same COM port mapping
-  grep -n "WINEPREFIX=$K" "$STUB_LOG" | grep -q . 
   kl="$XDG_DATA_HOME/amrron/bin/amrron-vara-hf-4.9.0"
   [ -x "$kl" ]
   grep -qF "$K" "$kl"
@@ -472,6 +524,11 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   [ -x "$XDG_DATA_HOME/amrron/bin/amrron-vara-fm-4.4.0" ]
   [ ! -e "$PREFIX_DIR" ]
   [ ! -f "$STATE" ] || run -1 grep -qP '^vara-fm\t' "$STATE"
+  # COM1 mapping and the support-DLL verbs ran in the kept prefix (each stub logs its env next)
+  grep -A1 -F 'wine reg add HKLM\Software\Wine\Ports /v COM1 /t REG_SZ /d /dev/radio-cat /f' "$STUB_LOG" \
+    | grep -qF "wine-env WINEPREFIX=$K WINEARCH=win32"
+  grep -A1 -F 'winetricks -q pdh_nt4 comctl32ocx' "$STUB_LOG" \
+    | grep -qxF "winetricks-env WINEPREFIX=$K WINEARCH=win32"
 }
 
 @test "--keep-version needs a version in the zip name" {
