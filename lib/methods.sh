@@ -93,12 +93,14 @@ _m_is_net_error() {
 
 _M_NET_FIX="Check your internet connection (open a web page to test it), then retry."
 
-# _m_apt_sudo <args...>: run `sudo <args>` through run_logged; on failure classify
-# the new log lines (lock / interrupted dpkg / network / unknown package / other) and fail.
+# _m_apt_sudo <args...>: run `sudo LC_ALL=C <args>` through run_logged; on failure
+# classify the new log lines (lock / interrupted dpkg / network / unknown package /
+# other) and fail. LC_ALL=C keeps apt's messages in English on any system language,
+# which the classification needs.
 _m_apt_sudo() {
   local before rc=0
   before="$(_m_log_size)"
-  run_logged sudo "$@" || rc=$?
+  run_logged sudo LC_ALL=C "$@" || rc=$?
   [ "$rc" -ne 0 ] || return 0
   _m_apt_fail "$(_m_log_since "$before")" "apt exit code $rc"
 }

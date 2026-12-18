@@ -1056,7 +1056,7 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   run amrron setup --only wsjtx <<< "$(printf '\ny\nn\n')"
   [ "$status" -eq 3 ]
   [[ "$output" == *"Run 'sudo dpkg --configure -a' now to repair it?"* ]]
-  grep -q '^sudo dpkg --configure -a' "$STUB_LOG"
+  grep -q '^sudo LC_ALL=C dpkg --configure -a' "$STUB_LOG"
   run amrron setup --only wsjtx --yes --upgrade
   [ "$status" -eq 3 ]
   [[ "$output" == *"sudo dpkg --configure -a"* ]]

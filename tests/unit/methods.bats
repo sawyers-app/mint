@@ -78,7 +78,16 @@ fail_file_class() { cat "$XX_FAIL_FILE"; }
 @test "apt install runs apt-get install -y with a noninteractive frontend" {
   cat_from 'app wsjtx name="WSJT-X" cat=digital platform=hf-digital easy=yes method=apt pkg="wsjtx wsjtx-doc" desc="d"'
   method_install wsjtx
-  grep -qx 'sudo DEBIAN_FRONTEND=noninteractive apt-get install -y wsjtx wsjtx-doc' "$STUB_LOG"
+  grep -qx 'sudo LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get install -y wsjtx wsjtx-doc' "$STUB_LOG"
+}
+
+@test "apt calls run with LC_ALL=C so apt's errors are recognised on any language" {
+  cat_from 'app wsjtx name="WSJT-X" cat=digital platform=hf-digital easy=yes method=apt pkg="wsjtx wsjtx-doc" desc="d"'
+  LANG=de_DE.UTF-8 method_install wsjtx
+  grep -qx 'sudo LC_ALL=C apt-get update' "$STUB_LOG"
+  grep -qx 'sudo LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get install -y wsjtx wsjtx-doc' "$STUB_LOG"
+  run grep -E '^sudo (DEBIAN_FRONTEND=[^ ]+ )?apt-get' "$STUB_LOG"
+  [ "$status" -ne 0 ]
 }
 
 @test "apt index refresh runs once per hour via the stamp file" {
@@ -130,7 +139,7 @@ fail_file_class() { cat "$XX_FAIL_FILE"; }
   cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg="p1 p2" desc="d"'
   DPKG_STUB_INSTALLED="" method_install a
   DPKG_STUB_INSTALLED="p1 p2" method_remove a
-  grep -qx 'sudo apt-get remove -y p1 p2' "$STUB_LOG"
+  grep -qx 'sudo LC_ALL=C apt-get remove -y p1 p2' "$STUB_LOG"
 }
 
 @test "C2: apt install records only the packages that were not installed before" {
@@ -162,8 +171,8 @@ fail_file_class() { cat "$XX_FAIL_FILE"; }
   DPKG_STUB_INSTALLED="p1 p2" run method_remove a
   [ "$status" -eq 0 ]
   grep -qx 'apt-get -s remove p2' "$STUB_LOG"
-  grep -qx 'sudo apt-get remove -y p2' "$STUB_LOG"
-  [ "$(grep -n 'apt-get -s remove' "$STUB_LOG" | cut -d: -f1)" -lt "$(grep -n 'sudo apt-get remove -y' "$STUB_LOG" | cut -d: -f1)" ]
+  grep -qx 'sudo LC_ALL=C apt-get remove -y p2' "$STUB_LOG"
+  [ "$(grep -n 'apt-get -s remove' "$STUB_LOG" | cut -d: -f1)" -lt "$(grep -n 'sudo LC_ALL=C apt-get remove -y' "$STUB_LOG" | cut -d: -f1)" ]
   [[ "$output" == *"p1"*"left alone"* ]]
   [ ! -e "$XX_STATE_DIR/pkgs/a" ]
 }
@@ -213,7 +222,7 @@ fail_file_class() { cat "$XX_FAIL_FILE"; }
   DPKG_STUB_INSTALLED="" method_install d
   [ "$(cat "$XX_STATE_DIR/pkgs/d")" = gooddeb ]
   DPKG_STUB_INSTALLED="gooddeb" method_remove d
-  grep -qx 'sudo apt-get remove -y gooddeb' "$STUB_LOG"
+  grep -qx 'sudo LC_ALL=C apt-get remove -y gooddeb' "$STUB_LOG"
 }
 
 @test "minor2: apt network errors are class network with an internet fix" {
@@ -320,7 +329,7 @@ repo_cat() {
   [ -f "$XX_APT_DIR/sources.list.d/r.sources" ]
   [ "$(cat "$XX_STATE_DIR/pkgs/r")" = rpkg ]
   DPKG_STUB_INSTALLED="rpkg" method_remove r
-  grep -qx 'sudo apt-get remove -y rpkg' "$STUB_LOG"
+  grep -qx 'sudo LC_ALL=C apt-get remove -y rpkg' "$STUB_LOG"
   [ ! -e "$XX_APT_DIR/sources.list.d/r.sources" ]
   [ ! -e "$XX_APT_DIR/keyrings/r.gpg" ]
   [ "$(journal_list install | wc -l)" = 0 ]

@@ -518,7 +518,7 @@ C
   grep -q '^RUN_INSTALL js8call$' "$STUB_LOG"
   run -1 grep -q 'RUN_INSTALL.*olddeb' "$STUB_LOG"
   grep -q '^flatpak update --user -y' "$STUB_LOG"
-  grep -q '^sudo apt-get update' "$STUB_LOG"
+  grep -q '^sudo LC_ALL=C apt-get update' "$STUB_LOG"
   grep -q "^sudo .*apt-get install .*--only-upgrade.* repoapp" "$STUB_LOG"
 }
 

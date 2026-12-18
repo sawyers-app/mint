@@ -71,9 +71,9 @@ _upgrade_mint() {
 # _upgrade_apt: one pass of the fallback where Mint's updater is missing (non-Mint
 # test systems).
 _upgrade_apt() {
-  _m_apt_sudo LC_ALL=C apt-get update || return 1
+  _m_apt_sudo apt-get update || return 1
   touch "$XX_STATE_DIR/apt-updated" || log_warn "Could not write $XX_STATE_DIR/apt-updated; apt will refresh again next time."
-  _m_apt_sudo LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get -y \
+  _m_apt_sudo DEBIAN_FRONTEND=noninteractive apt-get -y \
     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade
 }
 

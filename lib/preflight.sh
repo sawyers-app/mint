@@ -215,7 +215,7 @@ _pf_repair_dpkg() {
     return 1
   fi
   ui_confirm "Run 'sudo dpkg --configure -a' now to repair it?" || return 1
-  if ! run_logged sudo dpkg --configure -a; then
+  if ! run_logged sudo LC_ALL=C dpkg --configure -a; then
     PF_MSG="The repair command failed. Details are in $XX_LOG_FILE"
     return 1
   fi
