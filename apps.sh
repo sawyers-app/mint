@@ -654,8 +654,9 @@ app veracrypt \
 # source: https://flathub.org/apps/org.kde.kleopatra
 app kleopatra \
   name="Kleopatra" cat=security platform=none easy=yes \
-  method=flatpak pkg=org.kde.kleopatra \
-  desc="Manage OpenPGP keys, and encrypt, sign and check files and email."
+  method=flatpak pkg=org.kde.kleopatra deps="amrron-keys" \
+  desc="Manage OpenPGP keys, and encrypt, sign and check files and email." \
+  note="Brings AmRRON's three public keys with it. The Flathub version uses your own keyring (~/.gnupg), so it sees them."
 
 # source: https://packages.ubuntu.com/noble/gpa
 app gpa \
@@ -669,23 +670,21 @@ app gtkhash \
   method=apt pkg=gtkhash bin=gtkhash \
   desc="Check a downloaded file's checksum to see that it was not changed or damaged."
 
-# source: https://amrron.com/2023/05/21/authenticate-files-using-pgp-gpg-signed-certificates/
+# source: https://gitlab.com/amrron/setup-scripts/-/tree/master/Files/pgp-keys
 app amrron-keys \
-  name="AmRRON PGP key" cat=security platform=none easy=yes \
-  method=config ver=20230525 \
-  url="https://amrron.com/wp-content/uploads/2023/02/AmRRON_Actual_ECC_PUBLIC.asc" \
-  sha256=37c75a81d95de957315e319e5123c4eca033bb6a9ba7517e8c6900c147c2e233 \
-  desc="Adds AmRRON Actual's public key to your keyring, so you can check that signed AmRRON traffic is genuine, even off-grid." \
-  note="Downloaded from amrron.com and checked against the key's full fingerprint before it is added. Kleopatra and GPA see it. AmRRON's regional keys are not published on amrron.com, so they are not added."
+  name="AmRRON PGP keys" cat=security platform=none easy=yes \
+  method=config \
+  desc="Adds AmRRON's three public keys (AmRRON Actual, GA-SC Eastern Actual, Western Actual) to your keyring, so you can check that signed AmRRON traffic is genuine, even off-grid." \
+  note="The keys come with this installer (copied from AmRRON's own setup scripts). Each is checked against its full fingerprint before and after it is added. Kleopatra and GPA see them, and PGPony gets them too. The Western Actual key expires on 2027-06-18."
 
 # source: https://github.com/norsehorse-dev/PGPonyDesktop/releases/tag/v3.1.1
 app pgpony \
   name="PGPony" cat=security platform=none easy=yes \
-  method=deb ver=3.1.1 pkg=pgpony bin=pgpony \
+  method=deb ver=3.1.1 pkg=pgpony deps="amrron-keys" \
   url="https://github.com/norsehorse-dev/PGPonyDesktop/releases/download/v{ver}/PGPony-linux.deb" \
   sha256=b9f7bba25dbc9f087bc94dd76708b37f79b9596fadfc5dfc62f6e7c10c2d5a51 \
   desc="Simple OpenPGP program for encrypting, signing and checking messages and files." \
-  note="Large download (about 110 MB)."
+  note="Large download (about 110 MB). Comes with AmRRON's three public keys already loaded. Open it from the menu: PGPony."
 
 # source: https://paranoiaworks.com/download/
 app pfte \
@@ -1883,40 +1882,121 @@ amrron-library::install() { _amrron_library_each _m_bm_add; }
 amrron-library::check() { _amrron_library_each _m_bm_has; }
 amrron-library::remove() { _amrron_library_each _m_bm_del; }
 
-# === AmRRON PGP key ===
-# AmRRON Actual (ECC), from amrron.com, pinned by SHA-256 AND by its full fingerprint
-# (computed from the downloaded key). Imported into your own GnuPG keyring (~/.gnupg),
-# which GPA and the Kleopatra Flatpak both use. Removing deletes it only if we added it.
-_AMRRON_KEY_FPR=77F888F3524F00C75FF9F91A8D518D7A50612239
+# === AmRRON PGP keys ===
+# AmRRON's three public keys ship in config/pgp-keys (copied from AmRRON's own setup
+# scripts, see the README there). Each file must hold exactly one primary key, with the
+# full fingerprint below; one wrong file and NO key is added. Keys go into your own GnuPG
+# keyring (~/.gnupg), which GPA and the Kleopatra Flatpak both use, and each is looked
+# up again by fingerprint after the import. When PGPony is installed they also go into
+# PGPony's own keyring (~/.local/share/pgpony), through its command line.
+# Removing deletes from GnuPG only the keys we added.
+_AMRRON_KEYS=(
+  "amrron-actual-ecc.asc 77F888F3524F00C75FF9F91A8D518D7A50612239"
+  "ga-sc-eastern-actual.asc F50815552E08C167A1DE438DA42814D4794AE373"
+  "western-actual.asc 746B4CCADD91BC56B13CBEEC3BE272DAF3511842"
+)
+
+_amrron_key_file() { printf '%s/config/pgp-keys/%s\n' "$XX_REPO_DIR" "${1%% *}"; }
+
+# PGPony's .deb (jpackage) installs one program that is both the window and the command
+# line; it puts nothing on PATH.
+_amrron_pgpony_bin() { printf '%s\n' "${XX_PGPONY_BIN:-/opt/pgpony/bin/PGPony}"; }
+
+# _amrron_keys_verify: every bundled file holds exactly its one pinned key (else fail, nothing added).
+_amrron_keys_verify() {
+  local e file fpr got
+  for e in "${_AMRRON_KEYS[@]}"; do
+    file="$(_amrron_key_file "$e")"; fpr="${e##* }"
+    [ -s "$file" ] || { method_fail unsupported "The AmRRON key file $file is missing, so no keys were added. Re-run the installer to restore it."; return 1; }
+    got="$(_m_key_primary_fprs "$file")" \
+      || { method_fail dependency "Could not read the AmRRON key file $file (is gnupg installed? try 'sudo apt install gnupg'). Details are in the log (latest.log)."; return 1; }
+    if [ "$got" != "$fpr" ]; then
+      method_fail checksum "The AmRRON key file $file is not the key we checked (fingerprint $fpr), so no keys were added. Download the installer again, and report this if it repeats."
+      return 1
+    fi
+  done
+}
+
+_amrron_keys_gpg_has() { run_logged gpg --batch --list-keys "$1"; }
+
+# _amrron_keys_pgpony_list: PGPony's fingerprints (upper case, one per line).
+_amrron_keys_pgpony_list() {
+  local out
+  out="$("$(_amrron_pgpony_bin)" list-keys 2>>"${XX_LOG_FILE:-/dev/null}")" || return 1
+  printf '%s\n' "$out" | awk '$1 ~ /^[0-9A-Fa-f]{40}$/ { print toupper($1) }'
+}
+
+_amrron_keys_pgpony_fix() { printf 'Close PGPony if it is open, then run: %s setup --only amrron-keys\n' "$XX_PREFIX"; }
+
+# _amrron_keys_pgpony: load the keys into PGPony when it is installed (no-op otherwise).
+_amrron_keys_pgpony() {
+  local bin e fpr have
+  bin="$(_amrron_pgpony_bin)"
+  [ -x "$bin" ] || return 0
+  have="$(_amrron_keys_pgpony_list)" \
+    || { method_fail dependency "PGPony could not list its keys. $(_amrron_keys_pgpony_fix)"; return 1; }
+  for e in "${_AMRRON_KEYS[@]}"; do
+    fpr="${e##* }"
+    printf '%s\n' "$have" | grep -qxF "$fpr" && continue
+    run_logged "$bin" import "$(_amrron_key_file "$e")" \
+      || { method_fail dependency "PGPony did not accept the AmRRON key $fpr. $(_amrron_keys_pgpony_fix)"; return 1; }
+  done
+  have="$(_amrron_keys_pgpony_list)" \
+    || { method_fail dependency "PGPony could not list its keys. $(_amrron_keys_pgpony_fix)"; return 1; }
+  for e in "${_AMRRON_KEYS[@]}"; do
+    printf '%s\n' "$have" | grep -qxF "${e##* }" \
+      || { method_fail checksum "The AmRRON key ${e##* } is not in PGPony after the import. $(_amrron_keys_pgpony_fix)"; return 1; }
+  done
+}
 
 amrron-keys::install() {
-  local fprs
-  _m_fetch amrron-keys || return 1
-  fprs="$(_m_key_primary_fprs "$_M_FILE")" \
-    || { method_fail dependency "Could not read the AmRRON key file (is gnupg installed? try 'sudo apt install gnupg'). Details are in the log (latest.log)."; return 1; }
-  if [ "$fprs" != "$_AMRRON_KEY_FPR" ]; then
-    method_fail checksum "The AmRRON key from amrron.com is not the one we checked (fingerprint $_AMRRON_KEY_FPR), so it was not added. AmRRON may have changed its key: check amrron.com, and report this."
-    return 1
-  fi
-  if run_logged gpg --batch --list-keys "$_AMRRON_KEY_FPR"; then return 0; fi
-  run_logged gpg --batch --import "$_M_FILE" \
-    || { method_fail dependency "Could not add the AmRRON key to your keyring. Retry; details are in the log (latest.log)."; return 1; }
-  _m_pkgs_record amrron-keys "$_AMRRON_KEY_FPR"
+  local e fpr
+  _amrron_keys_verify || return 1
+  for e in "${_AMRRON_KEYS[@]}"; do
+    fpr="${e##* }"
+    _amrron_keys_gpg_has "$fpr" && continue
+    run_logged gpg --batch --import "$(_amrron_key_file "$e")" \
+      || { method_fail dependency "Could not add the AmRRON key $fpr to your keyring. Retry; details are in the log (latest.log)."; return 1; }
+    _amrron_keys_gpg_has "$fpr" \
+      || { method_fail checksum "The AmRRON key $fpr is not in your keyring after the import, so it was not trusted. Retry, and report this if it repeats."; return 1; }
+    _m_pkgs_record amrron-keys "$fpr"
+  done
+  _amrron_keys_pgpony
 }
 
-amrron-keys::check() { run_logged gpg --batch --list-keys "$_AMRRON_KEY_FPR"; }
+amrron-keys::check() {
+  local e have
+  for e in "${_AMRRON_KEYS[@]}"; do
+    _amrron_keys_gpg_has "${e##* }" || return 1
+  done
+  [ -x "$(_amrron_pgpony_bin)" ] || return 0
+  have="$(_amrron_keys_pgpony_list)" || return 1
+  for e in "${_AMRRON_KEYS[@]}"; do
+    printf '%s\n' "$have" | grep -qxF "${e##* }" || return 1
+  done
+}
 
 amrron-keys::remove() {
-  local f
+  local f fpr
   f="$(_m_pkgs_file amrron-keys)"
-  if [ ! -s "$f" ] || ! grep -qxF "$_AMRRON_KEY_FPR" "$f"; then
-    ui_note "The AmRRON key was already in your keyring before this installer, so it was left there."
-    return 0
+  if [ -s "$f" ]; then
+    while IFS= read -r fpr; do
+      [[ "$fpr" =~ ^[0-9A-F]{40}$ ]] || continue
+      run_logged gpg --batch --yes --delete-keys "$fpr" \
+        || { method_fail dependency "Could not delete the AmRRON key $fpr. Run: gpg --delete-keys $fpr"; return 1; }
+    done < "$f"
+    rm -f "$f" || log_warn "Could not delete $f; it is only a list and can be deleted by hand."
+  else
+    ui_note "The AmRRON keys were already in your keyring before this installer, so they were left there."
   fi
-  run_logged gpg --batch --yes --delete-keys "$_AMRRON_KEY_FPR" \
-    || { method_fail dependency "Could not delete the AmRRON key. Run: gpg --delete-keys $_AMRRON_KEY_FPR"; return 1; }
-  rm -f "$f" || log_warn "Could not delete $f; it is only a list and can be deleted by hand."
+  if [ -x "$(_amrron_pgpony_bin)" ]; then
+    ui_note "PGPony keeps its own copy of the AmRRON keys (it has no command to delete keys). Delete them in PGPony's key list if you no longer want them."
+  fi
 }
+
+# === PGPony ===
+# Generic deb install; afterwards AmRRON's keys are loaded into PGPony's own keyring.
+pgpony::configure() { _amrron_keys_pgpony; }
 
 # === Everything else in the comms, security, utilities and desktop groups ===
 # Signal, Lynis (apt-repo), Session, SimpleX, LocalSend, PGPony, balenaEtcher, gum

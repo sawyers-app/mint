@@ -6,15 +6,27 @@
 #     whose last field is $GPG_STUB_SIGNER (default $GPG_STUB_FPR).
 #   --import, --delete-keys: no-op.  --list-keys: exits $GPG_STUB_LISTKEYS_RC (default 0).
 #   --export --output <out> <fpr>: writes "exported <fpr>" to <out>.
+#   GPG_STUB_FPRS_FILE: lines "<file basename> <FPR>"; --show-keys/--import of a listed file use
+#     that FPR instead of $GPG_STUB_FPR.
+#   GPG_STUB_KEYRING: a file acting as the keyring: --import adds the file's FPR (unless
+#     GPG_STUB_IMPORT_NOOP=1), --list-keys <fpr> exits 0 only for FPRs in it (GPG_STUB_LISTKEYS_RC
+#     still wins when set), --delete-keys <fpr> takes it out.
 printf 'gpg %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 [ -z "${GNUPGHOME:-}" ] || printf 'gnupghome %s\n' "$GNUPGHOME" >> "${STUB_LOG:-/dev/null}"
 [ -z "${GPG_STUB_RC:-}" ] || exit "$GPG_STUB_RC"
 args=("$@")
+last="${*: -1}"
+fpr_of() { # <file>: the FPR the stub reports for that file
+  local f="" b
+  b="$(basename "$1")"
+  [ -z "${GPG_STUB_FPRS_FILE:-}" ] || f="$(awk -v b="$b" '$1 == b { print $2; exit }' "$GPG_STUB_FPRS_FILE")"
+  printf '%s\n' "${f:-${GPG_STUB_FPR:-0000000000000000000000000000000000000000}}"
+}
 for a in "$@"; do
   case "$a" in
     --show-keys)
       printf 'pub:-:255:22:AAAA:1700000000:::-:::scESC::::::23::0:\n'
-      printf 'fpr:::::::::%s:\n' "${GPG_STUB_FPR:-0000000000000000000000000000000000000000}"
+      printf 'fpr:::::::::%s:\n' "$(fpr_of "$last")"
       printf 'sub:-:255:18:BBBB:1700000000::::::e::::::23:\n'
       printf 'fpr:::::::::%s:\n' "${GPG_STUB_SUBFPR:-1111111111111111111111111111111111111111}"
       if [ -n "${GPG_STUB_FPR2:-}" ]; then
@@ -28,8 +40,24 @@ for a in "$@"; do
         *" --status-fd "*) printf '[GNUPG:] VALIDSIG %s 2026-11-05 1793861949 0 4 0 1 8 00 %s\n' "${GPG_STUB_SUBFPR:-1111111111111111111111111111111111111111}" "${GPG_STUB_SIGNER:-${GPG_STUB_FPR:-0000000000000000000000000000000000000000}}" ;;
       esac
       exit 0 ;;
+    --import)
+      if [ -n "${GPG_STUB_KEYRING:-}" ] && [ "${GPG_STUB_IMPORT_NOOP:-}" != 1 ]; then
+        fpr_of "$last" >> "$GPG_STUB_KEYRING"
+      fi
+      exit 0 ;;
+    --delete-keys)
+      if [ -n "${GPG_STUB_KEYRING:-}" ] && [ -f "$GPG_STUB_KEYRING" ]; then
+        grep -vxF -- "$last" "$GPG_STUB_KEYRING" > "$GPG_STUB_KEYRING.tmp"
+        mv -f "$GPG_STUB_KEYRING.tmp" "$GPG_STUB_KEYRING"
+      fi
+      exit 0 ;;
     --list-keys)
-      exit "${GPG_STUB_LISTKEYS_RC:-0}" ;;
+      [ -z "${GPG_STUB_LISTKEYS_RC:-}" ] || exit "$GPG_STUB_LISTKEYS_RC"
+      if [ -n "${GPG_STUB_KEYRING:-}" ]; then
+        [ -f "$GPG_STUB_KEYRING" ] && grep -qxF -- "$last" "$GPG_STUB_KEYRING" && exit 0
+        exit 2
+      fi
+      exit 0 ;;
     --export)
       out=""; prev=""
       for b in "${args[@]}"; do [ "$prev" = --output ] && out="$b"; prev="$b"; done
