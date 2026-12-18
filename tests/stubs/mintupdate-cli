@@ -1,0 +1,7 @@
+#!/bin/bash
+# mintupdate-cli stub (Linux Mint's command-line updater): logs argv.
+# MINTUPDATE_STUB_OUT=text is printed; MINTUPDATE_STUB_RC=n sets the exit code (default 0).
+# Like the real one, it exits 0 even when apt-get fails: only a Python error exits 1.
+printf 'mintupdate-cli %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+[ -z "${MINTUPDATE_STUB_OUT:-}" ] || printf '%s\n' "$MINTUPDATE_STUB_OUT"
+exit "${MINTUPDATE_STUB_RC:-0}"

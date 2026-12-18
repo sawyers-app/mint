@@ -97,6 +97,18 @@ _doctor_system() {
       *) _doctor_bad "$PF_MSG" "$PF_FIX" ;;
     esac
   done
+  _doctor_updates
+}
+
+# Waiting Linux Mint updates: information only, never a problem. Counted from apt's
+# cached lists (no sudo, no network); skipped quietly when the count can't be read.
+_doctor_updates() {
+  local n s=s
+  n="$(upgrade_pending_count 2>/dev/null)" || return 0
+  case "$n" in ''|*[!0-9]*|0) return 0 ;; esac
+  [ "$n" != 1 ] || s=""
+  # shellcheck disable=SC2016  # the backticks are shown to the user, not run
+  _doctor_info "$(printf '%s system update%s waiting — run `%s setup --upgrade` or use Update Manager' "$n" "$s" "$XX_PREFIX")"
 }
 
 # _doctor_vara <hf|fm> <status>: VARA rows come from `amrron vara`, not the catalog.
