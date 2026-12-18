@@ -328,3 +328,143 @@ setup() {
   run -2 cmd_main --undo extra
   run -2 cmd_main extra
 }
+
+# ---- ssh-keys: key-only SSH login (Phase 1.1 item 24) ----------------------
+
+_ssh_setup() {
+  export DPKG_STUB_INSTALLED="ufw fail2ban opensnitch python3-opensnitch-ui lynis openssh-server"
+  export XX_HARDEN_SSHD_DIR="$BATS_TEST_TMPDIR/sshd_config.d"
+  mkdir -p "$XX_HARDEN_SSHD_DIR" "$HOME/.ssh"
+  chmod 755 "$HOME"
+  chmod 700 "$HOME/.ssh"
+  printf '# my laptop\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq0tIqUuFhgNvWkJ3Dn4lGkD3x4c5W2nJ7hX0d8kKfE me@laptop\n' > "$HOME/.ssh/authorized_keys"
+  chmod 600 "$HOME/.ssh/authorized_keys"
+  SSHDROP="$XX_HARDEN_SSHD_DIR/00-$XX_NAME-key-only.conf"
+}
+
+@test "ssh-keys: writes the drop-in, tests the config before reloading, journals it" {
+  _ssh_setup
+  run harden_apply ssh-keys
+  [ "$status" -eq 0 ]
+  grep -qx 'PasswordAuthentication no' "$SSHDROP"
+  grep -qx 'KbdInteractiveAuthentication no' "$SSHDROP"
+  grep -qx 'PubkeyAuthentication yes' "$SSHDROP"
+  t="$(grep -n '^sshd -t$' "$STUB_LOG" | head -n 1 | cut -d: -f1)"
+  r="$(grep -n '^systemctl try-reload-or-restart ssh$' "$STUB_LOG" | head -n 1 | cut -d: -f1)"
+  [ -n "$t" ] && [ -n "$r" ] && [ "$t" -lt "$r" ]
+  journal_list harden | grep -q "$SSHDROP"
+  assert_output --partial "harden --undo"
+}
+
+@test "ssh-keys: undo removes the drop-in and reloads ssh again" {
+  _ssh_setup
+  harden_apply ssh-keys
+  : > "$STUB_LOG"
+  harden_undo
+  [ ! -e "$SSHDROP" ]
+  grep -q '^systemctl try-reload-or-restart ssh$' "$STUB_LOG"
+  [ "$(journal_list harden | wc -l)" -eq 0 ]
+}
+
+@test "ssh-keys: refused without an SSH server" {
+  _ssh_setup
+  export DPKG_STUB_INSTALLED="ufw"
+  run harden_apply ssh-keys
+  [ "$status" -eq 1 ]
+  assert_output --partial "SSH server"
+  [ ! -e "$SSHDROP" ]
+  [ "$(journal_list | wc -l)" -eq 0 ]
+}
+
+@test "ssh-keys: refused without an authorized key, with guidance; creates a private ~/.ssh/authorized_keys" {
+  _ssh_setup
+  rm -f "$HOME/.ssh/authorized_keys"
+  rmdir "$HOME/.ssh"
+  run harden_apply ssh-keys
+  [ "$status" -eq 1 ]
+  assert_output --partial "ssh-copy-id"
+  [ ! -e "$SSHDROP" ]
+  [ "$(journal_list | wc -l)" -eq 0 ]
+  [ "$(stat -c %a "$HOME/.ssh")" = 700 ]
+  [ "$(stat -c %a "$HOME/.ssh/authorized_keys")" = 600 ]
+}
+
+@test "ssh-keys: comments and junk lines do not count as a key" {
+  _ssh_setup
+  printf '# ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq0tIqUuFhgNvWkJ3Dn4lGkD3x4c5W2nJ7hX0d8kKfE\nhello\n\n' > "$HOME/.ssh/authorized_keys"
+  run harden_apply ssh-keys
+  [ "$status" -eq 1 ]
+  [ ! -e "$SSHDROP" ]
+}
+
+@test "ssh-keys: a key with options in front counts" {
+  _ssh_setup
+  printf 'from="192.168.1.0/24",no-agent-forwarding ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTY= me\n' > "$HOME/.ssh/authorized_keys"
+  run harden_apply ssh-keys
+  [ "$status" -eq 0 ]
+  [ -e "$SSHDROP" ]
+}
+
+@test "ssh-keys: uses the AuthorizedKeysFile sshd really reads" {
+  _ssh_setup
+  mkdir -p "$HOME/keys"
+  mv "$HOME/.ssh/authorized_keys" "$HOME/keys/tester.pub"
+  export SSHD_STUB_AKF="%h/keys/%u.pub"
+  run harden_apply ssh-keys
+  [ "$status" -eq 0 ]
+  [ -e "$SSHDROP" ]
+}
+
+@test "ssh-keys: refused when ~/.ssh is writable by others (sshd would ignore the key)" {
+  _ssh_setup
+  chmod 777 "$HOME/.ssh"
+  run harden_apply ssh-keys
+  [ "$status" -eq 1 ]
+  assert_output --partial "chmod 700"
+  [ ! -e "$SSHDROP" ]
+}
+
+@test "ssh-keys: a config that fails 'sshd -t' is taken back out and ssh is never reloaded" {
+  _ssh_setup
+  export SSHD_STUB_T_RC=255
+  run harden_apply ssh-keys
+  [ "$status" -eq 1 ]
+  assert_output --partial "Fix"
+  [ ! -e "$SSHDROP" ]
+  run -1 grep -q 'try-reload-or-restart ssh' "$STUB_LOG"
+  [ "$(journal_list | wc -l)" -eq 0 ]
+}
+
+@test "ssh-keys: an earlier setting that keeps passwords on is detected; drop-in removed" {
+  _ssh_setup
+  export SSHD_STUB_PASSAUTH=yes
+  run harden_apply ssh-keys
+  [ "$status" -eq 1 ]
+  assert_output --partial "PasswordAuthentication"
+  [ ! -e "$SSHDROP" ]
+  run -1 grep -q 'try-reload-or-restart ssh' "$STUB_LOG"
+  [ "$(journal_list | wc -l)" -eq 0 ]
+}
+
+@test "ssh-keys: applying twice keeps one drop-in and one undo" {
+  _ssh_setup
+  harden_apply ssh-keys
+  harden_apply ssh-keys
+  [ "$(journal_list harden | grep -c "$SSHDROP")" -eq 1 ]
+  harden_undo
+  [ ! -e "$SSHDROP" ]
+}
+
+@test "menu: ssh-keys offered only with an SSH server, and needs a 'key already works' confirm" {
+  run harden_menu <<< ""
+  [[ "$output" != *"KEY-ONLY SSH"* ]]
+  _ssh_setup
+  # items: ufw mac fail2ban ssh-keys opensnitch lynis -> 4; decline the confirm
+  run harden_menu <<< $'4\nn'
+  [ "$status" -eq 0 ]
+  assert_output --partial "KEY-ONLY SSH"
+  [ ! -e "$SSHDROP" ]
+  run harden_menu <<< $'4\ny'
+  [ "$status" -eq 0 ]
+  [ -e "$SSHDROP" ]
+}
