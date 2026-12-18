@@ -276,7 +276,13 @@ setup() {
   run grep -n 'harden_' "$REPO_ROOT/lib/runner.sh"
   [ "$status" -ne 0 ]
   if [ -f "$REPO_ROOT/cmd/setup.sh" ]; then
-    run grep -n 'harden_' "$REPO_ROOT/cmd/setup.sh"
-    [ "$status" -ne 0 ]
+    # The only hardening call is the main menu's own "Harden this system" item;
+    # Easy Install never reaches it (behaviour tested in setup.bats).
+    run grep -c 'harden_' "$REPO_ROOT/cmd/setup.sh"
+    [ "$output" = 1 ]
+    grep -q '"Harden this system"\*) harden_menu ' "$REPO_ROOT/cmd/setup.sh"
+    run sed -n '/^_setup_easy() {/,/^}/p' "$REPO_ROOT/cmd/setup.sh"
+    [[ "$output" == *"_setup_run"* ]]
+    [[ "$output" != *"harden"* ]]
   fi
 }
