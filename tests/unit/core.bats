@@ -67,11 +67,13 @@ fake_os() {
   assert_failure
 }
 
-@test "log_init creates latest.log pointing at the new file" {
+@test "log_init creates the log but leaves latest.log alone; log_mark_latest repoints it" {
   xx_paths_init
   log_init
   [ -f "$XX_LOG_FILE" ]
   [ "$(dirname "$XX_LOG_FILE")" = "$XX_LOG_DIR" ]
+  [ ! -e "$XX_LOG_DIR/latest.log" ]
+  log_mark_latest
   [ "$(readlink "$XX_LOG_DIR/latest.log")" = "$XX_LOG_FILE" ]
 }
 

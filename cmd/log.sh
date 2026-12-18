@@ -11,17 +11,12 @@ Usage: ${XX_PREFIX} log [--path | --failures]
 U
 }
 
-# _log_target: print the newest log with content from an earlier run. Every command
-# starts its own (empty) log, so the log of this very run is skipped.
+# _log_target: the real file latest.log points at (the last run that changed things).
 _log_target() {
-  local f found=""
-  for f in "$XX_LOG_DIR"/*.log; do
-    [ -e "$f" ] || continue
-    [ "$f" != "${XX_LOG_FILE:-}" ] || continue
-    if [ -s "$f" ]; then found="$f"; fi
-  done
-  [ -n "$found" ] || return 1
-  printf '%s\n' "$found"
+  local l="$XX_LOG_DIR/latest.log"
+  [ -L "$l" ] || return 1
+  [ -e "$l" ] || return 1
+  readlink -f "$l"
 }
 
 # _log_failures <file>: the begin..end sections lib/runner.sh writes for failed apps.
@@ -65,7 +60,7 @@ cmd_main() {
     return 2
   fi
   if ! target="$(_log_target)"; then
-    printf 'There is no log from an earlier run yet. Run %s setup first; its log shows up here.\n' "$XX_PREFIX" >&2
+    printf 'There is no log of an earlier run yet. Run %s setup first; its log shows up here.\n' "$XX_PREFIX" >&2
     return 1
   fi
   case "$mode" in

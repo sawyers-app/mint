@@ -51,15 +51,19 @@ _update_prepare() {
 }
 
 _update_fetch() {
-  if ! GIT_ALLOW_PROTOCOL="${XX_UPDATE_PROTOCOLS:-https}" run_logged git -C "$XX_REPO_DIR" fetch --tags --quiet origin; then
+  # https only (a GIT_ALLOW_PROTOCOL in the environment overrides this, as git defines).
+  if ! run_logged git -C "$XX_REPO_DIR" -c protocol.allow=never -c protocol.https.allow=always \
+      fetch --tags --prune --prune-tags --quiet origin; then
     printf 'Could not download the list of versions. Updates are only fetched over https, so check your internet connection and that the project address in %s starts with https://, then try again. Details: %s log\n' "$XX_REPO_DIR" "$XX_PREFIX" >&2
     return 1
   fi
 }
 
-# _update_checkout <ref>: detached checkout, output to the log.
+# _update_checkout <tag|commit>: detached checkout, output to the log.
 _update_checkout() {
-  if ! run_logged git -C "$XX_REPO_DIR" -c advice.detachedHead=false checkout --quiet "$1"; then
+  local ref="$1"
+  if [[ "$ref" =~ $_update_tag_re ]]; then ref="refs/tags/$ref"; fi
+  if ! run_logged git -C "$XX_REPO_DIR" checkout --quiet --detach "$ref"; then
     printf 'Could not switch to %s. Details: %s log\n' "$1" "$XX_PREFIX" >&2
     return 1
   fi
@@ -81,7 +85,7 @@ _update_up_to_date() {
     top="$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)"
     [ "$top" = "$1" ]
   else
-    [ "$1" = "$(_update_git rev-parse "$2^{commit}")" ]
+    [ "$1" = "$(_update_git rev-parse "refs/tags/$2^{commit}")" ]
   fi
 }
 
@@ -91,7 +95,10 @@ _update_stale_ids() {
   [ -f "$XX_STATE_DIR/state.tsv" ] || return 0
   while IFS=$'\t' read -r id ver method status _; do
     [ "$status" = ok ] || continue
-    want="$(_runner_ver "$id" 2>/dev/null)" || continue
+    if ! want="$(_runner_ver "$id" 2>/dev/null)"; then
+      ui_note "Skipped $id: it is no longer in the catalog." >&2
+      continue
+    fi
     [ "$want" != float ] || continue
     [ "$want" = "$ver" ] || printf '%s\n' "$id"
   done < "$XX_STATE_DIR/state.tsv"
@@ -103,12 +110,15 @@ _update_float_apps() {
   [ -f "$XX_STATE_DIR/state.tsv" ] || return 0
   while IFS=$'\t' read -r id _ _ status _; do
     [ "$status" = ok ] || continue
-    method="$(cat_get "$id" method 2>/dev/null)" || continue
+    method="$(cat_get "$id" method 2>/dev/null)" || continue  # already reported by _update_stale_ids
     case "$method" in
       flatpak) printf 'flatpak\n' ;;
       apt-repo)
-        pkg="$(cat_get "$id" pkg)" || continue
-        cat_valid_words apt "$pkg" || continue
+        pkg="$(cat_get "$id" pkg)"
+        if [ -z "$pkg" ] || ! cat_valid_words apt "$pkg"; then
+          ui_note "Skipped $id: its catalog entry has no usable package name. Report this." >&2
+          continue
+        fi
         printf 'apt %s\n' "$pkg" ;;
     esac
   done < "$XX_STATE_DIR/state.tsv"
@@ -141,10 +151,11 @@ _update_apps() {
   fi
   if [ "${#pkgs[@]}" -gt 0 ]; then
     ids="${pkgs[*]}"
-    if _m_apt_refresh && _m_apt_sudo DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y "${pkgs[@]}"; then
+    XX_FAIL_CLASS=""
+    if _m_apt_refresh force && _m_apt_sudo DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y "${pkgs[@]}"; then
       ui_ok "Apps from extra package sources are up to date ($ids)"
     else
-      ui_fail "Could not upgrade $ids — close Software Manager/Update Manager and run: $XX_PREFIX update --apps"
+      ui_fail "Could not upgrade $ids — ${RUNNER_REASON[${XX_FAIL_CLASS:-unknown}]:-${RUNNER_REASON[unknown]}} Then run: $XX_PREFIX update --apps"
       rc=3
     fi
   fi
@@ -159,7 +170,7 @@ _update_post() { # <prev|"">
   fi
   _update_apps || rc=$?
   if [ "$rc" -ne 0 ]; then
-    printf '\nThe new version is in place, but some apps did not upgrade (see above).\nTo go back to the previous version: %s update --rollback\n' "$XX_PREFIX" >&2
+    printf '\nThe new version is in place, but some apps did not upgrade (see above).\nTo try the apps again: %s update --apps\nTo go back to the previous version: %s update --rollback\n' "$XX_PREFIX" "$XX_PREFIX" >&2
   else
     ui_ok "All up to date."
   fi
@@ -184,7 +195,7 @@ _update_rollback() {
 }
 
 cmd_main() {
-  local mode="" newest cur
+  local mode="" newest cur oldprev
   case "${1:-}" in
     "") ;;
     --check) mode=check ;;
@@ -228,11 +239,20 @@ cmd_main() {
     ui_ok "You already have the newest version ($(_update_short "$cur"))."
     return 0
   fi
+  if ! [[ "$cur" =~ $_update_tag_re ]] && ! _update_git merge-base --is-ancestor HEAD "refs/tags/$newest"; then
+    printf 'This copy is a development version (%s) that is not part of release %s, so it is left alone. Check out a release yourself, or reinstall, to use releases.\n' "$(_update_short "$cur")" "$newest" >&2
+    return 1
+  fi
   if [ "$mode" = check ]; then
     printf 'A newer version is available: %s (you have %s). Run: %s update\n' "$newest" "$(_update_short "$cur")" "$XX_PREFIX"
     return 0
   fi
-  _update_checkout "$newest" || return 1
+  oldprev=""
+  [ ! -s "$XX_STATE_DIR/prev_tag" ] || oldprev="$(head -n 1 "$XX_STATE_DIR/prev_tag")"
   _update_write_prev "$cur" || return 1
+  if ! _update_checkout "$newest"; then
+    if [ -n "$oldprev" ]; then _update_write_prev "$oldprev"; else rm -f "$XX_STATE_DIR/prev_tag"; fi
+    return 1
+  fi
   exec "$XX_REPO_DIR/bin/dispatch" update --post "$cur"
 }

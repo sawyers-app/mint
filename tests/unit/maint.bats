@@ -24,7 +24,7 @@ setup() {
   export XX_LINT_PARTIAL=yes
   cat_load
   export DPKG_STUB_INSTALLED="wsjtx"
-  export ID_STUB_GROUPS="tester users dialout"
+  export ID_STUB_GROUPS="tester users dialout audio plugdev"
   export GETENT_STUB_LINE="dialout:x:20:tester"
   mkdir -p "$BATS_TEST_TMPDIR/dev"
   : > "$BATS_TEST_TMPDIR/dev/radio-cat"
@@ -60,7 +60,7 @@ write_radio_conf() { # extra lines…
   state_set wsjtx float apt ok
   write_radio_conf
   run -0 cmd_main
-  ! grep -q '^sudo ' "$STUB_LOG"
+  run -1 grep -q '^sudo ' "$STUB_LOG"
 }
 
 @test "doctor: a missing group is flagged with a log-out fix when configured but not in this session" {
@@ -79,11 +79,29 @@ write_radio_conf() { # extra lines…
   [[ "$output" == *"$XX_PREFIX radio"* ]]
 }
 
-@test "doctor: groups listed in radio.conf are required too" {
+@test "doctor: dialout, audio and plugdev are all required" {
   load_cmd doctor
-  write_radio_conf 'XX_GROUPS="dialout plugdev"'
-  run -1 cmd_main
-  [[ "$output" == *"plugdev"* ]]
+  write_radio_conf
+  ID_STUB_GROUPS="tester users dialout" run -1 cmd_main
+  [[ "$output" == *"'audio'"* ]]
+  [[ "$output" == *"'plugdev'"* ]]
+  [[ "$output" != *"'dialout' group"* ]]
+}
+
+@test "doctor: uses lib/radio.sh's group list when it is loaded" {
+  load_cmd doctor
+  write_radio_conf
+  _RADIO_GROUPS="dialout lp"
+  ID_STUB_GROUPS="tester users dialout" run -1 cmd_main
+  [[ "$output" == *"'lp'"* ]]
+  [[ "$output" != *"'audio'"* ]]
+}
+
+@test "doctor: a primary-group membership counts as configured" {
+  load_cmd doctor
+  write_radio_conf
+  GETENT_STUB_LINE="grp:x:20:20" run -0 cmd_main
+  [[ "$output" == *"Group 'audio'"* ]]
 }
 
 @test "doctor: no radio.conf is informational, not a failure" {
@@ -115,7 +133,7 @@ write_radio_conf() { # extra lines…
   write_radio_conf
   DPKG_STUB_AUDIT="half-installed foo" run -1 cmd_main < /dev/null
   [[ "$output" == *"interrupted"* ]]
-  ! grep -q -- '--configure' "$STUB_LOG"
+  run -1 grep -q -- '--configure' "$STUB_LOG"
 }
 
 @test "doctor: Conky not installed is skipped silently" {
@@ -149,8 +167,13 @@ write_radio_conf() { # extra lines…
   load_cmd doctor
   write_radio_conf
   run -0 cmd_main
-  [[ "$output" != *"mode"* ]] || [[ "$output" != *"Mode"* ]]
-  ! grep -q 'systemctl' "$STUB_LOG"
+  [[ "$output" != *"Mode "* ]]
+  [[ "$output" != *"is not running"* ]]
+  run -1 grep -q 'systemctl' "$STUB_LOG"
+  # an idle marker is skipped just the same
+  printf 'idle\n' > "$XX_STATE_DIR/mode"
+  run -0 cmd_main
+  [[ "$output" != *"Mode "* ]]
 }
 
 @test "doctor: active mode units are checked, an inactive one fails" {
@@ -165,13 +188,45 @@ write_radio_conf() { # extra lines…
   [[ "$output" == *"$XX_PREFIX mode js8"* ]]
 }
 
+@test "doctor: with modes.sh loaded, a VOX setup is not checked for rigctld" {
+  load_cmd doctor
+  mode_units_for() { if ! grep -q '^XX_PTT_METHOD=vox' "$XX_CONFIG_DIR/radio.conf"; then printf 'rigctld\n'; fi; printf 'pat\n'; }
+  _mode_unit_name() { printf 'amrron-%s.service\n' "$1"; }
+  printf 'js8\n' > "$XX_STATE_DIR/mode"
+  write_radio_conf 'XX_PTT_METHOD=vox'
+  SYSTEMCTL_STUB_INACTIVE="amrron-rigctld.service" run -0 cmd_main
+  run -1 grep -q 'amrron-rigctld' "$STUB_LOG"
+  grep -q 'is-active amrron-pat.service' "$STUB_LOG"
+  write_radio_conf 'XX_PTT_METHOD=cat'
+  SYSTEMCTL_STUB_INACTIVE="amrron-rigctld.service" run -1 cmd_main
+  [[ "$output" == *"amrron-rigctld.service is not running"* ]]
+}
+
+@test "doctor: notes installed apps that are not in the catalog" {
+  load_cmd doctor
+  write_radio_conf
+  state_set ghost float apt ok
+  run -0 cmd_main
+  [[ "$output" == *"1 installed app(s) are not in this version's catalog"* ]]
+}
+
+@test "doctor: the Conky hint honours XDG_CONFIG_HOME" {
+  load_cmd doctor
+  write_radio_conf
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/conky"
+  chmod +x "$BATS_TEST_TMPDIR/bin/conky"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" DISPLAY=:0 run -1 cmd_main
+  [[ "$output" == *"$XDG_CONFIG_HOME/conky/$XX_NAME.conf"* ]]
+}
+
 @test "doctor --journal lists the journal and runs no checks" {
   load_cmd doctor
   ID_STUB_GROUPS="tester" GETENT_STUB_LINE="" journal_group_add radio dialout
   : > "$STUB_LOG"
   run -0 cmd_main --journal
   [[ "$output" == *"dialout"* ]]
-  ! grep -q '^dpkg-query' "$STUB_LOG"
+  run -1 grep -q '^dpkg-query' "$STUB_LOG"
 }
 
 @test "doctor: unknown option exits 2" {
@@ -181,37 +236,38 @@ write_radio_conf() { # extra lines…
 
 # ---------------------------------------------------------------- log
 
-@test "log --path prints the newest log of an earlier run (the symlink target)" {
-  mkdir -p "$XX_LOG_DIR"
-  printf 'old\n' > "$XX_LOG_DIR/20200101-000000.log"
-  printf 'newer\n' > "$XX_LOG_DIR/20200102-000000.log"
-  ln -sfn "$XX_LOG_DIR/20200102-000000.log" "$XX_LOG_DIR/latest.log"
+mk_log() { # mk_log <name> <content>: a log file that latest.log points at
+  printf '%b' "$2" > "$XX_LOG_DIR/$1"
+  ln -sfn "$XX_LOG_DIR/$1" "$XX_LOG_DIR/latest.log"
+}
+
+@test "log --path prints the file latest.log points at" {
+  mk_log 20200101-000000.log 'old\n'
+  mk_log 20200102-000000.log 'newer\n'
   run -0 "$REPO_ROOT/bin/dispatch" log --path
   [ "$output" = "$XX_LOG_DIR/20200102-000000.log" ]
 }
 
-@test "log: with no earlier log says so and exits 1" {
+@test "log: with no latest.log says so and exits 1" {
   run -1 "$REPO_ROOT/bin/dispatch" log --path
-  [[ "$output" == *"no log"* ]] || [[ "$output" == *"No log"* ]]
+  [[ "$output" == *"no log"* ]]
 }
 
 @test "log: not a terminal, so it is printed with cat (no pager)" {
-  printf 'hello log\n' > "$XX_LOG_DIR/20200102-000000.log"
+  mk_log 20200102-000000.log 'hello log\n'
   run -0 "$REPO_ROOT/bin/dispatch" log
-  [[ "$output" == *"hello log"* ]]
+  [ "$output" = "hello log" ]
 }
 
 @test "log --failures shows only the failed apps' sections" {
-  cat > "$XX_LOG_DIR/20200102-000000.log" <<'L'
-10:00:00 [INFO] ==== wsjtx begin ====
+  mk_log 20200102-000000.log '10:00:00 [INFO] ==== wsjtx begin ====
 wsjtx chatter
 10:00:01 [INFO] ==== wsjtx end: installed ====
 10:00:02 [INFO] ==== js8call begin ====
 js8call exploded here
 10:00:03 [ERROR] Download failed
 10:00:03 [INFO] ==== js8call end: failed (network) ====
-10:00:04 [INFO] ==== hamclock end: failed (dependency) ====
-L
+10:00:04 [INFO] ==== hamclock end: failed (dependency) ====\n'
   run -0 "$REPO_ROOT/bin/dispatch" log --failures
   [[ "$output" == *"js8call exploded here"* ]]
   [[ "$output" == *"hamclock end: failed"* ]]
@@ -219,9 +275,25 @@ L
 }
 
 @test "log --failures with no failures says so" {
-  printf '10:00:00 [INFO] ==== wsjtx end: installed ====\n' > "$XX_LOG_DIR/20200102-000000.log"
+  mk_log 20200102-000000.log '10:00:00 [INFO] ==== wsjtx end: installed ====\n'
   run -0 "$REPO_ROOT/bin/dispatch" log --failures
   [[ "$output" == *"No failed apps"* ]]
+}
+
+@test "a doctor run after a failed setup does not hide the setup's log" {
+  mk_log 20200102-000000.log '10:00:03 [INFO] ==== js8call end: failed (network) ====\n'
+  run "$REPO_ROOT/bin/dispatch" doctor
+  run -0 "$REPO_ROOT/bin/dispatch" log --failures
+  [[ "$output" == *"js8call end: failed"* ]]
+}
+
+@test "run_install and the first journal write point latest.log at this run's log" {
+  [ ! -e "$XX_LOG_DIR/latest.log" ]
+  ID_STUB_GROUPS="tester" GETENT_STUB_LINE="" journal_group_add radio dialout
+  [ "$(readlink "$XX_LOG_DIR/latest.log")" = "$XX_LOG_FILE" ]
+  rm "$XX_LOG_DIR/latest.log"
+  run_install wsjtx || true
+  [ "$(readlink "$XX_LOG_DIR/latest.log")" = "$XX_LOG_FILE" ]
 }
 
 @test "runner writes the section markers that log --failures reads" {
@@ -258,7 +330,7 @@ make_origin() { # a bare repo with v0.1.0 and v0.2.0 (+ ignorable tags), cloned 
   mkdir -p "$XX_DATA_DIR"
   $g clone -q "$ORIGIN" "$XX_REPO_DIR"
   $g -C "$XX_REPO_DIR" checkout -q v0.1.0
-  export XX_UPDATE_PROTOCOLS="file:https"
+  export GIT_ALLOW_PROTOCOL="file:https"
   export GIT_CONFIG_GLOBAL="$BATS_TEST_TMPDIR/gitconfig"
   printf '[user]\n name = t\n email = t@t.invalid\n' > "$GIT_CONFIG_GLOBAL"
 }
@@ -317,9 +389,42 @@ dispatch() { "$XX_REPO_DIR/bin/dispatch" "$@"; }
   [ "$(git -C "$XX_REPO_DIR" describe --tags --exact-match)" = v0.1.0 ]
 }
 
+@test "update: a development checkout that is not part of the release is left alone" {
+  make_origin
+  git -C "$XX_REPO_DIR" checkout -q -b dev
+  printf 'x\n' > "$XX_REPO_DIR/extra.txt"
+  git -C "$XX_REPO_DIR" add extra.txt
+  git -C "$XX_REPO_DIR" commit -q -m dev
+  run -1 dispatch update
+  [[ "$output" == *"development version"* ]]
+  [ ! -e "$XX_STATE_DIR/prev_tag" ]
+}
+
+@test "update: a tag retracted upstream disappears (pruned)" {
+  make_origin
+  git -C "$ORIGIN" tag -d v0.2.0
+  run -0 dispatch update --check
+  [[ "$output" == *"already have the newest version (v0.1.0)"* ]]
+}
+
+@test "update: prev_tag is written before the checkout and the old one restored if it fails" {
+  make_origin
+  printf 'v0.0.9\n' > "$XX_STATE_DIR/prev_tag"
+  # make the checkout fail: v0.2.1 adds a file that already exists untracked here
+  local w="$BATS_TEST_TMPDIR/work" g="git -c user.name=t -c user.email=t@t.invalid"
+  printf 'new\n' > "$w/extra.txt"
+  $g -C "$w" add extra.txt
+  $g -C "$w" commit -q -m extra
+  $g -C "$w" tag v0.2.1
+  $g -C "$w" push -q "$ORIGIN" v0.2.1
+  printf 'mine\n' > "$XX_REPO_DIR/extra.txt"
+  run -1 dispatch update
+  [ "$(cat "$XX_STATE_DIR/prev_tag")" = v0.0.9 ]
+}
+
 @test "update: fetches over https only" {
   make_origin
-  unset XX_UPDATE_PROTOCOLS
+  unset GIT_ALLOW_PROTOCOL
   run -1 dispatch update
   [[ "$output" == *"https"* ]] || [[ "$output" == *"fetch"* ]]
   [ "$(git -C "$XX_REPO_DIR" describe --tags --exact-match)" = v0.1.0 ]
@@ -345,8 +450,9 @@ C
   run_install() { printf 'RUN_INSTALL %s\n' "$*" >> "$STUB_LOG"; RUN_ORDER=(); return 0; }
   run -0 cmd_main --post v0.1.0
   grep -q '^RUN_INSTALL js8call$' "$STUB_LOG"
-  ! grep -q 'RUN_INSTALL.*olddeb' "$STUB_LOG"
+  run -1 grep -q 'RUN_INSTALL.*olddeb' "$STUB_LOG"
   grep -q '^flatpak update --user -y' "$STUB_LOG"
+  grep -q '^sudo apt-get update' "$STUB_LOG"
   grep -q "^sudo .*apt-get install .*--only-upgrade.* repoapp" "$STUB_LOG"
 }
 
@@ -360,4 +466,5 @@ C
   run_install() { return 3; }
   run -3 cmd_main --post v0.1.0
   [[ "$output" == *"$XX_PREFIX update --rollback"* ]]
+  [[ "$output" == *"$XX_PREFIX update --apps"* ]]
 }

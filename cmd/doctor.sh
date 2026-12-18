@@ -44,28 +44,43 @@ _doctor_radio_devices() {
   done
 }
 
-# Groups the user must be in: dialout, plus any words in radio.conf's XX_GROUPS.
+# Groups the user must be in: lib/radio.sh's list when it is loaded, else the same literal.
 _doctor_required_groups() {
-  local g extra
-  printf 'dialout\n'
-  extra="$(_doctor_conf_get XX_GROUPS)"
-  for g in $extra; do
-    case "$g" in dialout|''|*[!a-z0-9_-]*) ;; *) printf '%s\n' "$g" ;; esac
+  if declare -p _RADIO_GROUPS >/dev/null 2>&1; then
+    local -a gs
+    read -ra gs <<< "$_RADIO_GROUPS"
+    printf '%s\n' "${gs[@]}"
+  else
+    printf '%s\n' dialout audio plugdev
+  fi
+}
+
+# Load the radio and mode libraries when this checkout has them (dispatch does not yet).
+_doctor_load_libs() {
+  local f
+  for f in radio modes; do
+    if [ -f "$XX_REPO_DIR/lib/$f.sh" ]; then
+      # shellcheck source=/dev/null
+      source "$XX_REPO_DIR/lib/$f.sh"
+    fi
   done
 }
 
 _doctor_conky_installed() { command -v conky >/dev/null 2>&1; }
 _doctor_conky_running() { pgrep -x conky >/dev/null 2>&1; }
-_doctor_conky_start_hint() { printf 'conky -d -c ~/.config/conky/%s.conf' "$XX_NAME"; }
+_doctor_conky_start_hint() { printf 'conky -d -c %s/conky/%s.conf' "${XDG_CONFIG_HOME:-$HOME/.config}" "$XX_NAME"; }
 
 _doctor_mode_file() { printf '%s/mode\n' "$XX_STATE_DIR"; }
 
 # _doctor_mode_units <mode>: systemd user unit names for the mode (none if unknown).
+# Uses lib/modes.sh when loaded, so a VOX setup is not told rigctld should run.
 _doctor_mode_units() {
   local u
-  if ! declare -p MODE_UNITS >/dev/null 2>&1 && [ -f "$XX_REPO_DIR/lib/modes.sh" ]; then
-    # shellcheck source=/dev/null
-    source "$XX_REPO_DIR/lib/modes.sh"
+  if declare -F mode_units_for >/dev/null && declare -F _mode_unit_name >/dev/null; then
+    while IFS= read -r u; do
+      [ -z "$u" ] || _mode_unit_name "$u"
+    done < <(mode_units_for "$1")
+    return 0
   fi
   declare -p MODE_UNITS >/dev/null 2>&1 || return 0
   for u in ${MODE_UNITS[$1]:-}; do
@@ -91,7 +106,7 @@ _doctor_system() {
 }
 
 _doctor_apps() {
-  local id status name
+  local id status name skipped=0
   printf '\n%s\n' "Apps"
   if [ ! -f "$XX_STATE_DIR/state.tsv" ]; then
     _doctor_info "No apps installed yet — run: $XX_PREFIX setup"
@@ -100,7 +115,7 @@ _doctor_apps() {
   while IFS=$'\t' read -r id _ _ status _; do
     [ -n "$id" ] || continue
     # Apps no longer in the catalog (older state rows) are not checked.
-    name="$(cat_get "$id" name 2>/dev/null)" || continue
+    if ! name="$(cat_get "$id" name 2>/dev/null)"; then skipped=$((skipped + 1)); continue; fi
     [ -n "$name" ] || name="$id"
     case "$status" in
       ok)
@@ -113,6 +128,19 @@ _doctor_apps() {
         _doctor_bad "$name did not install (${status#failed:})." "$XX_PREFIX setup --only $id" ;;
     esac
   done < "$XX_STATE_DIR/state.tsv"
+  if [ "$skipped" -gt 0 ]; then
+    _doctor_info "$skipped installed app(s) are not in this version's catalog, so they were not checked."
+  fi
+}
+
+# _doctor_is_primary <user> <group>: 0 when <group> is the user's primary group.
+_doctor_is_primary() {
+  local pw gid pgid line
+  pw="$(getent passwd "$1")" || return 1
+  IFS=: read -r _ _ _ gid _ <<< "$pw"
+  line="$(getent group "$2")" || return 1
+  IFS=: read -r _ _ pgid _ <<< "$line"
+  [ -n "$gid" ] && [ "$gid" = "${pgid:-}" ]
 }
 
 _doctor_groups() {
@@ -123,6 +151,7 @@ _doctor_groups() {
     line="$(getent group "$g")" || line=""
     configured=no
     case ",${line##*:}," in *",$me,"*) configured=yes ;; esac
+    if [ "$configured" = no ] && _doctor_is_primary "$me" "$g"; then configured=yes; fi
     if [ "$configured" = no ]; then
       _doctor_bad "You are not in the '$g' group, which the radio needs." "$XX_PREFIX radio"
     elif [[ "$session" != *" $g "* ]]; then
@@ -193,6 +222,7 @@ cmd_main() {
   esac
   [ $# -eq 0 ] || { _doctor_usage >&2; return 2; }
   _DOCTOR_BAD=0
+  _doctor_load_libs
   _doctor_system
   _doctor_apps
   _doctor_radio

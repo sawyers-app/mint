@@ -227,6 +227,7 @@ run_install() {
     printf 'Internal error: run_install called before log_init. Call log_init first.\n' >&2
     return 70
   fi
+  log_mark_latest
   resolved="$(cat_resolve "$@")" || return 2
   while IFS= read -r id; do
     [ -z "$id" ] || ids+=("$id")
