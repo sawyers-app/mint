@@ -1,0 +1,6 @@
+#!/bin/bash
+# qrencode stub: logs argv to $STUB_LOG, prints a placeholder instead of a QR code.
+# QRENCODE_STUB_RC=n -> exit n.
+printf 'qrencode %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+[ -z "${QRENCODE_STUB_RC:-}" ] || exit "$QRENCODE_STUB_RC"
+echo "[QR CODE]"

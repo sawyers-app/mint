@@ -1,0 +1,15 @@
+{
+  "com.motorola.bloat.rec": { "list": "Oem", "description": "d", "dependencies": [], "neededBy": [], "labels": [], "removal": "Recommended" },
+  "com.motorola.bloat.adv": { "list": "Oem", "description": "d", "dependencies": [], "neededBy": [], "labels": [], "removal": "Advanced" },
+  "com.motorola.expert.thing": { "list": "Oem", "description": "d", "dependencies": [], "neededBy": [], "labels": [], "removal": "Expert" },
+  "com.motorola.unsafe.thing": { "list": "Oem", "description": "d", "dependencies": [], "neededBy": [], "labels": [], "removal": "Unsafe" },
+  "com.google.android.setupwizard": { "list": "Google", "description": "d", "dependencies": [], "neededBy": [], "labels": [], "removal": "Advanced" },
+  "com.google.android.inputmethod.latin": { "list": "Google", "description": "d", "dependencies": [], "neededBy": [], "labels": [], "removal": "Advanced" },
+  "com.google.android.apps.maps": { "list": "Google", "description": "d", "dependencies": [], "neededBy": [], "labels": [], "removal": "Recommended" },
+  "com.not.on.phone": { "list": "Misc", "description": "d", "dependencies": [], "neededBy": [], "labels": [], "removal": "Recommended" },
+  "com.custom.launcher": { "list": "Misc", "description": "d", "dependencies": [], "neededBy": [], "labels": [], "removal": "Recommended" },
+  "com.user.added.app": { "list": "Misc", "description": "d", "dependencies": [], "neededBy": [], "labels": [], "removal": "Recommended" },
+  "com.android.vending": { "list": "Google", "description": "d", "dependencies": [], "neededBy": [], "labels": [], "removal": "Expert" },
+  "com.sec.android.app.samsungapps": { "list": "Oem", "description": "d", "dependencies": [], "neededBy": [], "labels": [], "removal": "Expert" },
+  "com.amrron.listed.unsafe": { "list": "Oem", "description": "d", "dependencies": [], "neededBy": [], "labels": [], "removal": "Unsafe" }
+}

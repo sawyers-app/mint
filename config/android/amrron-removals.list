@@ -1,0 +1,18 @@
+# AmRRON's "All removals" list: removed on top of UAD-NG's Recommended and Advanced
+# packages, on every supported phone, wherever the package exists.
+# Source: AmRRON BTech UV-Pro Basic User's Guide v1.3 (26 MAR 2026), Appendix A, 2.3 UAD-NG,
+# by Tango-Bravo 14, https://gitlab.com/amrron/btech-uv-pro-guide (written for the
+# Moto G Play 2024 XT2413V and Moto G 2025 XT2513V).
+# These remove Google Play services and the Play Store: Google sign-in, push messages and
+# apps that need Google stop working. Obtainium, F-Droid and Aurora Store replace the store.
+com.google.android.gsf                                  # Google Services Framework
+com.google.android.gms                                  # Google Play services
+com.google.android.overlay.gmsconfig.common             # Play services settings overlay
+com.google.android.overlay.gmsconfig.comms              # Play services settings overlay
+com.google.android.overlay.gmsconfig.geotz              # Play services settings overlay
+com.google.android.overlay.gmsconfig.personalsafety     # Play services settings overlay
+com.android.vending                                     # Google Play Store
+com.swishme.tracfone                                    # TracFone promotions app
+com.tracfone.generic.mysites                            # TracFone bookmarks / sites app
+com.dti.folderlauncher                                  # carrier app-suggestion folders (Digital Turbine)
+com.huub.tiger                                          # carrier news / ads feed

@@ -1,0 +1,77 @@
+# Never removed by `amrron android`, on any phone, whatever UAD-NG or another list says.
+# One package per line; the text after # is why. Kept short on purpose: the rule is
+# "block only what is needed for the phone to keep working, strip everything else".
+# Also protected automatically, on top of this list:
+#   - the keyboard and the home screen the phone is using right now,
+#   - every app installed after the starting state was saved (Obtainium, HeliBoard, ATAK...),
+#   - everything UAD-NG marks Unsafe.
+
+# --- Boot and the screens you use every minute ---
+com.android.systemui                       # status bar, lock screen and navigation; without it the phone is unusable
+com.android.settings                       # Settings: needed for everything, including turning USB debugging off
+com.motorola.launcher3                     # Motorola home screen
+com.sec.android.app.launcher               # Samsung home screen
+com.android.launcher3                      # stock Android home screen (some builds)
+com.android.shell                          # the ADB shell itself: removing it would make undo impossible
+
+# --- Web pages inside apps ---
+com.google.android.webview                 # Android System WebView: apps show web pages and sign-ins with it
+com.android.webview                        # WebView on builds without Google's version
+com.google.android.trichromelibrary        # shared code that WebView loads on Android 10 and newer
+
+# --- Installing apps and granting permissions ---
+com.google.android.permissioncontroller    # permission prompts: Bluetooth, location and microphone for radio apps
+com.android.permissioncontroller           # same, on builds without Google's version
+com.google.android.packageinstaller        # installs and updates APKs (Obtainium uses it for every app)
+com.android.packageinstaller               # same, on builds without Google's version
+
+# --- Files (Obtainium imports its preset list through the system file picker) ---
+com.google.android.documentsui             # system file picker (DocumentsUI)
+com.android.documentsui                    # same, on builds without Google's version
+com.android.externalstorage                # the "internal storage" the file picker shows
+com.google.android.providers.media.module  # the media/files index behind shared storage
+com.android.providers.media                # same, on older builds
+
+# --- Bluetooth (the radio's KISS TNC connects over it) ---
+com.android.bluetooth                      # Bluetooth (Android 12 and older, Samsung)
+com.google.android.bluetooth               # Bluetooth (Android 13+ mainline module)
+
+# --- Wi-Fi and network ---
+com.google.android.networkstack            # connection checks for Wi-Fi and mobile data
+com.android.networkstack                   # same, on builds without Google's version
+com.google.android.networkstack.tethering  # hotspot and USB tethering
+com.android.networkstack.tethering         # same, on builds without Google's version
+com.google.android.wifi.resources          # Wi-Fi settings for this hardware
+com.android.wifi.resources                 # same, on builds without Google's version
+com.google.android.connectivity.resources  # network settings for this hardware
+com.google.android.captiveportallogin      # "sign in to Wi-Fi network" pages (UAD-NG: Advanced)
+com.android.captiveportallogin             # same, on builds without Google's version
+com.google.android.overlay.modules.captiveportallogin.forframework  # settings for the Wi-Fi sign-in page (UAD-NG: Advanced)
+
+# --- Telephony core (emergency calls work even without a SIM) ---
+com.android.phone                          # the phone service, including emergency (911) calls
+com.android.providers.telephony            # phone and SMS database the phone service needs
+com.android.server.telecom                 # call routing
+com.android.carrierconfig                  # carrier settings, including the emergency numbers (UAD-NG: Advanced)
+com.google.android.carrierconfig           # same, Google's version (UAD-NG: Advanced)
+
+# --- Setup and provisioning (the Straight Talk activation bypass) ---
+# The bypass finishes setup through Android's own QR provisioning. These packages run that
+# flow; after setup they sit idle and cost nothing, but if Android ever decides setup is
+# not finished (for example after a firmware update) and the setup wizard is gone, the
+# phone can be left with no home screen. Kept as cheap insurance.
+com.google.android.setupwizard             # Google setup wizard (UAD-NG: Advanced)
+com.google.android.overlay.setupwizard     # its settings overlay (UAD-NG: Advanced)
+com.google.android.setupwizard.a_overlay   # its settings overlay (UAD-NG: Advanced)
+com.android.provision                      # marks the phone as set up
+com.android.managedprovisioning            # the QR provisioning flow used by the bypass
+com.motorola.setup                         # Motorola setup screens
+com.sec.android.app.SecSetupWizard         # Samsung setup screens (UAD-NG: Advanced)
+
+# --- The apps this guide installs (also protected as "installed after the starting state") ---
+dev.imranr.obtainium                       # Obtainium, the app manager
+helium314.keyboard                         # HeliBoard keyboard
+me.zhanghai.android.files                  # Material Files
+org.mozilla.fennec_fdroid                  # Fennec browser
+com.stoutner.privacybrowser.standard       # Privacy Browser
+com.atakmap.app.civ                        # ATAK-CIV
