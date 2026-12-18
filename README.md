@@ -168,6 +168,7 @@ You only need `amrron setup` to start. Run `amrron help` any time for this list.
 |---|---|
 | `amrron doctor` | Check that everything is installed and working (changes nothing) |
 | `amrron grid` | Show or set your Maidenhead grid square, or read it from a GPS |
+| `amrron harden` | Turn on optional security settings (firewall, fail2ban, OpenSnitch) |
 | `amrron log` | Show the log of your last install or update |
 | `amrron mode` | Switch the radio mode (Winlink, JS8Call, FT8, APRS...) and start what it needs |
 | `amrron radio` | Set up your radio and interface (USB names, groups, app settings) |
