@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# summary: switch the radio mode (Winlink, JS8Call, FT8, APRS...) and start what it needs
+# summary: Switch the radio mode (Winlink, JS8Call, FT8, APRS...) and start what it needs
 # amrron mode: sourced by bin/dispatch.
 
 _mode_usage() {

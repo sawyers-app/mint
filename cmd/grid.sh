@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# summary: show or set your Maidenhead grid square, or read it from a GPS
+# summary: Show or set your Maidenhead grid square, or read it from a GPS
 # amrron grid: sourced by bin/dispatch.
 
 _grid_usage() {

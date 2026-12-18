@@ -378,7 +378,7 @@ CAT
 
 @test "amrron with no arguments lists setup" {
   run amrron
-  [[ "$output" == *"amrron setup "*"install radio apps"* ]]
+  [[ "$output" == *"amrron setup "*"Install radio apps"* ]]
 }
 
 # ---------------------------------------------------------------- install.sh

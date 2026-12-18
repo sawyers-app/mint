@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# summary: install radio apps: a guided menu, Easy Install, or apps by name
+# summary: Install radio apps: a guided menu, Easy Install, or apps by name
 # Sourced by bin/dispatch (amrron setup); defines cmd_main.
 #
 # Flow: preflight checks → your callsign/grid (first run only) → the core apps

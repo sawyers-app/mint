@@ -173,7 +173,7 @@ mode_of() { stat -c %a "$1"; }
 @test "amrron with no args prints usage on stdout with summaries, exit 0" {
   run --separate-stderr "$BATS_TEST_TMPDIR/bin/amrron"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"amrron user"*"show or change"* ]]
+  [[ "$output" == *"amrron user"*"Show or change"* ]]
   [ -z "$stderr" ]
 }
 @test "amrron help / --version create no folders" {
@@ -222,11 +222,16 @@ mode_of() { stat -c %a "$1"; }
     [[ "$(sed -n 2p "$f")" == "# summary: "?* ]] || { echo "no summary on line 2 of $f"; return 1; }
   done
 }
+@test "every cmd summary starts with a capital letter" {
+  for f in "$REPO_ROOT"/cmd/*.sh; do
+    [[ "$(sed -n 2p "$f")" == "# summary: "[A-Z]* ]] || { echo "summary of $f starts lower-case"; return 1; }
+  done
+}
 @test "amrron help / -h / --help print usage and exit 0" {
   for a in help -h --help; do
     run "$BATS_TEST_TMPDIR/bin/amrron" "$a"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"amrron user"*"show or change"* ]]
+    [[ "$output" == *"amrron user"*"Show or change"* ]]
   done
 }
 @test "amrron --version prints the version" {

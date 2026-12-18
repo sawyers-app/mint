@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# summary: show or change your callsign, grid and name
+# summary: Show or change your callsign, grid and name
 # Sourced by bin/dispatch (amrron user).
 
 _user_usage() {
