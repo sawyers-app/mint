@@ -1,0 +1,11 @@
+{{! Dire Wolf only looks in the current folder and $HOME for its config, so -c names the rendered one. -t 0: no colour codes in the journal. }}
+[Unit]
+Description=amrron: Dire Wolf packet modem
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env direwolf -c {{XX_DW_CONF}} -t 0
+Restart=on-failure
+RestartSec=5

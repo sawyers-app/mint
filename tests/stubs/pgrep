@@ -1,0 +1,4 @@
+#!/bin/bash
+# pgrep stub: `pgrep -x <name>` succeeds only for names listed in $PGREP_STUB_RUNNING (space separated).
+printf 'pgrep %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+case " ${PGREP_STUB_RUNNING:-} " in *" ${*: -1} "*) echo 4242; exit 0 ;; *) exit 1 ;; esac

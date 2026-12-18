@@ -200,14 +200,28 @@ prep_all() {
   [ "$(cat "$HOME/.config/pat/config.json")" = '{not json' ]
 }
 
-@test "pat: no hamlib rig or ardop.rig unless keying is cat" {
+@test "pat: rts keying goes through rigctld too (rig and ptt_ctrl for ARDOP and VARA)" {
   XX_WINLINK_PASS=pw1
   export XX_PTT_METHOD=rts XX_PTT_DEV=/dev/radio-ptt
+  template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
+  f="$HOME/.config/pat/config.json"
+  [ "$(jq -r '.ardop.rig' "$f")" = xx-radio ]
+  [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = true ]
+  [ "$(jq -r '.varahf.rig' "$f")" = xx-radio ]
+  [ "$(jq -r '.varahf.ptt_ctrl' "$f")" = true ]
+  [ "$(jq -r '.varafm.rig' "$f")" = xx-radio ]
+  [ "$(jq -r '.varafm.ptt_ctrl' "$f")" = true ]
+}
+
+@test "pat: no hamlib rig, ardop.rig or vara rig with vox keying" {
+  XX_WINLINK_PASS=pw1
+  export XX_PTT_METHOD=vox
   template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
   f="$HOME/.config/pat/config.json"
   [ "$(jq 'has("hamlib_rigs")' "$f")" = false ]
   [ "$(jq '.ardop | has("rig")' "$f")" = false ]
   [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = false ]
+  [ "$(jq 'has("varahf")' "$f")" = false ]
   [ "$(jq -r .mycall "$f")" = KD7ABC ]
 }
 
