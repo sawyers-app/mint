@@ -51,8 +51,14 @@ _update_prepare() {
 }
 
 _update_fetch() {
-  # https only (a GIT_ALLOW_PROTOCOL in the environment overrides this, as git defines).
-  if ! run_logged git -C "$XX_REPO_DIR" -c protocol.allow=never -c protocol.https.allow=always \
+  # https only. GIT_ALLOW_PROTOCOL is removed from git's environment so a user's own setting
+  # cannot widen this. XX_UPDATE_TEST_FILE_REMOTE=1 (TEST-ONLY: honoured just under bats) lets
+  # the unit tests fetch from a local file remote.
+  local -a allow=(-c protocol.allow=never -c protocol.https.allow=always)
+  if [ "${XX_UPDATE_TEST_FILE_REMOTE:-}" = 1 ] && [ -n "${BATS_TEST_FILENAME:-}" ]; then
+    allow+=(-c protocol.file.allow=always)
+  fi
+  if ! run_logged env -u GIT_ALLOW_PROTOCOL git -C "$XX_REPO_DIR" "${allow[@]}" \
       fetch --tags --prune --prune-tags --quiet origin; then
     printf 'Could not download the list of versions. Updates are only fetched over https, so check your internet connection and that the project address in %s starts with https://, then try again. Details: %s log\n' "$XX_REPO_DIR" "$XX_PREFIX" >&2
     return 1
@@ -164,6 +170,7 @@ _update_apps() {
 
 _update_post() { # <prev|"">
   local rc=0 now
+  log_mark_latest
   if [ -n "${1:-}" ]; then
     now="$(_update_current)" || now="?"
     ui_ok "Updated from $(_update_short "$1") to $(_update_short "$now")"

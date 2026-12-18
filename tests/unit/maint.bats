@@ -328,7 +328,7 @@ make_origin() { # a bare repo with v0.1.0 and v0.2.0 (+ ignorable tags), cloned 
   mkdir -p "$XX_DATA_DIR"
   $g clone -q "$ORIGIN" "$XX_REPO_DIR"
   $g -C "$XX_REPO_DIR" checkout -q v0.1.0
-  export GIT_ALLOW_PROTOCOL="file:https"
+  export XX_UPDATE_TEST_FILE_REMOTE=1  # test-only: lets cmd/update.sh fetch from a file remote
   export GIT_CONFIG_GLOBAL="$BATS_TEST_TMPDIR/gitconfig"
   printf '[user]\n name = t\n email = t@t.invalid\n' > "$GIT_CONFIG_GLOBAL"
 }
@@ -420,9 +420,27 @@ dispatch() { "$XX_REPO_DIR/bin/dispatch" "$@"; }
   [ "$(cat "$XX_STATE_DIR/prev_tag")" = v0.0.9 ]
 }
 
+@test "update: a GIT_ALLOW_PROTOCOL in the user's environment cannot allow file remotes" {
+  make_origin
+  unset XX_UPDATE_TEST_FILE_REMOTE
+  export GIT_ALLOW_PROTOCOL="file:https"
+  run -1 dispatch update
+  [ "$(git -C "$XX_REPO_DIR" describe --tags --exact-match)" = v0.1.0 ]
+}
+
+@test "update --post and --apps point latest.log at this run's log" {
+  make_origin
+  [ ! -e "$XX_LOG_DIR/latest.log" ]
+  run -0 dispatch update --post v0.1.0
+  [ -L "$XX_LOG_DIR/latest.log" ]
+  rm -f "$XX_LOG_DIR/latest.log"
+  run -0 dispatch update --apps
+  [ -L "$XX_LOG_DIR/latest.log" ]
+}
+
 @test "update: fetches over https only" {
   make_origin
-  unset GIT_ALLOW_PROTOCOL
+  unset XX_UPDATE_TEST_FILE_REMOTE
   run -1 dispatch update
   [[ "$output" == *"https"* ]] || [[ "$output" == *"fetch"* ]]
   [ "$(git -C "$XX_REPO_DIR" describe --tags --exact-match)" = v0.1.0 ]

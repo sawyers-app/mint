@@ -421,3 +421,9 @@ yaac_stub() { printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/yaac"; chmod +x "$BA
   [ "$status" -eq 0 ]
   [ -L "$XX_LOG_DIR/latest.log" ]
 }
+
+@test "mode_units_for: an unknown mode name yields no units and does not trip set -u" {
+  run bash -uc 'for l in brand core ui state journal identity modes; do source "$1/lib/$l.sh"; done; mode_units_for nonesuch; echo rc=$?' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *rc=0 ]]
+}

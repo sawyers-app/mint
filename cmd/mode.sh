@@ -13,10 +13,6 @@ U
 }
 
 cmd_main() {
-  # shellcheck source=/dev/null
-  declare -F mode_start >/dev/null || source "$XX_REPO_DIR/lib/modes.sh"
-  # shellcheck source=/dev/null
-  declare -F template_render >/dev/null || source "$XX_REPO_DIR/lib/template.sh"
   if [ $# -gt 1 ]; then
     printf 'Too many arguments: %s\n' "$*" >&2
     _mode_usage >&2

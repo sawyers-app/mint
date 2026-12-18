@@ -22,10 +22,6 @@ _grid_save() {
 
 cmd_main() {
   local g fix lat lon rc=0
-  # shellcheck source=/dev/null
-  declare -F grid_from_latlon >/dev/null || source "$XX_REPO_DIR/lib/modes.sh"
-  # shellcheck source=/dev/null
-  declare -F template_render_all >/dev/null || source "$XX_REPO_DIR/lib/template.sh"
   if [ $# -gt 1 ]; then
     printf 'Too many arguments: %s\n' "$*" >&2
     _grid_usage >&2

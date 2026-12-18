@@ -76,7 +76,7 @@ mode_wants_rigctld() {
 # Dire Wolf (aprs, packet) needs rigctld only to key the radio (PTT RIG 2 localhost:4532).
 mode_units_for() {
   local u
-  for u in ${MODE_UNITS[$1]}; do
+  for u in ${MODE_UNITS[$1]:-}; do
     if [ "$u" = rigctld ]; then
       mode_wants_rigctld || continue
       case "$1" in aprs|packet) _mode_ptt_rigctld || continue ;; esac
