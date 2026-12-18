@@ -101,6 +101,8 @@ _update_stale_ids() {
   [ -f "$XX_STATE_DIR/state.tsv" ] || return 0
   while IFS=$'\t' read -r id ver method status _; do
     [ "$status" = ok ] || continue
+    # VARA is set up by `amrron vara` from your own zip, not from the catalog.
+    case "$id" in vara-hf|vara-fm) continue ;; esac
     if ! want="$(_runner_ver "$id" 2>/dev/null)"; then
       ui_note "Skipped $id: it is no longer in the catalog." >&2
       continue
@@ -176,6 +178,11 @@ _update_post() { # <prev|"">
     ui_ok "Updated from $(_update_short "$1") to $(_update_short "$now")"
   fi
   _update_apps || rc=$?
+  # New versions may bring new settings files: write them from your callsign and radio.
+  if ! template_render_all; then
+    ui_note "Some app settings (callsign, radio) could not be written; the reason is above and in: $XX_PREFIX log"
+    printf "    Retry: %s user --edit   (press Enter to keep each answer; it writes the settings again)\n" "$XX_PREFIX"
+  fi
   if [ "$rc" -ne 0 ]; then
     printf '\nThe new version is in place, but some apps did not upgrade (see above).\nTo try the apps again: %s update --apps\nTo go back to the previous version: %s update --rollback\n' "$XX_PREFIX" "$XX_PREFIX" >&2
   else

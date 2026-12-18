@@ -133,3 +133,17 @@ fake_os() {
 @test "arch_is_amd64 matches dpkg/uname arch" {
   if [ "$(uname -m)" = x86_64 ]; then arch_is_amd64; else run arch_is_amd64; assert_failure; fi
 }
+
+@test "minor6: log_init prunes empty logs older than a day and keeps the rest" {
+  xx_paths_init
+  : > "$XX_LOG_DIR/20200101-000000.log"
+  touch -d '2 days ago' "$XX_LOG_DIR/20200101-000000.log"
+  printf 'kept\n' > "$XX_LOG_DIR/20200101-000001.log"
+  touch -d '2 days ago' "$XX_LOG_DIR/20200101-000001.log"
+  : > "$XX_LOG_DIR/20200101-000002.log"
+  log_init
+  [ ! -e "$XX_LOG_DIR/20200101-000000.log" ]
+  [ -e "$XX_LOG_DIR/20200101-000001.log" ]
+  [ -e "$XX_LOG_DIR/20200101-000002.log" ]
+  [ -e "$XX_LOG_FILE" ]
+}

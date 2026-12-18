@@ -23,10 +23,14 @@ xx_paths_init() {
 
 # Start a new timestamped log. latest.log is NOT repointed here: read-only commands
 # (doctor, log, update --check) must not hide the log of the last real run.
+# Empty logs older than a day (read-only commands that logged nothing) are pruned.
 log_init() {
+  local pruned=0
+  find "$XX_LOG_DIR" -maxdepth 1 -type f -name '*.log' -empty -mmin +1440 -delete 2>/dev/null || pruned=$?
   XX_LOG_FILE="$XX_LOG_DIR/$(date +%Y%m%d-%H%M%S).log"
   export XX_LOG_FILE
   : >> "$XX_LOG_FILE"
+  [ "$pruned" -eq 0 ] || _log_write WARN "Could not prune old empty logs in $XX_LOG_DIR (find exit $pruned)."
 }
 
 # log_mark_latest: point latest.log at this run's log (atomic). Commands that change
