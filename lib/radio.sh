@@ -25,7 +25,7 @@
 # (`rigctl -l`), reading its name, top serial rate and CAT keying from `rigctl -m <n> -u`.
 #
 # GPS time (gps_time_*): opt-in. gpsd reads one GPS (by its /dev/serial/by-id name) all the time
-# and chrony takes the time from gpsd's shared memory; both files are journaled under "radio".
+# and chrony takes the time from gpsd's shared memory; both files are journaled under "gps".
 #
 # Every change outside $HOME goes through journal_* under scope "radio", so
 # `journal_undo radio` takes it all back. radio.conf in $XX_CONFIG_DIR is the contract
@@ -67,8 +67,8 @@ radio_iface_get() {
 # radio_list_profiles: "<id><TAB><NAME>" per radio, in a fixed beginner-friendly order.
 radio_list_profiles() {
   local id f name
-  for id in ft-891 ft-991a ft-710 ftdx-10 ftdx-3000 ft-817 ft-818 ft-857 ft-897 \
-            ic-7300 ic-705 ic-9700 ic-7100 ic-7200 ic-718 ic-706mkiig kx2 kx3 \
+  for id in ft-891 ft-991a ft-710 ftdx-10 ftdx-3000 ft-817 ft-818 ft-857 ft-897 ft-990 \
+            ic-7300 ic-705 ic-9700 ic-7100 ic-7200 ic-7410 ic-718 ic-706mkiig kx2 kx3 \
             anytone baofeng other; do
     f="$(_radio_dir)/$id.conf"
     [ -f "$f" ] || continue
@@ -503,7 +503,7 @@ radio_set_other() {
   local m="${1:-}" port="${2:-}" d
   _RADIO_OTHER_MODEL=""
   d="$(_radio_byid_dir)"
-  if [ -z "$port" ] || [[ "$port" == */* ]] || { [ ! -e "$d/$port" ] && [ ! -L "$d/$port" ]; }; then
+  if [ -z "$port" ] || [[ "$port" == */* ]] || [[ "$port" == .* ]] || [ ! -c "$d/$port" ]; then
     log_error "The port '$port' is not in /dev/serial/by-id. Plug in the radio's CAT cable and check: ls -l /dev/serial/by-id (use the name shown there). Nothing was changed."
     return 1
   fi
@@ -539,7 +539,7 @@ _radio_check_ids() {
 radio_apply() {
   local r="${1:-}" i="${2:-}" rname iname cat_use use_cat=0 ptt iptt ptt_dev=none cat_dev=none
   local model rig_name flrig baud hs amatch umatch cat_n="" label rc=0 rules pin="" pout="" sdr_st
-  local cat_via picked=0 cat_on_iface=0 can_key=cat need_serial=0
+  local cat_via picked=0 cat_on_iface=0 can_key=cat need_serial=0 excl
   _radio_check_ids "$r" "$i" || return 2
   rname="$(radio_profile_get "$r" NAME)"
   iname="$(radio_iface_get "$i" NAME)"
@@ -557,7 +557,14 @@ radio_apply() {
       return 1
     fi
     use_cat=1; cat_n="$_RADIO_OTHER_CAT"; can_key="$_RADIO_OTHER_PTT"
-    if _radio_usb_props "$(_radio_byid_dir)/$cat_n" && [ "$_RP_VID:$_RP_PID" = "$umatch" ]; then cat_on_iface=1; fi
+    # The interface's own port (same USB id, not excluded: an Icom's CP2102 shares the Digirig's
+    # id but carries "_IC-" in its name) means CAT and keying share it.
+    excl="$(radio_iface_get "$i" USB_EXCLUDE)" || excl=""
+    # shellcheck disable=SC2053  # USB_EXCLUDE is a glob on purpose
+    if { [ -z "$excl" ] || [[ "$cat_n" != $excl ]]; } \
+      && _radio_usb_props "$(_radio_byid_dir)/$cat_n" && [ "$_RP_VID:$_RP_PID" = "$umatch" ]; then
+      cat_on_iface=1
+    fi
   elif [ "$(radio_profile_get "$r" CAT)" = yes ] && [ "$cat_use" != none ] && [ "$cat_via" = iface ]; then
     # No USB on the radio: CAT runs over the interface's own serial port (picked below).
     if [[ "$umatch" == *:* ]]; then
@@ -712,13 +719,17 @@ radio_sdr_apply() {
 # the GPS all the time (-n) and chrony takes the time from gpsd's shared memory segment 0.
 # Adapted from AmRRON's setup script (gitlab.com/amrron/setup-scripts, GPL-3.0, S:2026-2075),
 # but as journaled drop-in files with an undo, and the GPS named by /dev/serial/by-id.
+# Everything is journaled under its own scope "gps": `amrron radio --undo` leaves the clock alone,
+# and `gps_time_off` (amrron grid --gps-time-off) is the undo.
 
 _gps_chrony_conf() { printf '%s\n' "${XX_CHRONY_CONF:-/etc/chrony/chrony.conf}"; }
 _gps_chrony_confd() { printf '%s\n' "${XX_CHRONY_CONFD:-/etc/chrony/conf.d}"; }
 _gps_default() { printf '%s\n' "${XX_GPSD_DEFAULT:-/etc/default/gpsd}"; }
 _gps_dropin() { printf '%s/%s-gps.conf\n' "$(_gps_chrony_confd)" "$XX_NAME"; }
-_GPS_ENABLE="sudo systemctl enable gpsd.service"
-_GPS_RESTART="sudo systemctl try-restart gpsd.service chrony.service"
+# Undo commands must also finish once gpsd or chrony is uninstalled (systemctl then says
+# "Unit not found"); a failing row would stop every later undo.
+_GPS_RESTART="sudo systemctl try-restart gpsd.service chrony.service 2>/dev/null || true" # allow-fail: the units may be gone when this is undone
+_GPS_DISABLE="sudo systemctl disable --now gpsd.service 2>/dev/null || true" # allow-fail: gpsd may be uninstalled by then
 
 # gps_time_devices: print the /dev/serial/by-id names that look like a GPS receiver
 # (u-blox, or GPS/GNSS in the name).
@@ -729,10 +740,30 @@ gps_time_devices() {
   done < <(_radio_byid_names)
 }
 
+# _gps_other_ports: by-id names that are not the radio's CAT or keying port (radio.conf), for
+# GPS receivers whose name does not say GPS (e.g. a Prolific-based BU-353).
+_gps_other_ports() {
+  local n d c p t
+  local -a radio=()
+  for c in XX_CAT_DEV XX_PTT_DEV; do
+    p="$(_kv_get "$XX_CONFIG_DIR/radio.conf" "$c" 2>/dev/null)" || p=""
+    case "$p" in /*) t="$(readlink -f -- "$p")" && radio+=("$t") ;; esac
+  done
+  d="$(_radio_byid_dir)"
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    t="$(readlink -f -- "$d/$n")" || t=""
+    for p in "${radio[@]}"; do
+      if [ -n "$t" ] && [ "$t" = "$p" ]; then continue 2; fi
+    done
+    printf '%s\n' "$n"
+  done < <(_radio_byid_names)
+}
+
 # gps_time_is_set: rc 0 when our chrony drop-in is installed (journaled).
 gps_time_is_set() {
   local rows
-  rows="$(journal_list radio)" || return 1
+  rows="$(journal_list gps)" || return 1
   XX_J_A1="$(_gps_dropin)" awk -F'\t' '$3 == "file" && $4 == ENVIRON["XX_J_A1"] { f = 1 } END { exit !f }' <<< "$rows"
 }
 
@@ -745,22 +776,9 @@ _gps_render() {
   printf '%s\n' "$text" > "$3" || { log_error "Could not write $3. Check free disk space."; return 1; }
 }
 
-# _radio_journal_drop_cmd <do-cmd>: undo one journal_cmd row of scope radio and drop it
-# (the cmd counterpart of journal_file_uninstall). No such row: nothing to do.
-_radio_journal_drop_cmd() {
-  local f line a1 a2
-  f="$(_journal_file)"
-  [ -f "$f" ] || return 0
-  line="$(XX_J_A1="$1" awk -F'\t' '$2 == "radio" && $3 == "cmd" && $4 == ENVIRON["XX_J_A1"] { print; exit }' "$f")" \
-    || { log_error "Could not read the journal. Retry."; return 1; }
-  [ -n "$line" ] || return 0
-  IFS=$'\t' read -r _ _ _ a1 a2 <<< "$line"
-  _journal_undo_one cmd "$a1" "$a2" || { log_error "Could not undo: $a1. See latest.log, fix the cause, and retry."; return 1; }
-  _journal_remove_line "$line"
-}
-
-# gps_time_apply [by-id name]: set the clock from the GPS (opt-in). Asks which GPS when there
-# are several. Nothing is changed when something is missing.
+# gps_time_apply [by-id name]: set the clock from the GPS (opt-in). Without a name: the GPS
+# found by name, a question when there are several, and when none is named like a GPS, a pick
+# from the other USB serial ports (never the radio's). Nothing is changed when something is missing.
 gps_time_apply() {
   local dev="${1:-}" conf confd n tdir rc=0
   local -a found=()
@@ -777,50 +795,56 @@ gps_time_apply() {
     while IFS= read -r n; do
       [ -n "$n" ] && found+=("$n")
     done < <(gps_time_devices)
-    case "${#found[@]}" in
-      0)
+    if [ "${#found[@]}" -eq 0 ]; then
+      while IFS= read -r n; do
+        [ -n "$n" ] && found+=("$n")
+      done < <(_gps_other_ports)
+      if [ "${#found[@]}" -eq 0 ]; then
         log_error "No GPS receiver was found. Plug the GPS into a USB port, wait 5 seconds and check it shows up in: ls -l /dev/serial/by-id (a u-blox GPS shows as usb-u-blox_...). Then try again. Nothing was changed."
-        return 1 ;;
-      1) dev="${found[0]}" ;;
-      *) dev="$(ui_choose "More than one GPS was found. Which one should set the clock?" "${found[@]}")" \
-           || { printf 'Nothing was changed.\n' >&2; return 1; } ;;
-    esac
+        return 1
+      fi
+      dev="$(ui_choose "No port is named like a GPS. Which USB serial port is your GPS? (Not the radio's. If unsure, unplug the GPS, see which line goes away, and run this again.)" "${found[@]}")" \
+        || { printf 'Nothing was changed.\n' >&2; return 1; }
+    elif [ "${#found[@]}" -eq 1 ]; then
+      dev="${found[0]}"
+    else
+      dev="$(ui_choose "More than one GPS was found. Which one should set the clock?" "${found[@]}")" \
+        || { printf 'Nothing was changed.\n' >&2; return 1; }
+    fi
   fi
-  if ! [[ "$dev" =~ ^[A-Za-z0-9._:+-]+$ ]] || { [ ! -e "$(_radio_byid_dir)/$dev" ] && [ ! -L "$(_radio_byid_dir)/$dev" ]; }; then
-    log_error "The GPS '$dev' is not in /dev/serial/by-id. Plug it in and check: ls -l /dev/serial/by-id. Nothing was changed."
+  if ! [[ "$dev" =~ ^[A-Za-z0-9._:+-]+$ ]] || [[ "$dev" == .* ]] \
+    || { [ ! -e "$(_radio_byid_dir)/$dev" ] && [ ! -L "$(_radio_byid_dir)/$dev" ]; }; then
+    log_error "The GPS '$dev' is not in /dev/serial/by-id. Plug it in and check: ls -l /dev/serial/by-id (use a name shown there). Nothing was changed."
     return 1
   fi
   tdir="$(mktemp -d "$XX_STATE_DIR/gps.XXXXXX")" || { log_error "Could not create a temporary folder in $XX_STATE_DIR. Check free disk space."; return 1; }
   _gps_render "$XX_REPO_DIR/config/gpsd/gpsd.default" "/dev/serial/by-id/$dev" "$tdir/gpsd" \
     && _gps_render "$XX_REPO_DIR/config/chrony/amrron-gps.conf" "" "$tdir/chrony" || rc=1
   # Journaled first, so an undo restarts both services after their files are restored.
-  if [ "$rc" = 0 ]; then journal_cmd radio "$_GPS_RESTART" "$_GPS_RESTART" || rc=1; fi
-  if [ "$rc" = 0 ]; then journal_file_install radio "$tdir/gpsd" "$(_gps_default)" 0644 || rc=1; fi
-  if [ "$rc" = 0 ]; then journal_file_install radio "$tdir/chrony" "$(_gps_dropin)" 0644 || rc=1; fi
+  if [ "$rc" = 0 ]; then journal_cmd gps "$_GPS_RESTART" "$_GPS_RESTART" || rc=1; fi
+  if [ "$rc" = 0 ]; then journal_file_install gps "$tdir/gpsd" "$(_gps_default)" 0644 || rc=1; fi
+  if [ "$rc" = 0 ]; then journal_file_install gps "$tdir/chrony" "$(_gps_dropin)" 0644 || rc=1; fi
   rm -rf "$tdir"
   [ "$rc" = 0 ] || return 1
   # gpsd must run from boot, not only when a program connects. Journaled only if we enable it.
   if ! systemctl is-enabled gpsd.service >/dev/null 2>&1; then
-    journal_cmd radio "$_GPS_ENABLE" "sudo systemctl disable --now gpsd.service" || return 1
+    journal_cmd gps "sudo systemctl enable gpsd.service" "$_GPS_DISABLE" || return 1
   fi
   run_logged sudo systemctl restart gpsd.service \
     || { log_error "Could not restart gpsd. Fix: run 'sudo systemctl restart gpsd' and look at 'systemctl status gpsd'."; return 1; }
   run_logged sudo systemctl restart chrony.service \
     || { log_error "Could not restart chrony. Fix: run 'sudo systemctl restart chrony' and look at 'systemctl status chrony'."; return 1; }
   ui_ok "The computer's clock now follows the GPS ($dev)."
-  ui_note "It takes a few minutes after the GPS gets a fix (near a window or outside). Check with: $XX_PREFIX doctor. gpsd now reads only this GPS, so it no longer grabs other USB serial ports such as the radio's. Turn it off with: $XX_PREFIX grid --gps-time-off"
+  ui_note "It takes a few minutes after the GPS gets a fix (near a window or outside). Check with: $XX_PREFIX doctor. gpsd now reads only this GPS, so it never grabs other USB serial ports such as the radio's. Turn it off with: $XX_PREFIX grid --gps-time-off"
 }
 
-# gps_time_off: take GPS time sync back: gpsd's settings restored, the chrony drop-in removed,
-# gpsd disabled again only if we enabled it, then both services restarted.
+# gps_time_off: take GPS time sync back (journal scope gps): gpsd disabled again only if we
+# enabled it, the chrony drop-in removed, gpsd's settings restored, both services restarted.
 gps_time_off() {
   if ! gps_time_is_set; then
     ui_note "GPS time sync is not set up, so there is nothing to take back."
     return 0
   fi
-  journal_file_uninstall radio "$(_gps_dropin)" || return 1
-  journal_file_uninstall radio "$(_gps_default)" || return 1
-  _radio_journal_drop_cmd "$_GPS_ENABLE" || return 1
-  _radio_journal_drop_cmd "$_GPS_RESTART" || return 1
+  journal_undo gps || return 1
   ui_ok "GPS time sync is off: gpsd and chrony are back to how they were."
 }

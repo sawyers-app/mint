@@ -123,7 +123,10 @@ _doctor_time() {
           "Leap status"*) leap="${line#*: }" ;;
         esac
       done <<< "$out"
-      if [ "$leap" = "Not synchronised" ] || ! [[ "$off" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+      if { [ "$leap" = "Not synchronised" ] || ! [[ "$off" =~ ^[0-9]+(\.[0-9]+)?$ ]]; } && gps_time_is_set; then
+        _doctor_warn "GPS time is on, but the GPS has no fix yet, so the clock is not set from it. FT8 and JS8 need the clock within 1 second." \
+          "put the GPS near a window or outside and wait a few minutes; 'chronyc sources' then shows NMEA with a * in front"
+      elif [ "$leap" = "Not synchronised" ] || ! [[ "$off" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
         _doctor_warn "The clock is not set from any time source (no internet time and no GPS time). FT8 and JS8 need it within 1 second." \
           "connect to the internet, or plug in a GPS and run: $XX_PREFIX grid --gps-time"
       else

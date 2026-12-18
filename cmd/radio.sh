@@ -60,7 +60,8 @@ _radio_interactive() {
   fi
   if [ -n "$(gps_time_devices)" ] && ! gps_time_is_set \
     && ui_confirm "A GPS is plugged in. Use it to keep this computer's clock right? FT8 and JS8 need the clock within 1 second, and without internet nothing else sets it."; then
-    gps_time_apply || return 1
+    # The radio is already set up: a GPS problem must not undo that or skip the radio check.
+    gps_time_apply || ui_note "The radio is set up; GPS time was not turned on (see above). Try again later with: $XX_PREFIX grid --gps-time"
   fi
   if ! radio_session_ready; then
     ui_note "$(radio_relogin_msg "$XX_PREFIX test")"
@@ -95,7 +96,7 @@ cmd_main() {
     undo)
       log_mark_latest
       journal_undo radio || return 1
-      ui_ok "The radio setup's system changes were taken back (udev rules, including SDR++'s receiver rules, RTL-SDR setting, groups, GPS time sync)."
+      ui_ok "The radio setup's system changes were taken back (udev rules, including SDR++'s receiver rules, RTL-SDR setting, groups)."
       ui_note "Your choices in radio.conf were kept, so the apps' settings still point at the old device names (/dev/radio-cat, /dev/digirig), which no longer exist. Run '$XX_PREFIX radio' to set the radio up again (that also puts SDR++'s receiver rules back). Log out and back in for group changes to take effect."
       return 0 ;;
     detect) radio_detect_devices; return 0 ;;

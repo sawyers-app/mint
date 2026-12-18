@@ -298,3 +298,37 @@ rows() { journal_list "${1:-}" | wc -l | tr -d ' '; }
   [ "$(rows radio)" = 1 ]
   [ -f "$SB/two" ]
 }
+
+# ---- journal_cmd_uninstall (undo one cmd row, like journal_file_uninstall for files) ----
+
+@test "journal_cmd_uninstall runs that row's undo and drops only that row" {
+  journal_cmd radio "echo a >> '$SB/log'" "echo undo-a >> '$SB/log'"
+  journal_cmd radio "echo b >> '$SB/log'" "echo undo-b >> '$SB/log'"
+  run journal_cmd_uninstall radio "echo a >> '$SB/log'"
+  assert_success
+  grep -qx 'undo-a' "$SB/log"
+  run ! grep -qx 'undo-b' "$SB/log"
+  [ "$(rows radio)" = 1 ]
+  journal_list radio | grep -qF "echo b"
+}
+
+@test "journal_cmd_uninstall: no such row is fine (rc 0, nothing run)" {
+  run journal_cmd_uninstall radio "echo never"
+  assert_success
+  [ "$(rows)" = 0 ]
+}
+
+@test "journal_cmd_uninstall: a failing undo keeps the row and returns 1" {
+  journal_cmd radio "true" "false"
+  run journal_cmd_uninstall radio "true"
+  assert_failure
+  [ "$(rows radio)" = 1 ]
+}
+
+@test "the gps scope is accepted and kept apart from radio" {
+  journal_cmd gps "echo g >> '$SB/log'" "echo undo-g >> '$SB/log'"
+  journal_cmd radio "echo r >> '$SB/log'" "echo undo-r >> '$SB/log'"
+  journal_undo radio
+  [ "$(rows gps)" = 1 ]
+  run ! grep -qx 'undo-g' "$SB/log"
+}

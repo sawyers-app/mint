@@ -32,7 +32,7 @@ setup() {
 
 # fake_serial <by-id name> <vid> <pid> <serial> <ifnum> [ID_PATH]
 fake_serial() {
-  ln -s ../../ttyUSB9 "$XX_SERIAL_BYID_DIR/$1"
+  ln -s /dev/null "$XX_SERIAL_BYID_DIR/$1"   # a character device, like a real tty
   {
     printf 'ID_VENDOR_ID=%s\nID_MODEL_ID=%s\nID_USB_INTERFACE_NUM=%s\n' "$2" "$3" "$5"
     [ -z "$4" ] || printf 'ID_SERIAL_SHORT=%s\n' "$4"
@@ -81,8 +81,8 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
     fi
     n=$((n + 1))
   done
-  [ "$n" -eq 21 ]
-  [ "$(radio_list_profiles | wc -l | tr -d ' ')" -eq 21 ]
+  [ "$n" -eq 23 ]
+  [ "$(radio_list_profiles | wc -l | tr -d ' ')" -eq 23 ]
   [ "$(radio_list_profiles | tail -n 1 | cut -f1)" = other ]
   run radio_list_profiles
   assert_success
@@ -148,6 +148,8 @@ ic-718 3013 19200 IC-718 iface
 ic-706mkiig 3011 19200 IC-706MKIIG iface
 kx2 2044 38400 KX2 usb
 kx3 2045 38400 KX3 usb
+ic-7410 3067 19200 IC-7410 usb
+ft-990 1016 4800 FT-990 iface
 T
 }
 
@@ -482,6 +484,27 @@ ft-81
   [ "$(conf XX_PTT_METHOD)" = rts ]
   [ "$(conf XX_PTT_DEV)" = /dev/radio-cat ]
   [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+}
+
+@test "Other radio on an Icom's own CP2102 port plus a Digirig: not mistaken for the Digirig's port" {
+  fake_digirig
+  cards_digirig
+  local icom="usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_IC-7610_12001234-if00-port0"
+  fake_serial "$icom" 10c4 ea60 IC-7610_12001234 00
+  radio_set_other 1020 "$icom"
+  run radio_apply other digirig
+  assert_success
+  [ "$(conf XX_PTT_METHOD)" = cat ]
+  [ "$(conf XX_PTT_DEV)" != /dev/radio-cat ]
+}
+
+@test "Other radio: '.' or '..' as the CAT port is refused before anything changes" {
+  fake_digirig
+  run --separate-stderr radio_set_other 1020 ..
+  assert_failure
+  run --separate-stderr radio_set_other 1020 .
+  assert_failure
+  [ ! -e "$XX_UDEV_DIR" ]
 }
 
 @test "Other radio: a CAT port that is not plugged in is refused" {
@@ -865,6 +888,17 @@ raw_level() {
   assert_success
   grep -qxF "rigctl -m 1 -P RTS -p $BATS_TEST_TMPDIR/digirig T 1 \\pause 1 T 0" "$STUB_LOG"
   grep -qxF "rigctl -m 1 -P RTS -p $BATS_TEST_TMPDIR/digirig T 0" "$STUB_LOG"
+}
+
+@test "test: CAT and RTS keying on the same Digirig port: the CAT read holds RTS low (-P RTS on that port)" {
+  : > "$BATS_TEST_TMPDIR/cat"
+  _kv_write "$CONF" XX_RADIO=ft-817 XX_IFACE=digirig XX_RIG_MODEL=1020 XX_RIG_BAUD=38400 \
+    "XX_CAT_DEV=$BATS_TEST_TMPDIR/cat" XX_PTT_METHOD=rts "XX_PTT_DEV=$BATS_TEST_TMPDIR/cat" XX_RIG_HANDSHAKE=None \
+    "XX_AUDIO_IN=plughw:CARD=Device,DEV=0" "XX_AUDIO_OUT=plughw:CARD=Device,DEV=0"
+  cards_digirig
+  raw_level '\x00\x10' 200
+  run "$REPO_ROOT/bin/dispatch" test <<< "n"
+  grep -qxF "rigctl -m 1020 -r $BATS_TEST_TMPDIR/cat -s 38400 -C serial_handshake=None -P RTS -p $BATS_TEST_TMPDIR/cat f" "$STUB_LOG"
 }
 
 @test "test: a failed key run is reported and the trap still unkeys" {

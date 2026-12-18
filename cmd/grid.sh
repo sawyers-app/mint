@@ -4,11 +4,12 @@
 
 _grid_usage() {
   cat <<U
-Usage: ${XX_PREFIX} grid [<grid> | --gps | --gps-time | --gps-time-off]
+Usage: ${XX_PREFIX} grid [<grid> | --gps | --gps-time [<port>] | --gps-time-off]
   (no options)     show your saved grid
   <grid>           save it, e.g. CN87 or CN87up
   --gps            read your position from gpsd (gpspipe) and offer to save it
-  --gps-time       keep this computer's clock right from the GPS (for FT8/JS8 without internet)
+  --gps-time       keep this computer's clock right from the GPS (for FT8/JS8 without internet);
+                   <port> is its name in /dev/serial/by-id, if it is not found by itself
   --gps-time-off   stop that and put gpsd and chrony back as they were
 U
 }
@@ -40,7 +41,7 @@ _grid_offer_time() {
 
 cmd_main() {
   local g fix lat lon rc=0
-  if [ $# -gt 1 ]; then
+  if [ $# -gt 1 ] && ! { [ "$1" = --gps-time ] && [ $# -eq 2 ]; }; then
     printf 'Too many arguments: %s\n' "$*" >&2
     _grid_usage >&2
     return 2
@@ -68,7 +69,7 @@ cmd_main() {
       fi
       _grid_offer_time
       ;;
-    --gps-time) log_mark_latest; gps_time_apply ;;
+    --gps-time) log_mark_latest; gps_time_apply "${2:-}" ;;
     --gps-time-off) log_mark_latest; gps_time_off ;;
     *)
       if ! g="$(id_valid_grid "$1")"; then

@@ -60,8 +60,9 @@ drop_in() { printf '%s/amrron-gps.conf\n' "$XX_CHRONY_CONFD"; }
   grep -qx 'USBAUTO="false"' "$XX_GPSD_DEFAULT"
   grep -qx 'GPSD_OPTIONS="-n"' "$XX_GPSD_DEFAULT"
   grep -qx 'START_DAEMON="true"' "$XX_GPSD_DEFAULT"
-  journal_list radio | awk -F'\t' '$3 == "file"' | grep -qF "$(drop_in)"
-  journal_list radio | awk -F'\t' '$3 == "file"' | grep -qF "$XX_GPSD_DEFAULT"
+  journal_list gps | awk -F'\t' '$3 == "file"' | grep -qF "$(drop_in)"
+  journal_list gps | awk -F'\t' '$3 == "file"' | grep -qF "$XX_GPSD_DEFAULT"
+  [ "$(journal_list radio | wc -l | tr -d ' ')" = 0 ]
   grep -q '^sudo systemctl enable gpsd.service$' "$STUB_LOG"
   grep -q '^sudo systemctl restart gpsd.service$' "$STUB_LOG"
   grep -q '^sudo systemctl restart chrony.service$' "$STUB_LOG"
@@ -75,8 +76,8 @@ drop_in() { printf '%s/amrron-gps.conf\n' "$XX_CHRONY_CONFD"; }
   assert_success
   [ ! -e "$(drop_in)" ]
   grep -qx 'USBAUTO="true"' "$XX_GPSD_DEFAULT"
-  grep -q '^sudo systemctl disable --now gpsd.service$' "$STUB_LOG"
-  [ "$(journal_list radio | wc -l | tr -d ' ')" = 0 ]
+  grep -q '^sudo systemctl disable --now gpsd.service' "$STUB_LOG"
+  [ "$(journal_list gps | wc -l | tr -d ' ')" = 0 ]
   run gps_time_is_set
   assert_failure
 }
@@ -105,7 +106,7 @@ drop_in() { printf '%s/amrron-gps.conf\n' "$XX_CHRONY_CONFD"; }
   run gps_time_apply
   assert_success
   grep -qx "DEVICES=\"/dev/serial/by-id/$UBLOX2\"" "$XX_GPSD_DEFAULT"
-  [ "$(journal_list radio | awk -F'\t' '$3 == "file"' | wc -l | tr -d ' ')" = 2 ]
+  [ "$(journal_list gps | awk -F'\t' '$3 == "file"' | wc -l | tr -d ' ')" = 2 ]
 }
 
 @test "two GPS receivers: asks which one" {
@@ -148,13 +149,73 @@ drop_in() { printf '%s/amrron-gps.conf\n' "$XX_CHRONY_CONFD"; }
   [ ! -e "$(drop_in)" ]
 }
 
-@test "radio --undo takes GPS time sync back too (same journal scope)" {
+@test "radio --undo leaves GPS time sync alone (its own journal scope; grid --gps-time-off owns it)" {
   gps
   gps_time_apply
   run "$D" radio --undo
   assert_success
-  assert_output --partial "GPS"
+  [ -f "$(drop_in)" ]
+  gps_time_is_set
+}
+
+@test "GPS time undo still finishes when gpsd/chrony are gone (systemctl fails)" {
+  gps
+  gps_time_apply
+  export SYSTEMCTL_STUB_FAIL_ON=gpsd.service
+  run gps_time_off
+  assert_success
   [ ! -e "$(drop_in)" ]
+  [ "$(journal_list gps | wc -l | tr -d ' ')" = 0 ]
+}
+
+@test "grid --gps-time <name>: a GPS whose name says nothing about GPS can be given by name" {
+  local p="usb-Prolific_Technology_Inc._USB-Serial_Controller-if00-port0"
+  ln -s ../../ttyUSB3 "$XX_SERIAL_BYID_DIR/$p"
+  run "$D" grid --gps-time "$p"
+  assert_success
+  grep -qx "DEVICES=\"/dev/serial/by-id/$p\"" "$XX_GPSD_DEFAULT"
+}
+
+@test "grid --gps-time with no GPS-named port: offers the other ports, never the radio's" {
+  local p="usb-Prolific_Technology_Inc._USB-Serial_Controller-if00-port0" t="$BATS_TEST_TMPDIR"
+  : > "$t/ttyUSB0"; : > "$t/ttyUSB1"
+  ln -s "$t/ttyUSB0" "$XX_SERIAL_BYID_DIR/$DIGIRIG_ID"
+  ln -s "$t/ttyUSB1" "$XX_SERIAL_BYID_DIR/$p"
+  ln -s "$t/ttyUSB0" "$t/radio-cat"
+  printf 'XX_CAT_DEV=%s\nXX_PTT_DEV=%s\n' "$t/radio-cat" "$t/radio-cat" > "$XX_CONFIG_DIR/radio.conf"
+  run "$D" grid --gps-time <<< "1"
+  assert_success
+  refute_output --partial "$DIGIRIG_ID"
+  grep -qx "DEVICES=\"/dev/serial/by-id/$p\"" "$XX_GPSD_DEFAULT"
+}
+
+# ---- the gps app turns gpsd's USB auto-grab off (station rule), undone with the app ----
+
+@test "installing the gps app sets USBAUTO=false (journaled); removing it puts it back" {
+  printf 'START_DAEMON="true"\nUSBAUTO="true"\nDEVICES=""\nGPSD_OPTIONS=""\n' > "$XX_GPSD_DEFAULT"
+  cat_load
+  export XX_FAIL_FILE="$BATS_TEST_TMPDIR/fail"
+  run method_install gps
+  assert_success
+  grep -qx 'USBAUTO="false"' "$XX_GPSD_DEFAULT"
+  grep -qx 'DEVICES=""' "$XX_GPSD_DEFAULT"
+  journal_list install | grep -q 'USBAUTO'
+  export DPKG_STUB_INSTALLED="gpsd gpsd-clients gpsd-tools chrony"
+  state_set gps 1 apt ok
+  run method_remove gps
+  assert_success
+  grep -qx 'USBAUTO="true"' "$XX_GPSD_DEFAULT"
+  [ "$(journal_list install | grep -c USBAUTO)" = 0 ]
+}
+
+@test "GPS time off keeps USBAUTO=false when the gps app set it" {
+  cat_load
+  export XX_FAIL_FILE="$BATS_TEST_TMPDIR/fail"
+  method_install gps
+  gps
+  gps_time_apply
+  gps_time_off
+  grep -qx 'USBAUTO="false"' "$XX_GPSD_DEFAULT"
 }
 
 # ---- amrron grid ----
@@ -268,6 +329,39 @@ load_doctor() { unset -f cmd_main; source "$REPO_ROOT/cmd/doctor.sh"; _DOCTOR_BA
   grep -q 'Warning' "$BATS_TEST_TMPDIR/out"
   grep -q 'grid --gps-time' "$BATS_TEST_TMPDIR/out"
   [ "$_DOCTOR_BAD" = 0 ]
+}
+
+@test "doctor clock: GPS time on but no fix yet says to wait for a fix, not to set it up" {
+  load_doctor
+  gps
+  gps_time_apply >/dev/null
+  export CHRONYC_STUB_REF="00000000 ()" CHRONYC_STUB_LEAP="Not synchronised"
+  _doctor_time > "$BATS_TEST_TMPDIR/out"
+  grep -q 'no fix' "$BATS_TEST_TMPDIR/out"
+  grep -q 'chronyc sources' "$BATS_TEST_TMPDIR/out"
+  run ! grep -q 'grid --gps-time$' "$BATS_TEST_TMPDIR/out"
+}
+
+@test "interactive radio: a failing GPS time offer does not fail the finished radio setup" {
+  local n
+  ln -s ../../ttyUSB0 "$XX_SERIAL_BYID_DIR/$DIGIRIG_ID"
+  mkdir -p "$BATS_TEST_TMPDIR/udevprops"
+  export UDEVADM_STUB_DIR="$BATS_TEST_TMPDIR/udevprops"
+  printf 'ID_VENDOR_ID=10c4\nID_MODEL_ID=ea60\nID_USB_INTERFACE_NUM=00\nID_SERIAL_SHORT=a1b2c3d4e5f6\n' > "$UDEVADM_STUB_DIR/$DIGIRIG_ID"
+  export ARECORD_STUB_LIST=$'card 1: Device [USB PnP Sound Device], device 0: USB Audio [USB Audio]'
+  export ID_STUB_SESSION_GROUPS="tester users dialout audio plugdev"
+  printf 'pool ntp.ubuntu.com iburst\n' > "$XX_CHRONY_CONF"
+  gps
+  n="$(radio_list_profiles | awk '$1 == "baofeng" { print NR }')"
+  run "$D" radio <<< "$n
+1
+y
+n
+y
+n"
+  assert_success
+  assert_output --partial "GPS time was not turned on"
+  assert_output --partial "quick radio check"
 }
 
 @test "doctor clock: chrony installed but not answering is information" {
