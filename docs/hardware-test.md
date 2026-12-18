@@ -25,7 +25,7 @@ your callsign) for every transmitting step, with the power at the lowest setting
 
 - [ ] Run, in a terminal on a fresh account (no `~/.local/share/amrron`):
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/<OWNER>/<REPO>/main/install.sh | bash
+  curl -fsSL https://raw.githubusercontent.com/sawyers-app/mint/main/install.sh | bash
   ```
   (use the real project address.)
 - **Expect:** git is installed if it was missing (password asked once); text says

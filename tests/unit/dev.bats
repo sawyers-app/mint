@@ -404,5 +404,5 @@ new_app_input() { # id name cat platform easy method desc source ver url pkg bin
 }
 
 @test "minor12: install.sh header shows the same curl | bash command as the README" {
-  grep -q '^#   curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/install.sh | bash$' "$REPO_ROOT/install.sh"
+  grep -q '^#   curl -fsSL https://raw.githubusercontent.com/sawyers-app/mint/main/install.sh | bash$' "$REPO_ROOT/install.sh"
 }

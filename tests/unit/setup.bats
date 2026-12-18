@@ -456,11 +456,10 @@ make_fixture_repo() {
   [ ! -e "$SRC" ]
 }
 
-@test "install.sh refuses the placeholder project address" {
-  unset XX_REPO_URL
-  run bash "$REPO_ROOT/install.sh"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"XX_REPO_URL"* ]]
+@test "install.sh defaults to the project's https address on GitHub" {
+  grep -qx '_INSTALL_REPO_URL="https://github.com/sawyers-app/mint.git"' "$REPO_ROOT/install.sh"
+  grep -q 'raw.githubusercontent.com/sawyers-app/mint/main/install.sh' "$REPO_ROOT/README.md"
+  run -1 grep -rn 'OWNER/REPO' "$REPO_ROOT/install.sh" "$REPO_ROOT/README.md" "$REPO_ROOT/CONTRIBUTING.md"
 }
 
 @test "install.sh refuses a non-https address" {

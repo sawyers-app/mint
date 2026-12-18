@@ -454,6 +454,8 @@ _setup_upgrade_run() {
   upgrade_decision_set accepted
   if [ -n "$left" ] && [ "$left" -gt 0 ]; then
     ui_note "Linux Mint was updated, but $left updates are still waiting — finish them in Update Manager."
+  elif [ -z "$left" ]; then
+    ui_ok "Linux Mint was updated. (Could not check whether anything is still waiting; Update Manager will show it.)"
   else
     ui_ok "Linux Mint is up to date."
   fi

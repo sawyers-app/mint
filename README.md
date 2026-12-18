@@ -29,12 +29,8 @@ browser before you run it.
 Open a terminal (press `Ctrl+Alt+T`) and paste this one line:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/sawyers-app/mint/main/install.sh | bash
 ```
-
-> **Maintainer note:** `OWNER/REPO` is a placeholder. Replace it with the real
-> GitHub project path here, in `install.sh` (`_INSTALL_PLACEHOLDER_URL`), and
-> before the first release. Until then the installer refuses to run.
 
 ## Easy Install
 

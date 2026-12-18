@@ -229,6 +229,6 @@ dpkg_interrupted dependency build disk_full unsupported user_skipped unknown`.
 1. `tests/run.sh lint && tests/run.sh unit && tests/run.sh integration`.
 2. `dev/check-links` (full) and `dev/bump --all --report`.
 3. `docs/hardware-test.md` on a real Mint 22 machine.
-4. Set the real project address in `install.sh` (`_INSTALL_PLACEHOLDER_URL`) and in
-   the README's install line (both currently say `OWNER/REPO`).
+4. If the project moves, update the address in `install.sh` (`_INSTALL_REPO_URL`) and
+   the README's install line.
 5. Tag `vX.Y.Z`: `install.sh` and `amrron update` use the newest such tag.

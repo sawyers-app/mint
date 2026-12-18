@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-line bootstrap for the AmRRON station installer (Linux Mint 22, amd64).
 #
-#   curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/sawyers-app/mint/main/install.sh | bash
 #
 # It downloads the installer with git into ~/.local/share/amrron/src, puts one
 # command, "amrron", in ~/.local/bin, and starts "amrron setup". Running it again
@@ -17,9 +17,8 @@ set -Eeuo pipefail
 # otherwise hang the install at a hidden prompt).
 export GIT_TERMINAL_PROMPT=0
 
-# MAINTAINER: set this to the real project address before the first release.
-# Until then the script refuses to run unless XX_REPO_URL is set in the environment.
-_INSTALL_PLACEHOLDER_URL="https://github.com/OWNER/REPO.git"
+# The project address. XX_REPO_URL in the environment overrides it (https only).
+_INSTALL_REPO_URL="https://github.com/sawyers-app/mint.git"
 
 # Must match lib/brand.sh (a test checks that the two stay the same).
 XX_NAME="amrron"
@@ -62,10 +61,7 @@ _install_ensure_git() {
 
 # _install_url: the project address, checked. Prints it.
 _install_url() {
-  local url="${XX_REPO_URL:-$_INSTALL_PLACEHOLDER_URL}"
-  if [ "$url" = "$_INSTALL_PLACEHOLDER_URL" ]; then
-    _install_die "This copy of install.sh does not know the project's address yet (XX_REPO_URL is still the placeholder). Get install.sh from the official project page, or set XX_REPO_URL=https://… and run it again."
-  fi
+  local url="${XX_REPO_URL:-$_INSTALL_REPO_URL}"
   case "$url" in
     https://*) ;;
     file://*)
