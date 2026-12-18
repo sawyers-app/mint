@@ -31,7 +31,7 @@ command -v docker >/dev/null 2>&1 || { echo "run.sh: docker not found. Start Doc
 docker info >/dev/null 2>&1 || { echo "run.sh: Docker is not running. Start Docker Desktop and retry." >&2; exit 1; }
 
 short=${image%-amd64}
-tag="xx-test:$short"
+tag="amrron-test:$short"
 
 if ! docker image inspect "$tag" >/dev/null 2>&1; then
   docker build --platform linux/amd64 \
@@ -56,4 +56,4 @@ docker run --rm --platform linux/amd64 -v "$ROOT:/src:ro" "$tag" bash -c '
   cd /work
   export PATH="/work/tests/lib/bats-core/bin:$PATH"
   '"$run"'
-' xx-smoke $ids
+' amrron-smoke $ids

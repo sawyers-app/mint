@@ -433,7 +433,7 @@ app jq \
 # source: https://packages.ubuntu.com/noble/pavucontrol
 app audio \
   name="Audio tools" cat=utilities platform=none easy=yes \
-  method=apt pkg="pavucontrol pulseaudio-utils pipewire" bin=pavucontrol \
+  method=apt pkg="pavucontrol pulseaudio-utils" bin=pavucontrol \
   desc="Volume control window and sound-card tools for choosing which radio interface your programs hear and speak through."
 
 # source: https://packages.ubuntu.com/noble/adb
@@ -612,7 +612,7 @@ app pgpony \
 
 # source: https://paranoiaworks.com/download/
 app pfte \
-  name="PFTE (Paranoia File and Text Encryption)" cat=security platform=none easy=yes \
+  name="PFTE (Paranoia File and Text Encryption)" cat=security platform=none easy=no \
   method=manual \
   hint="Download the Linux .deb of PFTE in your web browser from the official site https://paranoiaworks.com/download/ (it is free but may not be re-distributed, so this installer cannot fetch it). Then install it with: sudo apt install ./<the file you downloaded>.deb" \
   desc="Encrypt files and text with a password, for sending secure messages over radio." \
@@ -817,7 +817,8 @@ _apps_install_bin() {
 # Generic source method; nothing to override.
 
 # === fldigi ===
-# Configuration is added in a later task; only the installed-check lives here.
+# Its settings file is written from your callsign and radio by lib/template.sh
+# after every install run; only the installed-check lives here.
 fldigi::check() {
   m_source_check fldigi && [ -x "$(_apps_bin_path fldigi)" ] && [ -x "$(_apps_bin_path flarq)" ]
 }
@@ -892,7 +893,8 @@ flmsgviewer::check() {
 flmsgviewer::remove() { _apps_user_remove flmsgviewer flmsgviewer; }
 
 # === JS8Call ===
-# Configuration is added in a later task; only the installed-check lives here.
+# Its settings file is written from your callsign and radio by lib/template.sh
+# after every install run; only the installed-check lives here.
 js8call::check() { m_deb_check js8call && command -v js8call >/dev/null 2>&1; }
 
 # === CommStat ===
@@ -962,11 +964,13 @@ commstatone::check() {
 commstatone::remove() { _apps_user_remove commstatone commstatone; }
 
 # === WSJT-X ===
-# Configuration is added in a later task; only the installed-check lives here.
+# Its settings file is written from your callsign and radio by lib/template.sh
+# after every install run; only the installed-check lives here.
 wsjtx::check() { m_deb_check wsjtx && command -v wsjtx >/dev/null 2>&1; }
 
 # === Pat ===
-# Configuration is added in a later task; only the installed-check lives here.
+# Its settings file is written from your callsign and radio by lib/template.sh
+# after every install run; only the installed-check lives here.
 pat::check() { m_deb_check pat && command -v pat >/dev/null 2>&1; }
 
 # === ardopcf ===
@@ -1079,7 +1083,8 @@ ragtime::check() { m_appimage_check ragtime; }
 ragtime::remove() { m_appimage_remove ragtime; }
 
 # === Dire Wolf ===
-# Configuration is added in a later task; only the installed-check lives here.
+# Its settings file is written from your callsign and radio by lib/template.sh
+# after every install run; only the installed-check lives here.
 direwolf::check() { m_source_check direwolf && [ -x "$(_apps_bin_path direwolf)" ]; }
 
 # === YAAC ===
@@ -1293,11 +1298,13 @@ protonmail::install() {
     return 1
   fi
   log_info "Proton Mail $ver matches Proton's SHA-512."
-  _apps_apt_install_debs "$_M_FILE"
+  _m_missing_pkgs proton-mail
+  _apps_apt_install_debs "$_M_FILE" || return 1
+  _m_pkgs_record protonmail "${_M_NEW[@]}"
 }
 
 protonmail::check() { _m_pkg_installed proton-mail; }
-protonmail::remove() { _m_apt_sudo apt-get remove -y proton-mail; }
+protonmail::remove() { _m_apt_remove_ours protonmail proton-mail; }
 
 # === VeraCrypt ===
 # The .deb is pinned by SHA-256 like any other, and ALSO checked against VeraCrypt's
@@ -1367,14 +1374,18 @@ wireshark::remove() { m_apt_remove wireshark; }
 _OPENSNITCH_UI_SHA=3597e6ae5eedbf706622cd64bddc9649acca165ac1f63a444585dfda5435003d
 
 opensnitch::install() {
-  local daemon ui ver url auto app
+  local daemon ui ver url auto app pkgs
   ver="$(_m_ver opensnitch)" || return 1
   url="${_OPENSNITCH_UI_URL:-https://github.com/evilsocket/opensnitch/releases/download/v$ver/python3-opensnitch-ui_$ver-1_all.deb}"
   _m_fetch opensnitch || return 1
   daemon="$_M_FILE"
   _apps_fetch_or_fail "the OpenSnitch window program" "$url" "$_OPENSNITCH_UI_SHA" "python3-opensnitch-ui_$ver-1_all.deb" || return 1
   ui="$_M_FILE"
+  pkgs="$(_m_pkgs opensnitch)" || return 1
+  _m_words "$pkgs"
+  _m_missing_pkgs "${_M_WORDS[@]}"
   _apps_apt_install_debs "$daemon" "$ui" || return 1
+  _m_pkgs_record opensnitch "${_M_NEW[@]}"
   _apps_service_off opensnitch \
     || { method_fail dependency "OpenSnitch installed, but its background service could not be turned off. Run 'sudo systemctl disable --now opensnitch' yourself."; return 1; }
   # No tray icon at login until Hardening turns OpenSnitch on (undo puts the link back).

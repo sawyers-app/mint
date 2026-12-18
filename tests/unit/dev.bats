@@ -384,3 +384,25 @@ new_app_input() { # id name cat platform easy method desc source ver url pkg bin
   run -0 "$REPO_ROOT/dev/bump" --all -v
   [[ "$output" == *"no stable release"* ]]
 }
+
+# ---------------------------------------------------------------- ci workflow (final review, part B)
+
+@test "minor9: ci.yml: read-only token, one run per ref, checkout pinned by SHA, manual-only integration" {
+  wf="$REPO_ROOT/.github/workflows/ci.yml"
+  grep -qE '^permissions:' "$wf"
+  grep -qE '^  contents: read' "$wf"
+  grep -qE '^concurrency:' "$wf"
+  grep -q 'workflow_dispatch' "$wf"
+  run -1 bash -c "grep -E 'uses:' '$wf' | grep -vE '@[0-9a-f]{40}\\s*\$'"
+  grep -q 'tests/run.sh integration' "$wf"
+  grep -q "if: github.event_name == 'workflow_dispatch'" "$wf"
+}
+
+@test "minor13: tests/run.sh, CONTRIBUTING and dev/lock-requirements use real names and commands" {
+  run -1 grep -n 'xx-' "$REPO_ROOT/CONTRIBUTING.md" "$REPO_ROOT/tests/run.sh"
+  run -1 grep -n 'tests/run.sh lock' "$REPO_ROOT/dev/lock-requirements"
+}
+
+@test "minor12: install.sh header shows the same curl | bash command as the README" {
+  grep -q '^#   curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/install.sh | bash$' "$REPO_ROOT/install.sh"
+}

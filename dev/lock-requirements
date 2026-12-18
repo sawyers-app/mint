@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Regenerate requirements/*.txt (hash-locked) from requirements/*.in.
 # Run it inside the test container (Linux Mint 22 / Python 3.12 / x86_64) so the
-# locks match what users get:  tests/run.sh lock   (see tests/run.sh)
+# locks match what users get. From the repo root (needs the internet; the image is
+# the one tests/run.sh builds):
+#   docker run --rm --platform linux/amd64 -v "$PWD:/src" -w /src amrron-test:mint22.3 \
+#     bash -c 'sudo apt-get update && sudo apt-get install -y python3-venv && dev/lock-requirements'
 set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 venv="$(mktemp -d)/v"

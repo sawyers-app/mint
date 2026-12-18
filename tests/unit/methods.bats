@@ -126,10 +126,107 @@ fail_file_class() { cat "$XX_FAIL_FILE"; }
   [ "$status" -eq 0 ]
 }
 
-@test "apt remove runs apt-get remove -y" {
+@test "apt remove runs apt-get remove -y on the packages we added" {
   cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg="p1 p2" desc="d"'
-  method_remove a
+  DPKG_STUB_INSTALLED="" method_install a
+  DPKG_STUB_INSTALLED="p1 p2" method_remove a
   grep -qx 'sudo apt-get remove -y p1 p2' "$STUB_LOG"
+}
+
+@test "C2: apt install records only the packages that were not installed before" {
+  cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg="p1 p2" desc="d"'
+  DPKG_STUB_INSTALLED="p1" method_install a
+  [ "$(cat "$XX_STATE_DIR/pkgs/a")" = p2 ]
+}
+
+@test "C2: a failed apt install records nothing" {
+  cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg="p1" desc="d"'
+  APT_STUB_RC_FOR=install APT_STUB_RC=100 DPKG_STUB_INSTALLED="" run method_install a
+  [ "$status" -eq 1 ]
+  [ ! -e "$XX_STATE_DIR/pkgs/a" ]
+}
+
+@test "C2: removing an app whose packages were already on the system removes nothing and says so" {
+  cat_from 'app a name="Audio tools" cat=digital platform=none easy=no method=apt pkg="pipewire pavucontrol" desc="d"'
+  DPKG_STUB_INSTALLED="pipewire pavucontrol" method_install a
+  DPKG_STUB_INSTALLED="pipewire pavucontrol" run method_remove a
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already on your system, so they were left alone"* ]]
+  run grep -c 'apt-get.* remove' "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "C2: apt remove takes only what we added, after a simulation" {
+  cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg="p1 p2" desc="d"'
+  DPKG_STUB_INSTALLED="p1" method_install a
+  DPKG_STUB_INSTALLED="p1 p2" run method_remove a
+  [ "$status" -eq 0 ]
+  grep -qx 'apt-get -s remove p2' "$STUB_LOG"
+  grep -qx 'sudo apt-get remove -y p2' "$STUB_LOG"
+  [ "$(grep -n 'apt-get -s remove' "$STUB_LOG" | cut -d: -f1)" -lt "$(grep -n 'sudo apt-get remove -y' "$STUB_LOG" | cut -d: -f1)" ]
+  [[ "$output" == *"p1"*"left alone"* ]]
+  [ ! -e "$XX_STATE_DIR/pkgs/a" ]
+}
+
+@test "C2: apt remove refuses when apt would also remove other packages" {
+  cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg="p1" desc="d"'
+  DPKG_STUB_INSTALLED="" method_install a
+  APT_STUB_SIM_OUT=$'Remv p1 [1.0]\nRemv other-app:amd64 [2.0]\nRemv p1-plugin [2.0]' \
+    DPKG_STUB_INSTALLED="p1" run --separate-stderr method_remove a
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = dependency ]
+  [[ "$stderr" == *"other-app"* ]]
+  [[ "$stderr" == *"p1-plugin"* ]]
+  [[ "$stderr" == *"Nothing was removed"* ]]
+  run grep -c 'apt-get remove -y' "$STUB_LOG"
+  [ "$output" = 0 ]
+  [ "$(cat "$XX_STATE_DIR/pkgs/a")" = p1 ]
+}
+
+@test "C2: a failing apt simulation is a dependency failure and removes nothing" {
+  cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg="p1" desc="d"'
+  DPKG_STUB_INSTALLED="" method_install a
+  APT_STUB_SIM_RC=100 DPKG_STUB_INSTALLED="p1" run method_remove a
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = dependency ]
+  run grep -c 'apt-get remove -y' "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "C2: a recorded package that is already gone is not removed again" {
+  cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg="p1" desc="d"'
+  DPKG_STUB_INSTALLED="" method_install a
+  DPKG_STUB_INSTALLED="" run method_remove a
+  [ "$status" -eq 0 ]
+  run grep -c 'apt-get.* remove' "$STUB_LOG"
+  [ "$output" = 0 ]
+  [ ! -e "$XX_STATE_DIR/pkgs/a" ]
+}
+
+@test "C2: deb install records its package only when it was new; remove follows the record" {
+  deb_cat "" 'pkg=gooddeb'
+  DPKG_STUB_INSTALLED="gooddeb" method_install d
+  [ ! -e "$XX_STATE_DIR/pkgs/d" ]
+  DPKG_STUB_INSTALLED="gooddeb" method_remove d
+  run grep -c 'apt-get remove' "$STUB_LOG"
+  [ "$output" = 0 ]
+  DPKG_STUB_INSTALLED="" method_install d
+  [ "$(cat "$XX_STATE_DIR/pkgs/d")" = gooddeb ]
+  DPKG_STUB_INSTALLED="gooddeb" method_remove d
+  grep -qx 'sudo apt-get remove -y gooddeb' "$STUB_LOG"
+}
+
+@test "minor2: apt network errors are class network with an internet fix" {
+  cat_from 'app a name="A" cat=digital platform=none easy=no method=apt pkg=a desc="d"'
+  local m
+  for m in "Temporary failure resolving 'archive.ubuntu.com'" \
+           "E: Failed to fetch http://archive.ubuntu.com/pool/a.deb" \
+           "Could not resolve 'packages.linuxmint.com'"; do
+    APT_STUB_RC_FOR=install APT_STUB_RC=100 APT_STUB_OUT="$m" run --separate-stderr method_install a
+    [ "$status" -eq 1 ]
+    [ "$(fail_file_class)" = network ]
+    [[ "$stderr" == *"internet"* ]]
+  done
 }
 
 # --- deb -----------------------------------------------------------------
@@ -217,6 +314,18 @@ repo_cat() {
   [ "$(journal_list install | wc -l)" = 2 ]
 }
 
+@test "deferred: apt-repo remove also removes its software source and signing key" {
+  repo_cat
+  DPKG_STUB_INSTALLED="" GPG_STUB_FPR="$REPO_FPR" method_install r
+  [ -f "$XX_APT_DIR/sources.list.d/r.sources" ]
+  [ "$(cat "$XX_STATE_DIR/pkgs/r")" = rpkg ]
+  DPKG_STUB_INSTALLED="rpkg" method_remove r
+  grep -qx 'sudo apt-get remove -y rpkg' "$STUB_LOG"
+  [ ! -e "$XX_APT_DIR/sources.list.d/r.sources" ]
+  [ ! -e "$XX_APT_DIR/keyrings/r.gpg" ]
+  [ "$(journal_list install | wc -l)" = 0 ]
+}
+
 @test "apt-repo: a key file with two primary keys fails with class checksum" {
   repo_cat
   GPG_STUB_FPR="$REPO_FPR" GPG_STUB_FPR2="$OTHER_FPR" run method_install r
@@ -292,8 +401,34 @@ repo_cat() {
   grep -qx 'flatpak info --user org.example.F' "$STUB_LOG"
   run method_check f
   [ "$status" -ne 0 ]
+  method_install f
   method_remove f
   grep -qx 'flatpak uninstall --user -y --noninteractive org.example.F' "$STUB_LOG"
+  [ ! -e "$XX_STATE_DIR/pkgs/f" ]
+}
+
+@test "C2: flatpak remove leaves an app that was there before we installed it" {
+  cat_from 'app f name="F" cat=utilities platform=none easy=no method=flatpak pkg=org.example.F desc="d"'
+  FLATPAK_STUB_INSTALLED="org.example.F" method_install f
+  [ ! -e "$XX_STATE_DIR/pkgs/f" ]
+  run method_remove f
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"left alone"* ]]
+  run grep -c 'flatpak uninstall' "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "minor2: flatpak and pipx network errors are class network" {
+  cat_from 'app f name="F" cat=utilities platform=none easy=no method=flatpak pkg=org.example.F desc="d"' \
+           'app p name="P" cat=utilities platform=none easy=no method=pipx pkg=pp ver=1.0 desc="d"'
+  FLATPAK_STUB_REMOTES=flathub FLATPAK_STUB_INSTALL_RC=1 FLATPAK_STUB_OUT="error: Could not resolve hostname dl.flathub.org" run method_install f
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = network ]
+  FLATPAK_STUB_REMOTES=flathub FLATPAK_STUB_INSTALL_RC=1 FLATPAK_STUB_OUT="error: Nothing matches org.example.F" run method_install f
+  [ "$(fail_file_class)" = dependency ]
+  PIPX_STUB_INSTALL_RC=1 PIPX_STUB_OUT="Temporary failure in name resolution" run method_install p
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = network ]
 }
 
 # --- appimage ------------------------------------------------------------
@@ -515,25 +650,15 @@ source_cat() {
   [ -f "$HOME/script-ran" ]
 }
 
-@test "manual with empty input is user_skipped" {
-  cat_from 'app m name="M" cat=winlink platform=none easy=no method=manual hint="Get it from the author" desc="d"'
-  run method_install m <<< ""
-  [ "$status" -ne 0 ]
-  [ "$(fail_file_class)" = user_skipped ]
-}
-
-@test "manual copies a valid file into the download cache" {
+@test "I2a: manual install never prompts: it is user_skipped and names the hint" {
   cat_from 'app m name="M" cat=winlink platform=none easy=no method=manual hint="Get it from the author" desc="d"'
   printf 'payload' > "$BATS_TEST_TMPDIR/user.bin"
-  printf '%s\n' "$BATS_TEST_TMPDIR/user.bin" | method_install m
-  [ "$(cat "$XX_CACHE_DIR/downloads/user.bin")" = payload ]
-}
-
-@test "manual with a missing file is user_skipped" {
-  cat_from 'app m name="M" cat=winlink platform=none easy=no method=manual hint="Get it" desc="d"'
-  run method_install m <<< "$BATS_TEST_TMPDIR/nope"
+  run --separate-stderr method_install m <<< "$BATS_TEST_TMPDIR/user.bin"
   [ "$status" -ne 0 ]
   [ "$(fail_file_class)" = user_skipped ]
+  [[ "$stderr" == *"Get it from the author"* ]]
+  [[ "$stderr$output" != *"Full path"* ]]
+  [ ! -e "$XX_CACHE_DIR/downloads/user.bin" ]
 }
 
 bm_cat() {
@@ -544,6 +669,7 @@ bm_cat() {
 @test "bookmark is idempotent and prints the import note once" {
   bm_cat
   f="$XX_CONFIG_DIR/bookmarks.html"
+  export XX_NOTES_FILE="$BATS_TEST_TMPDIR/notes"
   run method_install bm
   [[ "$output" == *"import"* ]]
   run method_install bm
@@ -555,6 +681,17 @@ bm_cat() {
   grep -q 'NETSCAPE-Bookmark-file-1' "$f"
   grep -q 'a=1&amp;b=2' "$f"
   method_check bm
+}
+
+@test "I3: the bookmark import note is not marked shown when nobody could see it" {
+  bm_cat
+  unset XX_NOTES_FILE
+  run method_install bm < /dev/null > /dev/null
+  [ ! -e "$XX_STATE_DIR/bookmarks-note" ]
+  export XX_NOTES_FILE="$BATS_TEST_TMPDIR/notes"
+  method_install bm2 > /dev/null
+  grep -q "Import Bookmarks from HTML" "$XX_NOTES_FILE"
+  [ -e "$XX_STATE_DIR/bookmarks-note" ]
 }
 
 @test "bookmark remove drops only its entry" {

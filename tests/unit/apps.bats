@@ -516,7 +516,7 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
   [ "$(cat_get gum core)" = yes ]
   [ "$(cat_get conky core)" = yes ]
   [ "$(cat_get thunderbird method)" = apt ]
-  [ "$(cat_get audio pkg)" = "pavucontrol pulseaudio-utils pipewire" ]
+  [ "$(cat_get audio pkg)" = "pavucontrol pulseaudio-utils" ]
   [ "$(cat_get adb pkg)" = "adb android-sdk-platform-tools-common" ]
   [ "$(cat_get conky pkg)" = conky-all ]
   [ "$(cat_get blackmail method)" = bookmark ]
@@ -524,7 +524,7 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
   [ "$(cat_get pfte method)" = manual ]
   [[ "$(cat_get pfte hint)" == *paranoiaworks.com/download/* ]]
   local id
-  for id in signal session simplex adamant thunderbird protonmail tuta nmail blackmail localsend keepassxc veracrypt kleopatra gpa gtkhash pgpony pfte wireshark etcher lynis ufw libreoffice audio adb uad-ng vicinae conky gum jq; do
+  for id in signal session simplex adamant thunderbird protonmail tuta nmail blackmail localsend keepassxc veracrypt kleopatra gpa gtkhash pgpony wireshark etcher lynis ufw libreoffice audio adb uad-ng vicinae conky gum jq; do
     [ "$(cat_get "$id" easy)" = yes ] || { echo "$id should be easy=yes"; false; }
   done
 }
@@ -603,6 +603,16 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
   DPKG_STUB_INSTALLED="proton-mail" method_check protonmail
   run method_check protonmail
   [ "$status" -ne 0 ]
+}
+
+@test "C2: protonmail records proton-mail only when it was new, and remove follows the record" {
+  DPKG_STUB_INSTALLED="proton-mail" method_install protonmail
+  DPKG_STUB_INSTALLED="proton-mail" method_remove protonmail
+  run -1 grep -q 'apt-get remove' "$STUB_LOG"
+  DPKG_STUB_INSTALLED="" method_install protonmail
+  [ "$(cat "$XX_STATE_DIR/pkgs/protonmail")" = proton-mail ]
+  DPKG_STUB_INSTALLED="proton-mail" method_remove protonmail
+  grep -qx 'sudo apt-get remove -y proton-mail' "$STUB_LOG"
 }
 
 @test "protonmail with a wrong SHA-512 is class checksum and installs nothing" {
@@ -684,6 +694,13 @@ opensnitch_fixture() {
   method_install opensnitch
   grep -q 'apt-get install -y ./opensnitch_1.8.0-1_amd64.deb ./python3-opensnitch-ui_1.8.0-1_all.deb' "$STUB_LOG"
   grep -q 'systemctl disable --now opensnitch' "$STUB_LOG"
+}
+
+@test "C2: opensnitch records the packages it added" {
+  opensnitch_fixture
+  export XX_SYSTEMD_DIR="$BATS_TEST_TMPDIR/no-systemd"
+  DPKG_STUB_INSTALLED="python3-opensnitch-ui" method_install opensnitch
+  [ "$(cat "$XX_STATE_DIR/pkgs/opensnitch")" = opensnitch ]
 }
 
 @test "opensnitch without a running systemd disables the unit offline (--root=/)" {
@@ -860,4 +877,20 @@ wine_fixture() {
   _PROTON_MIN_VER=1.2.0
   method_install protonmail
   grep -q 'apt-get install -y ./protonmail-1.16.1.deb' "$STUB_LOG"
+}
+
+# --- final review fixes (part B) -------------------------------------------------
+
+@test "C2: audio does not list pipewire (Linux Mint's own sound system)" {
+  [[ " $(cat_get audio pkg) " != *" pipewire "* ]]
+}
+
+@test "I2a: PFTE has no real installed-check, so it is not in Easy Install" {
+  [ "$(cat_get pfte method)" = manual ]
+  [ -z "$(cat_get pfte bin)" ]
+  [ "$(cat_get pfte easy)" = no ]
+}
+
+@test "I1: no stale 'Configuration is added in a later task' comments" {
+  run -1 grep -n 'Configuration is added in a later task' "$APPS"
 }

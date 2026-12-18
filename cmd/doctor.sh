@@ -86,12 +86,37 @@ _doctor_system() {
   for name in os arch not_root internet disk dpkg_state battery wayland; do
     rc=0
     "pf_$name" || rc=$?
+    # The radio apps work without the internet; only installing and updating need it.
+    if [ "$name" = internet ] && [ "$rc" != 0 ]; then
+      _doctor_info "$PF_MSG Installing and updating need the internet; your radio apps do not."
+      continue
+    fi
     case "$rc" in
       0) _doctor_ok "$(_pf_label "$name")" ;;
       2) _doctor_info "$PF_MSG Fix: $PF_FIX" ;;
       *) _doctor_bad "$PF_MSG" "$PF_FIX" ;;
     esac
   done
+}
+
+# _doctor_vara <hf|fm> <status>: VARA rows come from `amrron vara`, not the catalog.
+# Set up means its launcher (which starts VARA under Wine) is in place.
+_doctor_vara() {
+  local f="$1" status="$2" label=HF launcher
+  [ "$f" = hf ] || label=FM
+  launcher="$XX_DATA_DIR/bin/$XX_PREFIX-vara-$f"
+  case "$status" in
+    ok)
+      if [ -x "$launcher" ]; then
+        _doctor_ok "VARA $label"
+      else
+        _doctor_bad "VARA $label is recorded as set up, but its launcher $launcher is missing." "$XX_PREFIX vara --$f"
+      fi ;;
+    failed:user_skipped|skipped)
+      _doctor_info "VARA $label is not set up. When you have the VARA zip, run: $XX_PREFIX vara --$f" ;;
+    failed:*)
+      _doctor_bad "VARA $label setup did not finish (${status#failed:})." "$XX_PREFIX vara --$f" ;;
+  esac
 }
 
 _doctor_apps() {
@@ -103,6 +128,7 @@ _doctor_apps() {
   fi
   while IFS=$'\t' read -r id _ _ status _; do
     [ -n "$id" ] || continue
+    case "$id" in vara-hf|vara-fm) _doctor_vara "${id#vara-}" "$status"; continue ;; esac
     # Apps no longer in the catalog (older state rows) are not checked.
     if ! name="$(cat_get "$id" name 2>/dev/null)"; then skipped=$((skipped + 1)); continue; fi
     [ -n "$name" ] || name="$id"

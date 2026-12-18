@@ -1,8 +1,16 @@
 #!/bin/bash
 # sudo stub: logs argv, then runs the command directly (tests run in a sandbox).
 # `sudo -v` exits $SUDO_STUB_RC (default 0).
+# `-n` (never prompt) is accepted and left out of the log line; with SUDO_STUB_EXPIRED=1
+# it fails like real sudo does when the password has timed out.
 # Leading VAR=value arguments are exported first, like real sudo does.
+noprompt=0
+if [ "${1:-}" = -n ]; then noprompt=1; shift; fi
 printf 'sudo %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+if [ "$noprompt" = 1 ] && [ "${SUDO_STUB_EXPIRED:-}" = 1 ]; then
+  echo "sudo: a password is required" >&2
+  exit 1
+fi
 [ "${1:-}" != "-v" ] || { echo "[sudo -v ran]"; exit "${SUDO_STUB_RC:-0}"; }
 while [ $# -gt 0 ]; do
   case "$1" in

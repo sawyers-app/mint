@@ -228,17 +228,25 @@ _pf_repair_dpkg() {
   return 1
 }
 
-# preflight_run [--force]: run every check, print one line each and a verdict.
-# Returns 0 when nothing blocking failed.
+# preflight_run [--force] [--remove]: run every check, print one line each and a
+# verdict. --force downgrades the OS check to a warning; --remove (only removing apps)
+# skips the internet and disk-space checks. Returns 0 when nothing blocking failed.
 preflight_run() {
-  local force=0 check name rc blocked=0 warned=0 repaired lock_held=0
-  case "${1:-}" in
-    '') ;;
-    --force) force=1 ;;
-    *) ui_fail "Unknown option '$1' for the preflight checks. The only option is --force."; return 2 ;;
-  esac
-  [ $# -le 1 ] || { ui_fail "Too many options for the preflight checks. The only option is --force."; return 2; }
-  for name in os arch not_root sudo internet disk apt_lock dpkg_state battery wayland; do
+  local force=0 removing=0 check name rc blocked=0 warned=0 repaired lock_held=0 what=install
+  local checks="os arch not_root sudo internet disk apt_lock dpkg_state battery wayland"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --force) force=1 ;;
+      --remove) removing=1 ;;
+      *) ui_fail "Unknown option '$1' for the preflight checks. The options are --force and --remove."; return 2 ;;
+    esac
+    shift
+  done
+  if [ "$removing" = 1 ]; then
+    checks="os arch not_root sudo apt_lock dpkg_state battery wayland"
+    what=remove
+  fi
+  for name in $checks; do
     check="pf_$name"
     rc=0
     "$check" || rc=$?
@@ -268,9 +276,9 @@ preflight_run() {
     return 1
   fi
   if [ "$warned" -gt 0 ]; then
-    ui_ok "Ready to install, with $warned warning(s)."
+    ui_ok "Ready to $what, with $warned warning(s)."
   else
-    ui_ok "All checks passed. Ready to install."
+    ui_ok "All checks passed. Ready to $what."
   fi
   return 0
 }

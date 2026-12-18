@@ -1,7 +1,18 @@
 #!/bin/bash
 # apt-get stub: logs argv. APT_STUB_OUT=text is printed; APT_STUB_RC=n sets the exit code.
 # APT_STUB_RC_FOR=<word> limits the failure to calls whose argv contains the word (e.g. update).
+# A simulation (`-s`) prints $APT_STUB_SIM_OUT (default: one "Remv <pkg>" line per named
+# package, like real apt) and exits $APT_STUB_SIM_RC (default 0).
 printf 'apt-get %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+if [ "${1:-}" = -s ]; then
+  if [ -n "${APT_STUB_SIM_OUT+x}" ]; then
+    printf '%s\n' "$APT_STUB_SIM_OUT"
+  else
+    shift 2
+    for p in "$@"; do printf 'Remv %s [1.0]\n' "$p"; done
+  fi
+  exit "${APT_STUB_SIM_RC:-0}"
+fi
 if [ -n "${APT_STUB_RC_FOR:-}" ]; then
   case " $* " in *" $APT_STUB_RC_FOR "*) ;; *) exit 0 ;; esac
 fi

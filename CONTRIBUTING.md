@@ -213,7 +213,7 @@ tests/run.sh integration         # end to end: `amrron setup --easy --yes` for r
   every failed app is listed in `tests/integration/known-container-gaps.txt`
   (`<id> | <reason>`). Only list an app for a genuine container reason; a real bug
   must be fixed, not listed.
-- If you change `tests/Dockerfile`, run `docker rmi xx-test:mint22.3` so the image rebuilds.
+- If you change `tests/Dockerfile`, run `docker rmi amrron-test:mint22.3` so the image rebuilds.
 - Test the maintainer tools with `tests/unit/dev.bats` (a fake web serves the
   GitHub API and downloads from local files, so no real network is used).
 - Hardware (radio, sound card, Wine/VARA, desktop): `docs/hardware-test.md`.

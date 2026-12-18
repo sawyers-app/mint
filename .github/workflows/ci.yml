@@ -2,13 +2,26 @@ name: ci
 on:
   push:
   pull_request:
+  # Manual runs (Actions tab > ci > Run workflow) also run the slow integration job.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run per branch or pull request: a newer push cancels the older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Lint (inside the Mint test image)
         run: tests/run.sh lint
   unit:
@@ -18,8 +31,24 @@ jobs:
       matrix:
         image: [mint22-amd64, mint22.3-amd64]
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           submodules: recursive
+          persist-credentials: false
       - name: Unit tests on ${{ matrix.image }}
         run: tests/run.sh unit --image ${{ matrix.image }}
+  # Really installs Easy Install twice in a container (about 50 minutes), so it only
+  # runs when started by hand: CI integration stays manual.
+  integration:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Integration (amrron setup --easy --yes, for real)
+        run: tests/run.sh integration

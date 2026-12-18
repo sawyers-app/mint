@@ -305,3 +305,19 @@ setup() {
   run grep -c 'dpkg --configure' "$STUB_LOG"
   assert_output 0
 }
+
+@test "minor1: preflight_run --remove skips the internet and disk checks" {
+  CURL_STUB_RC=6 XX_DF_GB=3 run preflight_run --remove
+  assert_success
+  run grep -q '^curl' "$STUB_LOG"
+  assert_failure
+}
+
+@test "minor1: preflight_run takes --force and --remove together; other options are refused" {
+  printf 'VERSION_CODENAME=jammy\n' > "$XX_OS_RELEASE"
+  CURL_STUB_RC=6 run preflight_run --force --remove
+  assert_success
+  run preflight_run --bogus
+  assert_failure 2
+  assert_output --partial "Unknown option"
+}

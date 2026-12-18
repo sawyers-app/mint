@@ -509,3 +509,60 @@ C
   [[ "$output" == *"$XX_PREFIX update --rollback"* ]]
   [[ "$output" == *"$XX_PREFIX update --apps"* ]]
 }
+
+# ---------------------------------------------------------------- final review fixes (part B)
+
+@test "minor3: doctor: no internet is information, not a problem" {
+  load_cmd doctor
+  write_radio_conf
+  state_set wsjtx float apt ok
+  CURL_STUB_RC=6 run -0 cmd_main
+  [[ "$output" == *"github.com"* ]]
+  [[ "$output" != *"✗"* ]]
+}
+
+@test "minor5: doctor checks VARA HF/FM rows instead of calling them not in the catalog" {
+  load_cmd doctor
+  write_radio_conf
+  state_set vara-hf 4.8.9 manual ok
+  state_set vara-fm float manual failed:user_skipped
+  mkdir -p "$XX_DATA_DIR/bin"
+  printf '#!/bin/sh\n' > "$XX_DATA_DIR/bin/amrron-vara-hf"
+  chmod +x "$XX_DATA_DIR/bin/amrron-vara-hf"
+  run -0 cmd_main
+  [[ "$output" == *"✓ VARA HF"* ]]
+  [[ "$output" == *"VARA FM is not set up"*"amrron vara --fm"* ]]
+  [[ "$output" != *"not in this version's catalog"* ]]
+  rm "$XX_DATA_DIR/bin/amrron-vara-hf"
+  run -1 cmd_main
+  [[ "$output" == *"VARA HF"*"amrron vara --hf"* ]]
+}
+
+@test "minor5: update --post skips VARA rows quietly (they are not catalog apps)" {
+  make_origin
+  load_cmd update
+  XX_CATALOG="$BATS_TEST_TMPDIR/cat.sh"
+  printf 'catdesc d "d"\n' > "$XX_CATALOG"
+  cat_load
+  state_set vara-hf 4.8.9 manual ok
+  state_set vara-fm float manual skipped
+  run_install() { printf 'RUN_INSTALL %s\n' "$*" >> "$STUB_LOG"; RUN_ORDER=(); return 0; }
+  template_render_all() { printf 'RENDER\n' >> "$STUB_LOG"; }
+  run -0 cmd_main --apps
+  [[ "$output" != *"no longer in the catalog"* ]]
+  run -1 grep -q RUN_INSTALL "$STUB_LOG"
+}
+
+@test "I1: update --post writes the app settings after upgrading; a failure is a note" {
+  make_origin
+  load_cmd update
+  XX_CATALOG="$BATS_TEST_TMPDIR/cat.sh"
+  printf 'catdesc d "d"\n' > "$XX_CATALOG"
+  cat_load
+  template_render_all() { printf 'RENDER\n' >> "$STUB_LOG"; }
+  run -0 cmd_main --post v0.1.0
+  grep -qx RENDER "$STUB_LOG"
+  template_render_all() { return 1; }
+  run -0 cmd_main --apps
+  [[ "$output" == *"amrron user --edit"* ]]
+}

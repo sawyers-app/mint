@@ -15,15 +15,15 @@ Usage: ${XX_PREFIX} setup [options]
   --category <name>     choose apps from one category (with --yes: install all of them)
   --remove <id,id…>     remove these apps
   --yes                 ask no questions (VARA and radio setup are skipped; run them later)
-  --force               keep going on a system this installer is not tested on,
-                        and reinstall apps that are already installed
+  --force               keep going on a system this installer is not tested on
+  --reinstall           install the chosen apps again even if they are already current
 Examples:
   ${XX_PREFIX} setup                      the guided menu (start here)
   ${XX_PREFIX} setup --only js8call,wsjtx
 U
 }
 
-_SETUP_FORCE=0
+_SETUP_REINSTALL=0
 
 _SETUP_MENU=(
   "Easy Install (Recommended) — the usual radio apps, all at once"
@@ -159,7 +159,8 @@ _setup_core_pending() {
   [ "${#out[@]}" -eq 0 ] || printf '%s\n' "${out[@]}"
 }
 
-# _setup_run <ids…>: install the pending core apps plus <ids> in one run (core first).
+# _setup_run <ids…>: install the pending core apps plus <ids> in one run (core first),
+# then write the apps' settings from your callsign and radio.
 # Returns run_install's code (0 ok, 3 something failed).
 _setup_run() {
   local id rc=0
@@ -167,15 +168,25 @@ _setup_run() {
   mapfile -t core < <(_setup_core_pending)
   all=("${core[@]}" "$@")
   [ "${#all[@]}" -gt 0 ] || return 0
-  if [ "$_SETUP_FORCE" = 1 ]; then
-    # --force: forget the recorded result so the runner installs them again.
+  if [ "$_SETUP_REINSTALL" = 1 ]; then
+    # --reinstall: forget the recorded result so the runner installs them again.
     for id in "$@"; do state_del "$id" || return 1; done
   fi
   run_install "${all[@]}" || rc=$?
   # gum may have just been installed: forget cached command paths so the next
   # menu finds it and switches from plain prompts to gum.
   hash -r
+  _setup_render
   return "$rc"
+}
+
+# _setup_render: write every installed app's settings (callsign, grid, radio). A
+# failure is reported with a retry line; the apps themselves are installed.
+_setup_render() {
+  template_render_all && return 0
+  ui_note "Your apps are installed, but some of their settings (callsign, radio) could not be written; the reason is above and in: $XX_PREFIX log"
+  printf "    Retry: %s user --edit   (press Enter to keep each answer; it writes the settings again)\n" "$XX_PREFIX"
+  return 0
 }
 
 # _setup_next [rc]: the one thing to do after an install run.
@@ -233,6 +244,26 @@ _setup_have_identity() {
   ( unset XX_CALL XX_GRID XX_NAME_OP; id_load; id_valid_call "$XX_CALL" >/dev/null )
 }
 
+# _setup_winlink_password: optional, hidden; Enter skips. Stored with secret_set (the
+# value goes through a pipe, never a file, the log or the screen).
+_setup_winlink_password() {
+  local pw="" err rc=0
+  if secret_get winlink >/dev/null 2>&1; then return 0; fi
+  ui_note "Optional: if you have a Winlink account, type its password now so Winlink email (Pat) is ready to use. It is stored only on this computer, readable by you alone."
+  pw="$(ui_input "Winlink password (hidden; press Enter to skip)" --password)" || pw=""
+  if [ -z "$pw" ]; then
+    ui_note "Skipped. Add it any time with: $XX_PREFIX user --set-winlink-password"
+    return 0
+  fi
+  err="$(printf '%s\n' "$pw" | XX_UI=plain secret_set winlink 2>&1 >/dev/null)" || rc=$?
+  pw=""
+  if [ "$rc" -ne 0 ]; then
+    ui_note "The Winlink password could not be saved (${err##*Error: }). Add it later with: $XX_PREFIX user --set-winlink-password"
+    return 0
+  fi
+  ui_ok "Saved your Winlink password."
+}
+
 # _setup_identity: first run only (no user.conf): ask for callsign, grid and name.
 _setup_identity() {
   local call grid name="" conf="$XX_CONFIG_DIR/user.conf" existed=0
@@ -264,6 +295,7 @@ _setup_identity() {
   fi
   id_save || return 1
   ui_ok "Saved: $XX_CALL, grid $XX_GRID. Change them any time with: $XX_PREFIX user --edit"
+  _setup_winlink_password
 }
 
 # --------------------------------------------------------------- removal
@@ -310,18 +342,27 @@ _setup_keep_installed() {
   _ids=("${keep[@]}")
 }
 
+# _setup_remove_job <id> <dir>: method_remove with its output going to the log, and its
+# notes and failure reason saved in <dir> (notes, fail, fail.msg) for the screen.
+_setup_remove_job() {
+  ( export XX_NOTES_FILE="$2/notes" XX_FAIL_FILE="$2/fail"; method_remove "$1" )
+}
+
 # _setup_remove <ids…>: remove apps we installed. rc 0 ok, 1 refused, 3 a removal failed.
 _setup_remove() {
-  local id name rc=0
+  local id name rc=0 tmp line why
   _setup_remove_check "$@" || return 1
   log_mark_latest
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/${XX_PREFIX}-remove.XXXXXX")" \
+    || { ui_fail "Could not create a temporary folder, so nothing was removed. Check free disk space and retry."; return 3; }
   for id in "$@"; do
     name="$(_setup_name "$id")"
     if ! _setup_installed "$id"; then
       ui_skip "$name — not installed by $XX_PREFIX, so there is nothing to remove"
       continue
     fi
-    if ui_spin "Removing $name…" run_logged method_remove "$id"; then
+    rm -f "$tmp/notes" "$tmp/fail" "$tmp/fail.msg"
+    if ui_spin "Removing $name…" run_logged _setup_remove_job "$id" "$tmp"; then
       if state_del "$id"; then
         ui_ok "$name — removed"
       else
@@ -329,10 +370,19 @@ _setup_remove() {
         rc=3
       fi
     else
-      ui_fail "$name — could not be removed. See what went wrong with: $XX_PREFIX log"
+      why=""
+      [ ! -s "$tmp/fail.msg" ] || why="$(cat "$tmp/fail.msg")"
+      ui_fail "$name — could not be removed.${why:+ $why}"
+      printf '    Details: %s log\n' "$XX_PREFIX" >&2
       rc=3
     fi
+    if [ -s "$tmp/notes" ]; then
+      while IFS= read -r line; do
+        [ -z "$line" ] || ui_note "$line"
+      done < "$tmp/notes"
+    fi
   done
+  rm -rf "$tmp" || log_warn "Could not delete the temporary folder $tmp."
   return "$rc"
 }
 
@@ -492,9 +542,9 @@ _setup_menu() {
 # --------------------------------------------------------------- main
 
 cmd_main() {
-  local action="" arg="" force="" rc=0 a
-  local -a ids=()
-  _SETUP_FORCE=0
+  local action="" arg="" rc=0 a
+  local -a ids=() pf=()
+  _SETUP_REINSTALL=0
   while [ $# -gt 0 ]; do
     a=""
     case "$1" in
@@ -508,7 +558,8 @@ cmd_main() {
         fi
         a="${1#--}"; arg="$2"; shift ;;
       --yes) export XX_YES=1 ;;
-      --force) _SETUP_FORCE=1; force=--force ;;
+      --force) pf+=(--force) ;;
+      --reinstall) _SETUP_REINSTALL=1 ;;
       -h|--help) _setup_usage; return 0 ;;
       *) printf 'Unknown option: %s\n\n' "$1" >&2; _setup_usage >&2; return 2 ;;
     esac
@@ -543,7 +594,9 @@ cmd_main() {
 
   log_mark_latest
   ui_header "$XX_DISPLAY_NAME station setup"
-  if ! preflight_run ${force:+"$force"}; then
+  # Removing needs neither the internet nor free disk space.
+  [ "$action" != remove ] || pf+=(--remove)
+  if ! preflight_run "${pf[@]}"; then
     printf "Fix the problems above, then run '%s setup' again.\n" "$XX_PREFIX" >&2
     return 1
   fi

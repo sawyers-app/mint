@@ -16,14 +16,16 @@
 
 XX_FAIL_CLASS=""
 
-# method_fail <class> <plain-English message>: always returns 1.
+# method_fail <class> <plain-English message>: always returns 1. The class goes to
+# $XX_FAIL_FILE and the message to $XX_FAIL_FILE.msg (so a caller whose output went
+# to the log can still show the reason).
 method_fail() {
   local class="${1:-unknown}" msg="${2:-The install failed.}"
   log_error "$msg"
   XX_FAIL_CLASS="$class"
   if [ -n "${XX_FAIL_FILE:-}" ]; then
-    printf '%s\n' "$class" > "$XX_FAIL_FILE" \
-      || log_warn "Could not record the failure class in $XX_FAIL_FILE."
+    { printf '%s\n' "$class" > "$XX_FAIL_FILE" && printf '%s\n' "$msg" > "$XX_FAIL_FILE.msg"; } \
+      || log_warn "Could not record the failure in $XX_FAIL_FILE."
   fi
   return 1
 }
@@ -33,7 +35,7 @@ method_fail() {
 # its class, or class a bare non-zero return as unknown.
 _m_fail_reset() {
   XX_FAIL_CLASS=""
-  [ -z "${XX_FAIL_FILE:-}" ] || rm -f "$XX_FAIL_FILE"
+  [ -z "${XX_FAIL_FILE:-}" ] || rm -f "$XX_FAIL_FILE" "$XX_FAIL_FILE.msg"
 }
 
 _m_fail_finish() { # <what> <id> <rc>
@@ -65,30 +67,51 @@ _m_all_installed() {
   done
 }
 
-# _m_apt_sudo <args...>: run `sudo <args>` through run_logged; on failure classify
-# the new log lines (lock / interrupted dpkg / unknown package / other) and fail.
-_m_apt_sudo() {
-  local before=0 rc=0 out
+# _m_log_size: the log's size in bytes now (0 without a log).
+_m_log_size() {
+  local n=0
   if [ -n "${XX_LOG_FILE:-}" ]; then
-    before="$(wc -c < "$XX_LOG_FILE")" || before=0
-    before="${before//[[:space:]]/}"
+    n="$(wc -c < "$XX_LOG_FILE")" || n=0
   fi
+  printf '%s\n' "${n//[[:space:]]/}"
+}
+
+# _m_log_since <bytes>: what was written to the log after that point ("" on error).
+_m_log_since() {
+  [ -n "${XX_LOG_FILE:-}" ] || return 0
+  tail -c +"$(($1 + 1))" "$XX_LOG_FILE" || log_warn "Could not read back the log $XX_LOG_FILE."
+}
+
+# _m_is_net_error <text>: 0 when the text says the internet (or DNS) could not be reached.
+_m_is_net_error() {
+  case "$1" in
+    *"Temporary failure resolving"*|*"Temporary failure in name resolution"*|*"Failed to fetch"*|\
+    *"Could not resolve"*|*"Couldn't resolve"*|*"Network is unreachable"*) return 0 ;;
+  esac
+  return 1
+}
+
+_M_NET_FIX="Check your internet connection (open a web page to test it), then retry."
+
+# _m_apt_sudo <args...>: run `sudo <args>` through run_logged; on failure classify
+# the new log lines (lock / interrupted dpkg / network / unknown package / other) and fail.
+_m_apt_sudo() {
+  local before rc=0 out
+  before="$(_m_log_size)"
   run_logged sudo "$@" || rc=$?
   [ "$rc" -ne 0 ] || return 0
-  out=""
-  if [ -n "${XX_LOG_FILE:-}" ]; then
-    out="$(tail -c +"$((before + 1))" "$XX_LOG_FILE")" || out=""
+  out="$(_m_log_since "$before")"
+  if [[ "$out" == *"Could not get lock"* ]]; then
+    method_fail apt_lock "Another program is using the package system (apt is locked). Close Software Manager or Update Manager, wait a minute, then run the installer again."
+  elif [[ "$out" == *"dpkg was interrupted"* ]]; then
+    method_fail dpkg_interrupted "A previous package install was interrupted. Run 'sudo dpkg --configure -a' in a terminal, then run the installer again."
+  elif _m_is_net_error "$out"; then
+    method_fail network "The package manager could not download what it needs. $_M_NET_FIX"
+  elif [[ "$out" == *"Unable to locate package"* ]]; then
+    method_fail unsupported "Linux Mint could not find a package this app needs. It may not exist for your Mint release; skip it for now, or run 'sudo apt-get update' and retry."
+  else
+    method_fail dependency "The package manager could not finish (apt exit code $rc). Run 'sudo apt-get install -f' and retry; details are in the log (latest.log)."
   fi
-  case "$out" in
-    *"Could not get lock"*)
-      method_fail apt_lock "Another program is using the package system (apt is locked). Close Software Manager or Update Manager, wait a minute, then run the installer again." ;;
-    *"dpkg was interrupted"*)
-      method_fail dpkg_interrupted "A previous package install was interrupted. Run 'sudo dpkg --configure -a' in a terminal, then run the installer again." ;;
-    *"Unable to locate package"*)
-      method_fail unsupported "Linux Mint could not find a package this app needs. It may not exist for your Mint release; skip it for now, or run 'sudo apt-get update' and retry." ;;
-    *)
-      method_fail dependency "The package manager could not finish (apt exit code $rc). Run 'sudo apt-get install -f' and retry; details are in the log (latest.log)." ;;
-  esac
 }
 
 # _m_apt_refresh [force]: sudo apt-get update, at most once an hour (stamp file mtime).
@@ -114,6 +137,92 @@ _m_apt_ensure() {
     _m_pkg_installed "$p" || missing+=("$p")
   done
   [ "${#missing[@]}" -eq 0 ] || _m_apt_install "${missing[@]}"
+}
+
+# --- packages we added ------------------------------------------------------
+# Removing an app must never take software that was on the computer before us
+# (Linux Mint ships pipewire, for example). Installs record, per app, only the
+# packages that were missing beforehand, in $XX_STATE_DIR/pkgs/<id>; removal
+# takes only those, and only after apt shows nothing else would go with them.
+
+_m_pkgs_file() { printf '%s/pkgs/%s\n' "$XX_STATE_DIR" "$1"; }
+
+# _m_missing_pkgs <pkg>...: set the array _M_NEW to the ones not installed right now.
+_m_missing_pkgs() {
+  local p
+  _M_NEW=()
+  for p in "$@"; do
+    _m_pkg_installed "$p" || _M_NEW+=("$p")
+  done
+}
+
+# _m_pkgs_record <id> <name>...: add the names to the app's record (no duplicates).
+# A record that cannot be written only means a later removal leaves them installed.
+_m_pkgs_record() {
+  local id="$1" f p
+  shift
+  [ $# -gt 0 ] || return 0
+  f="$(_m_pkgs_file "$id")"
+  if ! mkdir -p "${f%/*}"; then
+    log_warn "Could not create ${f%/*}, so removing $id later will leave $* installed."
+    return 0
+  fi
+  for p in "$@"; do
+    if [ -f "$f" ] && grep -qxF -- "$p" "$f"; then continue; fi
+    if ! printf '%s\n' "$p" >> "$f"; then
+      log_warn "Could not write $f, so removing $id later will leave $p installed."
+      return 0
+    fi
+  done
+}
+
+# _m_apt_remove_ours <id> <pkg>...: remove the packages we added for <id>. The named
+# packages we did not add are left alone (and the user is told). Before anything is
+# removed, `apt-get -s remove` must show that nothing else would go with them.
+_m_apt_remove_ours() {
+  local id="$1" f name p sim extra bases=" "
+  local -a ours=() gone=() kept=()
+  shift
+  name="$(_m_name "$id")" || return 1
+  f="$(_m_pkgs_file "$id")"
+  if [ -s "$f" ] && ! mapfile -t ours < "$f"; then
+    method_fail unknown "Could not read $f, so nothing was removed. Check its permissions and retry."
+    return 1
+  fi
+  for p in "$@"; do
+    [[ " ${ours[*]} " == *" $p "* ]] || kept+=("$p")
+  done
+  if [ "${#kept[@]}" -gt 0 ]; then
+    ui_note "$name: ${kept[*]} — these were already on your system, so they were left alone."
+  fi
+  for p in "${ours[@]}"; do
+    [ -n "$p" ] || continue
+    if ! cat_valid_words apt "$p"; then
+      method_fail unsupported "The list of packages added for $name ($f) has an unsafe entry ('$p'), so nothing was removed. Delete that file and remove $name with Software Manager."
+      return 1
+    fi
+    if _m_pkg_installed "$p"; then
+      gone+=("$p")
+      bases+="${p%%:*} "
+    fi
+  done
+  if [ "${#gone[@]}" -eq 0 ]; then
+    rm -f "$f" || log_warn "Could not delete $f; it is only a list and can be deleted by hand."
+    return 0
+  fi
+  if ! sim="$(LC_ALL=C apt-get -s remove "${gone[@]}" 2>>"${XX_LOG_FILE:-/dev/null}")"; then
+    method_fail dependency "Could not check what removing $name would take with it (apt-get -s remove failed), so nothing was removed. Fix: run 'sudo apt-get install -f', then retry; details are in the log (latest.log)."
+    return 1
+  fi
+  log_info "apt simulation for removing $id: $(printf '%s\n' "$sim" | grep -c '^Remv ') package(s)"
+  extra="$(printf '%s\n' "$sim" | XX_M_KEEP="$bases" awk '
+    $1 == "Remv" { n = $2; sub(/:.*/, "", n); if (index(ENVIRON["XX_M_KEEP"], " " n " ") == 0) printf "%s ", $2 }')"
+  if [ -n "$extra" ]; then
+    method_fail dependency "Removing $name would also remove other software that needs it: ${extra% }. Nothing was removed. Fix: keep $name, or check that list and remove it yourself with: sudo apt-get remove ${gone[*]}"
+    return 1
+  fi
+  _m_apt_sudo apt-get remove -y "${gone[@]}" || return 1
+  rm -f "$f" || log_warn "Could not delete $f; it is only a list and can be deleted by hand."
 }
 
 # _m_ensure_i386 <id>: when i386=yes, add the architecture once (journaled), then refresh.
@@ -264,7 +373,9 @@ m_apt_install() {
   local pkgs
   pkgs="$(_m_pkgs "$1")" || return 1
   _m_words "$pkgs"
-  _m_apt_install "${_M_WORDS[@]}"
+  _m_missing_pkgs "${_M_WORDS[@]}"
+  _m_apt_install "${_M_WORDS[@]}" || return 1
+  _m_pkgs_record "$1" "${_M_NEW[@]}"
 }
 
 m_apt_check() {
@@ -279,22 +390,27 @@ m_apt_remove() {
   local pkgs
   pkgs="$(_m_pkgs "$1")" || return 1
   _m_words "$pkgs"
-  _m_apt_sudo apt-get remove -y "${_M_WORDS[@]}"
+  _m_apt_remove_ours "$1" "${_M_WORDS[@]}"
 }
 
 # --- deb ------------------------------------------------------------------
 
 m_deb_install() {
-  local id="$1" dir base old rc=0
+  local id="$1" dir base old rc=0 pkg
+  pkg="$(cat_get "$id" pkg)" || return 1
+  [ -z "$pkg" ] || pkg="$(_m_pkgs "$id")" || return 1
   _m_fetch "$id" || return 1
   dir="$(dirname "$_M_FILE")"
   base="$(basename "$_M_FILE")"
   _m_apt_refresh || return 1
+  _m_words "$pkg"
+  _m_missing_pkgs "${_M_WORDS[@]}"
   old="$PWD"
   cd "$dir" || { method_fail dependency "Could not open the download folder $dir."; return 1; }
   _m_apt_sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "./$base" || rc=$?
   cd "$old" || log_warn "Could not return to $old."
-  return "$rc"
+  [ "$rc" -eq 0 ] || return "$rc"
+  _m_pkgs_record "$id" "${_M_NEW[@]}"
 }
 
 # Generic deb/appimage/tarball/script check (ruling R2): dpkg-query on pkg, else command -v bin.
@@ -328,7 +444,7 @@ m_deb_remove() {
   fi
   pkg="$(_m_pkgs "$1")" || return 1
   _m_words "$pkg"
-  _m_apt_sudo apt-get remove -y "${_M_WORDS[@]}"
+  _m_apt_remove_ours "$1" "${_M_WORDS[@]}"
 }
 
 # --- apt-repo -------------------------------------------------------------
@@ -406,24 +522,48 @@ m_apt_repo_install() {
   rm -rf "$workdir"
   _m_apt_refresh force || return 1
   _m_words "$pkgs"
-  _m_apt_sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "${_M_WORDS[@]}"
+  _m_missing_pkgs "${_M_WORDS[@]}"
+  _m_apt_sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "${_M_WORDS[@]}" || return 1
+  _m_pkgs_record "$id" "${_M_NEW[@]}"
 }
 
 m_apt_repo_check() { m_apt_check "$1"; }
-m_apt_repo_remove() { m_apt_remove "$1"; }
+
+# Packages first (only ours); then the software source and key we added (journaled).
+m_apt_repo_remove() {
+  local apt="${XX_APT_DIR:-/etc/apt}"
+  m_apt_remove "$1" || return 1
+  if ! { journal_file_uninstall install "$apt/sources.list.d/$1.sources" \
+      && journal_file_uninstall install "$apt/keyrings/$1.gpg"; }; then
+    method_fail unknown "$(_m_name "$1") was removed, but its software source in $apt could not be. Check that sudo works ('sudo -v') and retry."
+    return 1
+  fi
+  # The removed source's package list is still cached: refresh it on the next install.
+  rm -f "$XX_STATE_DIR/apt-updated" || log_warn "Could not delete $XX_STATE_DIR/apt-updated; run 'sudo apt-get update' once."
+}
 
 # --- flatpak --------------------------------------------------------------
 
 m_flatpak_install() {
-  local id="$1" pkg
+  local id="$1" pkg had=0 before
   pkg="$(_m_pkgs "$id" flatpak)" || return 1
   command -v flatpak >/dev/null 2>&1 || _m_apt_ensure flatpak || return 1
   if ! flatpak remotes --user --columns=name 2>>"${XX_LOG_FILE:-/dev/null}" | grep -qx flathub; then
     run_logged flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo \
       || { method_fail network "Could not add the Flathub app store. Check your internet connection and retry."; return 1; }
   fi
-  run_logged flatpak install --user -y --noninteractive flathub "$pkg" \
-    || { method_fail dependency "Flatpak could not install $(_m_name "$id"). Check your internet connection and retry; details are in the log (latest.log)."; return 1; }
+  # Already there before us: never ours to remove later.
+  if run_logged flatpak info --user "$pkg"; then had=1; fi
+  before="$(_m_log_size)"
+  if ! run_logged flatpak install --user -y --noninteractive flathub "$pkg"; then
+    if _m_is_net_error "$(_m_log_since "$before")"; then
+      method_fail network "Flatpak could not download $(_m_name "$id"). $_M_NET_FIX"
+    else
+      method_fail dependency "Flatpak could not install $(_m_name "$id"). Retry; details are in the log (latest.log)."
+    fi
+    return 1
+  fi
+  [ "$had" = 1 ] || _m_pkgs_record "$id" "$pkg"
 }
 
 m_flatpak_check() {
@@ -434,10 +574,16 @@ m_flatpak_check() {
 }
 
 m_flatpak_remove() {
-  local pkg
+  local pkg f
   pkg="$(_m_pkgs "$1" flatpak)" || return 1
+  f="$(_m_pkgs_file "$1")"
+  if [ ! -s "$f" ] || ! grep -qxF -- "$pkg" "$f"; then
+    ui_note "$(_m_name "$1"): $pkg — this was already on your system, so it was left alone."
+    return 0
+  fi
   run_logged flatpak uninstall --user -y --noninteractive "$pkg" \
     || { method_fail dependency "Flatpak could not remove $(_m_name "$1"). Retry, or run 'flatpak uninstall --user $pkg'."; return 1; }
+  rm -f "$f" || log_warn "Could not delete $f; it is only a list and can be deleted by hand."
 }
 
 # --- appimage -------------------------------------------------------------
@@ -544,12 +690,19 @@ m_tarball_remove() {
 # --- pipx -----------------------------------------------------------------
 
 m_pipx_install() {
-  local id="$1" pkg ver
+  local id="$1" pkg ver before
   pkg="$(_m_pkgs "$id" pipx)" || return 1
   ver="$(_m_ver "$id")" || return 1
   command -v pipx >/dev/null 2>&1 || _m_apt_ensure pipx || return 1
-  run_logged pipx install "$pkg==$ver" \
-    || { method_fail dependency "pipx could not install $(_m_name "$id"). Check your internet connection and retry; details are in the log (latest.log)."; return 1; }
+  before="$(_m_log_size)"
+  if ! run_logged pipx install "$pkg==$ver"; then
+    if _m_is_net_error "$(_m_log_since "$before")"; then
+      method_fail network "pipx could not download $(_m_name "$id"). $_M_NET_FIX"
+    else
+      method_fail dependency "pipx could not install $(_m_name "$id"). Retry; details are in the log (latest.log)."
+    fi
+    return 1
+  fi
 }
 
 m_pipx_check() {
@@ -698,26 +851,14 @@ m_script_remove() {
 
 # --- manual ---------------------------------------------------------------
 
+# Manual apps are downloaded by the user, so installing never prompts (runner jobs
+# have no keyboard). The runner lists the hint under "Things to do next" instead of
+# calling this; a direct call just reports the hint as a skip.
 m_manual_install() {
-  local id="$1" hint name ans dest
+  local id="$1" hint name
   hint="$(cat_get "$id" hint)" || return 1
   name="$(_m_name "$id")" || return 1
-  ui_note "$name: $hint"
-  ans="$(ui_input "Full path to the file you downloaded (leave empty to skip $name)")" || ans=""
-  if [ -z "$ans" ]; then
-    method_fail user_skipped "Skipped $name: no file was given. Run the installer again when you have downloaded it."
-    return 1
-  fi
-  ans="${ans/#\~/$HOME}"
-  if [ ! -f "$ans" ]; then
-    method_fail user_skipped "Skipped $name: '$ans' is not a file. Check the path and run the installer again."
-    return 1
-  fi
-  dest="$XX_CACHE_DIR/downloads"
-  if ! { mkdir -p "$dest" && cp -f "$ans" "$dest/"; }; then
-    method_fail disk_full "Could not copy $ans into $dest. Check free disk space and retry."
-    return 1
-  fi
+  method_fail user_skipped "$name is installed by hand: $hint"
 }
 
 m_manual_check() {
@@ -775,7 +916,10 @@ m_bookmark_install() {
   note="$XX_STATE_DIR/bookmarks-note"
   if [ ! -f "$note" ]; then
     ui_note "Bookmarks saved to $f. In Firefox, import them once: Bookmarks > Manage Bookmarks > Import and Backup > Import Bookmarks from HTML."
-    : > "$note" || log_warn "Could not write $note; the import note may show again."
+    # Marked shown only once it reached the user: kept for the run summary, or on a terminal.
+    if ui_notes_captured || [ -t 1 ]; then
+      : > "$note" || log_warn "Could not write $note; the import note may show again."
+    fi
   fi
 }
 
