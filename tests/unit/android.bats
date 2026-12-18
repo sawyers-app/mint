@@ -14,12 +14,15 @@ setup() {
   export DPKG_STUB_INSTALLED="adb android-sdk-platform-tools-common qrencode"
   P="$BATS_TEST_TMPDIR/phone"
   mkdir -p "$P"
-  ST="$XDG_STATE_HOME/amrron/android/STUB0001"
+  ST="$(sdir STUB0001)"
   FILES="$BATS_TEST_TMPDIR/Android"
   mkdir -p "$FILES"
 }
 
 android() { "$REPO_ROOT/bin/dispatch" android "$@"; }
+
+# sdir <serial>: the phone's state folder (named by the serial's sha256, never by the serial).
+sdir() { printf '%s/amrron/android/%s\n' "$XDG_STATE_HOME" "$(printf '%s' "$1" | sha256sum | cut -c1-64)"; }
 
 # A Moto G Power 2026 that finished setup through the bypass and has USB debugging on.
 moto_phone() {
@@ -155,7 +158,8 @@ snapshot() { run -0 android --step snapshot; }
   moto_phone
   printf 'AAA1\tdevice\nBBB2\tdevice\n' > "$P/devices"
   run -0 android --step snapshot --serial BBB2
-  [ -f "$XDG_STATE_HOME/amrron/android/BBB2/packages-before.txt" ]
+  [ -f "$(sdir BBB2)/packages-before.txt" ]
+  grep -qx BBB2 "$(sdir BBB2)/serial"
   run -1 grep -E '^adb shell' "$STUB_LOG"
   grep -q '^adb -s BBB2 shell' "$STUB_LOG"
 }
@@ -606,4 +610,67 @@ atak_on_phone() {  # <versionName>
   f="$REPO_ROOT/Android/obtainium-presets.json"
   [ -f "$f" ] || skip "Android/ is not copied into the test container"
   jq -e '(.apps | length) > 0 and (has("settings") | not)' "$f"
+}
+
+# --- hostile serials and the ATAK signature ----------------------------------------------
+
+@test "device: a hostile auto-detected serial is refused and nothing is created outside the state folder" {
+  moto_phone
+  printf '../../evil\tdevice\n' > "$P/devices"
+  run -1 android --step snapshot
+  [[ "$output" == *"Fix:"* ]]
+  [ ! -e "$XDG_STATE_HOME/evil" ]
+  [ ! -e "$XDG_STATE_HOME/amrron/evil" ]
+  run -1 grep -q '^adb -s' "$STUB_LOG"
+}
+
+@test "device: a serial with a slash, or '..', is refused" {
+  moto_phone
+  printf 'a/b\tdevice\n' > "$P/devices"
+  run -1 android --step snapshot
+  run -1 grep -q '^adb -s' "$STUB_LOG"
+  run -2 android --step snapshot --serial ..
+}
+
+@test "status: shows the readable serial kept inside the hashed folder" {
+  moto_phone
+  snapshot
+  [ "$(cat "$ST/serial")" = STUB0001 ]
+  run -0 android --status
+  [[ "$output" == *"Phone STUB0001"* ]]
+}
+
+atak_apk() {
+  moto_phone
+  printf 'x' > "$FILES/ATAK-CIV-5.6.0-civ-release.apk"
+  printf 'ATAK-CIV-5.6.0-civ-release.apk\tcom.atakmap.app.civ\n' > "$P/apkmap"
+}
+
+@test "atak: the APK's signature is verified and its signing-cert SHA-256 recorded before install" {
+  atak_apk
+  run -0 android --step atak --files "$FILES" < /dev/null
+  [[ "$output" == *"5a5a5a5a"* ]]
+  grep -q 'apksigner verify --print-certs .*ATAK-CIV-5.6.0-civ-release.apk' "$STUB_LOG"
+  grep -q '5a5a5a5a' "$ST/atak-cert.txt"
+  a="$(grep -n '^apksigner' "$STUB_LOG" | head -n1 | cut -d: -f1)"
+  b="$(grep -n 'install -r .*ATAK-CIV' "$STUB_LOG" | head -n1 | cut -d: -f1)"
+  [ "$a" -lt "$b" ]
+}
+
+@test "atak: a bad signature -> ATAK is not installed" {
+  atak_apk
+  export APKSIGNER_STUB_RC=1
+  run -1 android --step atak --files "$FILES" < /dev/null
+  [[ "$output" == *"Fix:"* ]]
+  run -1 grep -q 'install -r .*ATAK-CIV' "$STUB_LOG"
+}
+
+@test "atak: apksigner missing and the offer declined -> refused with the fix" {
+  atak_apk
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  for c in "$REPO_ROOT"/tests/stubs/*; do [ "${c##*/}" = apksigner ] || ln -sf "$c" "$BATS_TEST_TMPDIR/bin/"; done
+  PATH="$BATS_TEST_TMPDIR/bin:/usr/bin:/bin"
+  run -1 android --step atak --files "$FILES" < <(printf 'n\n')
+  [[ "$output" == *"apksigner"* ]]
+  run -1 grep -q 'install -r .*ATAK-CIV' "$STUB_LOG"
 }

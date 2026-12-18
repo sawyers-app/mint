@@ -5,7 +5,7 @@
 # dedicated radio phone, step by step, from this Linux computer over ADB. Sourced by
 # bin/dispatch. Each step can be run again on its own (--step <name>); a plain run
 # picks up where the connected phone left off. Phone-side state is per serial number
-# under $XX_STATE_DIR/android/<serial>/ (see lib/android.sh).
+# under $XX_STATE_DIR/android/<sha256 of serial>/ (see lib/android.sh).
 #
 # Based on the AmRRON BTech UV-Pro Basic User's Guide v1.3, Appendix A (Tango-Bravo 14,
 # https://gitlab.com/amrron/btech-uv-pro-guide) and the maintainer's Moto G Power 2026
@@ -433,6 +433,35 @@ _android_push() {
   return 1
 }
 
+# _android_atak_signature <apk>: verify the APK's signature with apksigner and record its
+# signing-certificate SHA-256 in $AND_DIR/atak-cert.txt. Google Play (and Aurora Store)
+# can only update the app later if Play's ATAK-CIV is signed with the same certificate.
+_android_atak_signature() {
+  local apk="$1" out rc=0 cert
+  if ! command -v apksigner >/dev/null 2>&1; then
+    if ui_confirm "Install apksigner (Android's signature checker) to check the ATAK APK before it goes on the phone?" --default-yes; then
+      run_install apksigner || { and_fail "apksigner did not install (see above)." "Run: sudo apt install apksigner   then: ${XX_PREFIX} android --step atak"; return 1; }
+    else
+      and_fail "The ATAK APK's signature cannot be checked without apksigner, so ATAK was not installed." \
+        "Run: sudo apt install apksigner   then: ${XX_PREFIX} android --step atak"
+      return 1
+    fi
+  fi
+  out="$(apksigner verify --print-certs "$apk" 2>&1)" || rc=$?
+  _log_write CMD "apksigner verify --print-certs $apk (exit $rc)"
+  cert="$(printf '%s\n' "$out" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' | head -n 1)"
+  if [ "$rc" -ne 0 ] || [[ ! "$cert" =~ ^[0-9a-fA-F]{64}$ ]]; then
+    log_info "apksigner said: ${out//$'\n'/ }"
+    and_fail "${apk##*/} failed its signature check, so it was not installed. It may be damaged or altered." \
+      "Download ATAK-CIV again from tak.gov or Google Play, put it in $AND_FILES, then run: ${XX_PREFIX} android --step atak"
+    return 1
+  fi
+  printf '%s\t%s\t%s\n' "${apk##*/}" "$cert" "$(date +%s)" >> "$AND_DIR/atak-cert.txt" \
+    || { log_error "Could not write $AND_DIR/atak-cert.txt. Check free disk space."; return 1; }
+  ui_ok "Signature checked. Signing certificate SHA-256: $cert"
+  ui_note "Recorded in $AND_DIR/atak-cert.txt. Google Play or Aurora Store can update this ATAK only if their ATAK-CIV carries the same certificate."
+}
+
 # _android_uvcore: offer the UV-CORE plugin (BTECH UV-PRO radio) when ATAK is 5.6.x.
 _android_uvcore() {
   local ver apk rc=0
@@ -475,6 +504,7 @@ _step_atak() {
         "     $AND_FILES   then run: ${XX_PREFIX} android --step atak --files \"$AND_FILES\"" >&2
       return 3
     fi
+    _android_atak_signature "$apk" || return 1
     if ! _android_install_apk "$apk" "ATAK-CIV (${apk##*/})" || ! and_has_pkg "$AND_ATAK_PKG"; then
       and_fail "ATAK-CIV did not install on the phone." "Check that ${apk##*/} is the ATAK-CIV APK, then run: ${XX_PREFIX} android --step atak"
       return 1
@@ -628,7 +658,7 @@ _android_status() {
   for d in "$XX_STATE_DIR"/android/*/; do
     [ -d "$d" ] || continue
     any=1
-    printf 'Phone %s:\n' "$(basename "$d")"
+    printf 'Phone %s:\n' "$(head -n 1 "$d/serial" 2>/dev/null || basename "$d")"
     for s in $AND_PHONE_STEPS; do
       if [ -f "$d/steps" ] && grep -qxF -- "$s" "$d/steps"; then printf '  ✓ %s\n' "$s"; else printf '  · %s\n' "$s"; fi
     done
@@ -645,8 +675,8 @@ _android_guided() {
   list="$(and_devices 2>/dev/null)" || list=""
   if [ "$(printf '%s\n' "$list" | grep -c "$(printf '\t')device$" || [ $? -eq 1 ])" -eq 1 ] && [ -z "${AND_WANT_SERIAL:-}" ]; then
     s="$(printf '%s\n' "$list" | awk -F'\t' '$2 == "device" { print $1 }')"
-    if [ -s "$XX_STATE_DIR/android/$s/steps" ]; then
-      AND_SERIAL="$s"; AND_DIR="$XX_STATE_DIR/android/$s"
+    if and_valid_serial "$s" && [ -s "$(and_serial_dir "$s")/steps" ]; then
+      and_use_serial "$s" || return 1
       for s in $AND_PHONE_STEPS; do
         and_step_done "$s" || { start="$s"; break; }
       done

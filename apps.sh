@@ -450,6 +450,13 @@ app qrencode \
   desc="Draws QR codes in the terminal. amrron android uses it to show the phone setup code." \
   note="Installed by amrron android when it is needed."
 
+# source: https://packages.ubuntu.com/noble/apksigner
+app apksigner \
+  name="APK signature checker" cat=utilities platform=none easy=no \
+  method=apt pkg=apksigner bin=apksigner \
+  desc="Checks an Android app's signature. amrron android uses it before installing ATAK from a file." \
+  note="Installed by amrron android when it is needed. It brings Java with it."
+
 # source: https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/releases/tag/v1.3.1
 app uad-ng \
   name="Universal Android Debloater" cat=utilities platform=none easy=yes deps="adb" \

@@ -3,7 +3,9 @@
 # Android helpers for `amrron android`: one phone over ADB, its package lists, the
 # debloat plan and its undo. Sourced by cmd/android.sh (after core, ui, download).
 #
-# Per-phone files live in $XX_STATE_DIR/android/<serial>/ (AND_DIR):
+# Per-phone files live in $XX_STATE_DIR/android/<sha256 of serial>/ (AND_DIR):
+#   serial                the phone's serial, as adb reports it
+#   atak-cert.txt         signing-certificate SHA-256 of the ATAK-CIV APK that was installed
 #   steps                 finished steps, one name per line
 #   build.txt model.txt   build fingerprint and model at the starting state
 #   packages-before.txt   packages for user 0 at the starting state (never overwritten)
@@ -59,7 +61,33 @@ and_fail() {
 }
 
 and_valid_pkg() { [[ "${1:-}" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$ ]]; }
-and_valid_serial() { [[ "${1:-}" =~ ^[A-Za-z0-9._:-]+$ ]]; }
+# and_valid_serial <serial>: the one check for every serial, typed or reported by adb.
+and_valid_serial() {
+  case "${1:-}" in ''|.|..|*/*) return 1 ;; esac
+  [[ "$1" =~ ^[A-Za-z0-9._:-]+$ ]]
+}
+
+# and_serial_dir <serial>: the phone's state folder. Named by the serial's sha256, so
+# nothing in the path comes from the device; the readable serial is kept in <dir>/serial.
+and_serial_dir() {
+  local h
+  h="$(printf '%s' "$1" | sha256sum)" || return 1
+  printf '%s/android/%s\n' "$XX_STATE_DIR" "${h%% *}"
+}
+
+# and_use_serial <serial>: validate, then set AND_SERIAL and AND_DIR (created).
+and_use_serial() {
+  if ! and_valid_serial "$1"; then
+    and_fail "The phone reported a serial number that cannot be used safely: '$1'." \
+      "Unplug other Android devices and network ADB connections (adb disconnect), plug the phone in by USB, then run the command again."
+    return 1
+  fi
+  AND_SERIAL="$1"
+  AND_DIR="$(and_serial_dir "$1")" || { log_error "Could not compute the phone's folder name."; return 1; }
+  mkdir -p "$AND_DIR" || { log_error "Could not create $AND_DIR. Check free disk space."; return 1; }
+  [ -f "$AND_DIR/serial" ] || printf '%s\n' "$1" > "$AND_DIR/serial" \
+    || { log_error "Could not write to $AND_DIR. Check free disk space."; return 1; }
+}
 
 # _and_list_file <file>: the package names in a list file (comments and blanks dropped).
 _and_list_file() {
@@ -106,9 +134,7 @@ and_connect() {
       fi
     fi
     if [ "$state" = device ]; then
-      AND_SERIAL="${want:-$found}"
-      AND_DIR="$XX_STATE_DIR/android/$AND_SERIAL"
-      mkdir -p "$AND_DIR" || { log_error "Could not create $AND_DIR. Check free disk space."; return 1; }
+      and_use_serial "${want:-$found}" || return 1
       log_info "Using phone $AND_SERIAL"
       return 0
     fi
