@@ -8,7 +8,7 @@ setup() {
   source "$REPO_ROOT/lib/brand.sh"
   source "$REPO_ROOT/lib/core.sh"
   local _lib
-  for _lib in ui state journal download catalog methods preflight runner identity; do
+  for _lib in ui state journal download catalog methods preflight runner identity template radio modes harden; do
     source "$REPO_ROOT/lib/$_lib.sh"
   done
   xx_paths_init
@@ -178,8 +178,7 @@ write_radio_conf() { # extra lines…
 
 @test "doctor: active mode units are checked, an inactive one fails" {
   load_cmd doctor
-  write_radio_conf
-  declare -gA MODE_UNITS=([js8]="rigctld")
+  write_radio_conf 'XX_PTT_METHOD=cat'
   printf 'js8\n' > "$XX_STATE_DIR/mode"
   run -0 cmd_main
   grep -q "^systemctl --user is-active ${XX_PREFIX}-rigctld.service" "$STUB_LOG"
