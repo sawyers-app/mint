@@ -1,0 +1,7 @@
+# Installed by the radio setup (amrron radio). Gives the radio's own USB computer-control (CAT)
+# port a fixed name, /dev/radio-cat, that stays the same across unplugging and replugging.
+# Template: @MATCH@ is filled in with the radio's USB vendor/product id, serial number and the
+# interface number of its CAT port.
+# Remove with: amrron radio --undo
+SUBSYSTEM=="tty", SUBSYSTEMS=="usb", IMPORT{builtin}="usb_id"
+SUBSYSTEM=="tty", @MATCH@, SYMLINK+="radio-cat"

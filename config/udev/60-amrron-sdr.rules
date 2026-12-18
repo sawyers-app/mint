@@ -1,0 +1,10 @@
+# Installed by the radio setup. Lets members of the plugdev group (and the person at the
+# desktop) use SDR receivers without sudo. Remove with: amrron radio --undo
+# Ids: linux-usb.org usb.ids, and the upstream rules files they come from:
+#   RTL-SDR  0bda:2832 RTL2832U, 0bda:2838 RTL2838   (osmocom rtl-sdr rtl-sdr.rules)
+#   HackRF   1d50:6089 HackRF One                    (greatscottgadgets hackrf 53-hackrf.rules)
+#   Airspy   1d50:60a1 Airspy R2 / Mini              (airspyone_host 52-airspy.rules)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2832", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2838", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="6089", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="60a1", GROUP="plugdev", MODE="0660", TAG+="uaccess"

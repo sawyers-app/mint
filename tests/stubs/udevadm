@@ -1,0 +1,11 @@
+#!/bin/bash
+# udevadm stub: logs argv. `udevadm info -q property -n <path>` prints the file
+# $UDEVADM_STUB_DIR/<basename of path> (rc 1 when there is none); everything else exits 0.
+printf 'udevadm %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+if [ "${1:-}" = info ]; then
+  dev="${*: -1}"
+  f="${UDEVADM_STUB_DIR:-/nonexistent}/${dev##*/}"
+  [ -f "$f" ] || { echo "Unknown device \"$dev\": No such device" >&2; exit 1; }
+  cat "$f"
+fi
+exit 0
