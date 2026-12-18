@@ -1,0 +1,8 @@
+# Written by `@PREFIX@ grid --gps-time`; the original is put back by `@PREFIX@ grid --gps-time-off`.
+# gpsd starts at boot on this one GPS (named by /dev/serial/by-id, so it survives replugging)
+# and keeps reading it (-n) so chrony always has the time. USBAUTO="false" stops gpsd's hotplug
+# from grabbing other USB serial ports: the radio's CAT port belongs to rigctld alone.
+START_DAEMON="true"
+USBAUTO="false"
+DEVICES="@DEVICE@"
+GPSD_OPTIONS="-n"

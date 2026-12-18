@@ -1,0 +1,13 @@
+Caps dump for model: 2031
+Model name:	TS-590S
+Mfg name:	Kenwood
+Hamlib version:	Hamlib 4.7.2 2025-01-01T00:00:00Z SHA=fixture
+Backend version:	20241223.0
+Backend copyright:	LGPL
+Backend status:	Stable
+Rig type:	Transceiver
+PTT type:	Rig capable
+DCD type:	Rig capable
+Port type:	Network link
+Write delay: 5mS, timeout 1000mS, 5 retries
+Post write delay: 10mS

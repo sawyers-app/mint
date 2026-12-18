@@ -22,8 +22,8 @@ _journal_check() {
 
 _journal_check_scope() {
   case "${1:-}" in
-    radio|harden|install|vara) return 0 ;;
-    *) log_error "Journal: unknown scope '${1:-}'. Use radio, harden, install, or vara."; return 2 ;;
+    radio|harden|install|vara|gps) return 0 ;;
+    *) log_error "Journal: unknown scope '${1:-}'. Use radio, harden, install, vara, or gps."; return 2 ;;
   esac
 }
 
@@ -166,6 +166,24 @@ journal_file_uninstall() {
   IFS=$'\t' read -r _ _ _ a1 a2 <<< "$line"
   _journal_undo_one file "$a1" "$a2" \
     || { log_error "Could not restore $dest. Fix the problem (see latest.log) and retry."; return 1; }
+  _journal_remove_line "$line"
+}
+
+# journal_cmd_uninstall <scope> <do-cmd>: undo one journal_cmd row (the first of that scope
+# with that do-cmd): run its undo-cmd, then drop the row. No such row: nothing to do (rc 0).
+# A failing undo keeps the row (rc 1), so it can be retried.
+journal_cmd_uninstall() {
+  local scope="${1:-}" do_cmd="${2:-}" f line a1 a2
+  _journal_check_scope "$scope" || return 2
+  _journal_check "$do_cmd" || return 2
+  f="$(_journal_file)"
+  [ -f "$f" ] || return 0
+  line="$(XX_J_S="$scope" XX_J_A1="$do_cmd" awk -F'\t' '$2 == ENVIRON["XX_J_S"] && $3 == "cmd" && $4 == ENVIRON["XX_J_A1"] { print; exit }' "$f")" \
+    || { log_error "Could not read the journal. Retry."; return 1; }
+  [ -n "$line" ] || return 0
+  IFS=$'\t' read -r _ _ _ a1 a2 <<< "$line"
+  _journal_undo_one cmd "$a1" "$a2" \
+    || { log_error "Could not undo: $a1. Fix the problem (see latest.log) and retry."; return 1; }
   _journal_remove_line "$line"
 }
 

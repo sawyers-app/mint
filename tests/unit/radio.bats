@@ -32,7 +32,7 @@ setup() {
 
 # fake_serial <by-id name> <vid> <pid> <serial> <ifnum> [ID_PATH]
 fake_serial() {
-  ln -s ../../ttyUSB9 "$XX_SERIAL_BYID_DIR/$1"
+  ln -s /dev/null "$XX_SERIAL_BYID_DIR/$1"   # a character device, like a real tty
   {
     printf 'ID_VENDOR_ID=%s\nID_MODEL_ID=%s\nID_USB_INTERFACE_NUM=%s\n' "$2" "$3" "$5"
     [ -z "$4" ] || printf 'ID_SERIAL_SHORT=%s\n' "$4"
@@ -63,18 +63,27 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
 # ---- profiles ----
 
 @test "every radio profile loads and has the required keys" {
-  local p k n=0
-  for p in ft-891 ic-7300 ic-705 ic-9700 anytone baofeng other; do
-    [ -f "$REPO_ROOT/radios/$p.conf" ]
+  local p k f n=0 listed
+  listed=" $(radio_list_profiles | cut -f1 | tr '\n' ' ') "
+  for f in "$REPO_ROOT"/radios/*.conf; do
+    p="${f##*/}"; p="${p%.conf}"
+    case "$p" in iface-*) continue ;; esac
+    [[ "$listed" == *" $p "* ]] || { echo "$p is not in radio_list_profiles"; return 1; }
     for k in NAME RIG_MODEL BAUD CAT NOTE HANDSHAKE; do
       radio_profile_get "$p" "$k" >/dev/null || { echo "$p lacks $k"; return 1; }
     done
     [[ "$(radio_profile_get "$p" RIG_MODEL)" =~ ^[1-9][0-9]*$ ]]
     case "$(radio_profile_get "$p" CAT)" in yes|no) ;; *) echo "$p CAT"; return 1 ;; esac
     case " 4800 9600 19200 38400 57600 115200 " in *" $(radio_profile_get "$p" BAUD) "*) ;; *) echo "$p BAUD"; return 1 ;; esac
+    case "$(radio_profile_get "$p" CAT_VIA)" in ''|usb|iface) ;; *) echo "$p CAT_VIA"; return 1 ;; esac
+    if [ "$(radio_profile_get "$p" CAT)" = yes ] && [ "$(radio_profile_get "$p" CAT_VIA)" != iface ]; then
+      radio_profile_get "$p" CAT_USB >/dev/null || { echo "$p lacks CAT_USB"; return 1; }
+    fi
     n=$((n + 1))
   done
-  [ "$n" -eq 7 ]
+  [ "$n" -eq 23 ]
+  [ "$(radio_list_profiles | wc -l | tr -d ' ')" -eq 23 ]
+  [ "$(radio_list_profiles | tail -n 1 | cut -f1)" = other ]
   run radio_list_profiles
   assert_success
   assert_line --partial "ft-891"
@@ -106,6 +115,42 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   [ "$(radio_profile_get ft-891 HANDSHAKE)" = None ]
   [ "$(radio_profile_get ic-7300 FLRIG_RIG)" = "IC-7300" ]
   grep -q 'riglist.h' "$REPO_ROOT/radios/ft-891.conf"
+}
+
+@test "Phase 1.1 radios: Hamlib 4.7.2 model number, Hamlib's top serial rate, flrig name, CAT path" {
+  # model = include/hamlib/riglist.h RIG_MAKE_MODEL(backend, n); baud = the rig caps'
+  # serial_rate_max (rigs/yaesu, rigs/icom, rigs/kenwood/k3.c); flrig = src/rigs/*/<rig>.cxx name_.
+  local p model baud flrig via iface
+  while read -r p model baud flrig via; do
+    [ "$(radio_profile_get "$p" RIG_MODEL)" = "$model" ] || { echo "$p model"; return 1; }
+    [ "$(radio_profile_get "$p" BAUD)" = "$baud" ] || { echo "$p baud"; return 1; }
+    [ "$(radio_profile_get "$p" FLRIG_RIG)" = "$flrig" ] || { echo "$p flrig"; return 1; }
+    [ "$(radio_profile_get "$p" CAT)" = yes ] || { echo "$p CAT"; return 1; }
+    [ "$(radio_profile_get "$p" HANDSHAKE)" = None ] || { echo "$p handshake"; return 1; }
+    [ "$(radio_profile_get "$p" CAT_VIA || echo usb)" = "$via" ] || { echo "$p CAT_VIA"; return 1; }
+    [ "$(radio_profile_get "$p" TESTED)" = no ] || { echo "$p TESTED"; return 1; }
+    for iface in $(radio_profile_get "$p" IFACES); do
+      [ -f "$REPO_ROOT/radios/iface-$iface.conf" ] || { echo "$p iface $iface"; return 1; }
+    done
+    grep -q 'riglist.h' "$REPO_ROOT/radios/$p.conf" || { echo "$p source comment"; return 1; }
+  done <<'T'
+ft-817 1020 38400 FT-817 iface
+ft-818 1041 38400 FT-818ND iface
+ft-857 1022 38400 FT-857D iface
+ft-897 1023 38400 FT-897D iface
+ft-991a 1035 38400 FT-991A usb
+ft-710 1049 115200 FT-710 usb
+ftdx-10 1042 38400 FTDX10 usb
+ftdx-3000 1037 38400 FTDX3000 usb
+ic-7100 3070 19200 IC-7100 usb
+ic-7200 3061 19200 IC-7200 usb
+ic-718 3013 19200 IC-718 iface
+ic-706mkiig 3011 19200 IC-706MKIIG iface
+kx2 2044 38400 KX2 usb
+kx3 2045 38400 KX3 usb
+ic-7410 3067 19200 IC-7410 usb
+ft-990 1016 4800 FT-990 iface
+T
 }
 
 @test "an unknown radio or interface is refused with the list of choices" {
@@ -289,6 +334,245 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   grep -q 'ENV{ID_SERIAL_SHORT}=="a1b2c3d4e5f6"' "$XX_UDEV_DIR/60-amrron-digirig.rules"
   grep -q 'SYMLINK+="digirig"' "$XX_UDEV_DIR/60-amrron-digirig.rules"
   [ ! -e "$XX_UDEV_DIR/60-amrron-radio.rules" ]
+}
+
+@test "FT-817 + Digirig: CAT through the Digirig's serial port, keyed by its RTS on that same port" {
+  fake_digirig
+  cards_digirig
+  run radio_apply ft-817 digirig
+  assert_success
+  [ "$(conf XX_RIG_MODEL)" = 1020 ]
+  [ "$(conf XX_RIG_NAME)" = "Yaesu FT-817" ]
+  [ "$(conf XX_RIG_BAUD)" = 38400 ]
+  [ "$(conf XX_CAT_DEV)" = /dev/radio-cat ]
+  # Linux raises RTS when a port opens; with PTT by RTS Hamlib drops it at once, so the
+  # Digirig does not key while rigctld holds the port.
+  [ "$(conf XX_PTT_METHOD)" = rts ]
+  [ "$(conf XX_PTT_DEV)" = /dev/radio-cat ]
+  grep -q 'ENV{ID_SERIAL_SHORT}=="a1b2c3d4e5f6"' "$XX_UDEV_DIR/60-amrron-radio.rules"
+  grep -q 'SYMLINK+="radio-cat"' "$XX_UDEV_DIR/60-amrron-radio.rules"
+  [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+}
+
+@test "IC-718 + Digirig (no CI-V keying): CI-V and RTS keying on the Digirig's port; rigctld shares it" {
+  fake_digirig
+  cards_digirig
+  run radio_apply ic-718 digirig
+  assert_success
+  [ "$(conf XX_RIG_MODEL)" = 3013 ]
+  [ "$(conf XX_PTT_METHOD)" = rts ]
+  [ "$(conf XX_PTT_DEV)" = /dev/radio-cat ]
+  [ "$(conf XX_CAT_DEV)" = /dev/radio-cat ]
+}
+
+@test "FT-817 + Digirig without its serial port: refused, nothing written" {
+  cards_digirig
+  run --separate-stderr radio_apply ft-817 digirig
+  assert_failure
+  [[ "$stderr" == *Digirig* ]]
+  [ ! -e "$CONF" ]
+}
+
+@test "FT-857 + SignaLink: no serial CAT path, so VOX and no CAT, with a note" {
+  export ARECORD_STUB_LIST=$'card 1: CODEC [USB Audio CODEC], device 0: USB Audio [USB Audio]'
+  run radio_apply ft-857 signalink
+  assert_success
+  assert_output --partial "frequency"
+  [ "$(conf XX_PTT_METHOD)" = vox ]
+  [ "$(conf XX_CAT_DEV)" = none ]
+  [ "$(conf XX_RIG_MODEL)" = 1 ]
+}
+
+@test "FT-991A over its own USB (CP2105 Enhanced port): CAT keying, built-in sound card" {
+  fake_serial "usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_00A50791-if00-port0" 10c4 ea70 00A50791 00
+  fake_serial "usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_00A50791-if01-port0" 10c4 ea70 00A50791 01
+  export ARECORD_STUB_LIST=$'card 2: CODEC [USB Audio CODEC], device 0: USB Audio [USB Audio]'
+  run radio_apply ft-991a builtin
+  assert_success
+  [ "$(conf XX_RIG_MODEL)" = 1035 ]
+  [ "$(conf XX_PTT_METHOD)" = cat ]
+  [ "$(conf XX_FLRIG_RIG)" = FT-991A ]
+  grep -q 'ENV{ID_USB_INTERFACE_NUM}=="00"' "$XX_UDEV_DIR/60-amrron-radio.rules"
+}
+
+# ---- "Other": any radio Hamlib knows ----
+
+@test "radio_rig_list: Hamlib's radios as id<TAB>make model, Hamlib's own pseudo-rigs left out" {
+  run radio_rig_list
+  assert_success
+  assert_line $'1020\tYaesu FT-817'
+  assert_line $'2031\tKenwood TS-590S'
+  assert_line $'3073\tIcom IC-7300'
+  refute_line --partial "Dummy"
+  refute_line --partial "NET rigctl"
+}
+
+@test "radio_rig_list: no rigctl means install Hamlib" {
+  export RIGCTL_STUB_RC=127
+  run --separate-stderr radio_rig_list
+  assert_failure
+  [[ "$stderr" == *"setup --only hamlib"* ]]
+}
+
+@test "radio_rig_caps: name, top serial rate and CAT keying from rigctl -u" {
+  radio_rig_caps 1020
+  [ "$_RIG_NAME" = "Yaesu FT-817" ]
+  [ "$_RIG_BAUD" = 38400 ]
+  [ "$_RIG_PTT" = cat ]
+  radio_rig_caps 3013
+  [ "$_RIG_BAUD" = 19200 ]
+  [ "$_RIG_PTT" = none ]
+  run --separate-stderr radio_rig_caps 2031
+  assert_failure
+  [[ "$stderr" == *"serial"* ]]
+  run --separate-stderr radio_rig_caps 99999
+  assert_failure
+}
+
+@test "radio_pick_rig (plain): search, then pick by number; no match asks again" {
+  run --separate-stderr radio_pick_rig <<< "zzz-no-such
+ft-81
+2"
+  assert_success
+  [ "$output" = 1041 ]
+  [[ "$stderr" == *"No radio matches"* ]]
+}
+
+@test "radio_pick_rig (gum): a searchable list" {
+  export XX_UI=gum GUM_STUB_OUT="IC-718"
+  run radio_pick_rig
+  assert_success
+  [ "$output" = 3013 ]
+  grep -q '^gum filter' "$STUB_LOG"
+}
+
+@test "Other radio with CAT on a separate USB cable plus a Digirig: model from Hamlib, keyed over CAT" {
+  fake_digirig
+  cards_digirig
+  fake_serial "usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0" 0403 6001 A50285BI 00
+  radio_set_other 1020 "usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0"
+  run radio_apply other digirig
+  assert_success
+  [ "$(conf XX_RADIO)" = other ]
+  [ "$(conf XX_RIG_MODEL)" = 1020 ]
+  [ "$(conf XX_RIG_NAME)" = "Yaesu FT-817" ]
+  [ "$(conf XX_RIG_BAUD)" = 38400 ]
+  [ "$(conf XX_CAT_DEV)" = /dev/radio-cat ]
+  [ "$(conf XX_PTT_METHOD)" = cat ]
+  [ "$(conf XX_FLRIG_RIG)" = NONE ]
+  grep -q 'ENV{ID_SERIAL_SHORT}=="A50285BI"' "$XX_UDEV_DIR/60-amrron-radio.rules"
+}
+
+@test "Other radio that Hamlib cannot key, CAT on its own cable: the Digirig's RTS keys it" {
+  fake_digirig
+  cards_digirig
+  fake_serial "usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0" 0403 6001 A50285BI 00
+  radio_set_other 3013 "usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0"
+  run radio_apply other digirig
+  assert_success
+  [ "$(conf XX_PTT_METHOD)" = rts ]
+  [ "$(conf XX_PTT_DEV)" = /dev/digirig ]
+  [ -f "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+}
+
+@test "Other radio whose CAT port is the Digirig's own: RTS keying on that port" {
+  fake_digirig
+  cards_digirig
+  radio_set_other 1020 "$DIGIRIG_ID"
+  run radio_apply other digirig
+  assert_success
+  [ "$(conf XX_PTT_METHOD)" = rts ]
+  [ "$(conf XX_PTT_DEV)" = /dev/radio-cat ]
+  [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+}
+
+@test "Other radio on an Icom's own CP2102 port plus a Digirig: not mistaken for the Digirig's port" {
+  fake_digirig
+  cards_digirig
+  local icom="usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_IC-7610_12001234-if00-port0"
+  fake_serial "$icom" 10c4 ea60 IC-7610_12001234 00
+  radio_set_other 1020 "$icom"
+  run radio_apply other digirig
+  assert_success
+  [ "$(conf XX_PTT_METHOD)" = cat ]
+  [ "$(conf XX_PTT_DEV)" != /dev/radio-cat ]
+}
+
+@test "Other radio: '.' or '..' as the CAT port is refused before anything changes" {
+  fake_digirig
+  run --separate-stderr radio_set_other 1020 ..
+  assert_failure
+  run --separate-stderr radio_set_other 1020 .
+  assert_failure
+  [ ! -e "$XX_UDEV_DIR" ]
+}
+
+@test "Other radio: a CAT port that is not plugged in is refused" {
+  cards_digirig
+  fake_digirig
+  run --separate-stderr radio_set_other 1020 "usb-gone-if00-port0"
+  assert_failure
+  [[ "$stderr" == *"/dev/serial/by-id"* ]]
+}
+
+@test "Other radio without a Hamlib pick: unchanged dummy rig, no CAT" {
+  fake_digirig
+  cards_digirig
+  run radio_apply other digirig
+  assert_success
+  [ "$(conf XX_RIG_MODEL)" = 1 ]
+  [ "$(conf XX_CAT_DEV)" = none ]
+  [ "$(conf XX_PTT_METHOD)" = rts ]
+}
+
+@test "radio --profile other --rig-model --cat-port sets an unlisted radio without menus" {
+  fake_digirig
+  cards_digirig
+  run "$REPO_ROOT/bin/dispatch" radio --profile other --iface digirig --rig-model 1020 --cat-port "$DIGIRIG_ID"
+  assert_success
+  [ "$(conf XX_RIG_MODEL)" = 1020 ]
+  [ "$(conf XX_CAT_DEV)" = /dev/radio-cat ]
+  run "$REPO_ROOT/bin/dispatch" radio --profile ft-891 --iface digirig --rig-model 1020
+  [ "$status" -eq 2 ]
+  assert_output --partial "other"
+}
+
+@test "interactive radio: Other -> search Hamlib's list, pick the CAT port, set up" {
+  fake_digirig
+  cards_digirig
+  local n
+  n="$(radio_list_profiles | awk '$1 == "other" { print NR }')"
+  run "$REPO_ROOT/bin/dispatch" radio <<< "$n
+y
+ic-718
+1
+1
+1
+y
+n
+n"
+  assert_success
+  [ "$(conf XX_RADIO)" = other ]
+  [ "$(conf XX_RIG_MODEL)" = 3013 ]
+  [ "$(conf XX_RIG_NAME)" = "Icom IC-718" ]
+  [ "$(conf XX_PTT_METHOD)" = rts ]
+  [ "$(conf XX_PTT_DEV)" = /dev/radio-cat ]
+}
+
+@test "interactive radio: Other without CAT keeps the old no-CAT setup" {
+  fake_digirig
+  cards_digirig
+  local n
+  n="$(radio_list_profiles | awk '$1 == "other" { print NR }')"
+  run "$REPO_ROOT/bin/dispatch" radio <<< "$n
+n
+1
+y
+n
+n"
+  assert_success
+  [ "$(conf XX_RIG_MODEL)" = 1 ]
+  [ "$(conf XX_PTT_METHOD)" = rts ]
 }
 
 @test "two Digirig-like serial ports: the one on the sound card's USB hub is picked" {
@@ -604,6 +888,17 @@ raw_level() {
   assert_success
   grep -qxF "rigctl -m 1 -P RTS -p $BATS_TEST_TMPDIR/digirig T 1 \\pause 1 T 0" "$STUB_LOG"
   grep -qxF "rigctl -m 1 -P RTS -p $BATS_TEST_TMPDIR/digirig T 0" "$STUB_LOG"
+}
+
+@test "test: CAT and RTS keying on the same Digirig port: the CAT read holds RTS low (-P RTS on that port)" {
+  : > "$BATS_TEST_TMPDIR/cat"
+  _kv_write "$CONF" XX_RADIO=ft-817 XX_IFACE=digirig XX_RIG_MODEL=1020 XX_RIG_BAUD=38400 \
+    "XX_CAT_DEV=$BATS_TEST_TMPDIR/cat" XX_PTT_METHOD=rts "XX_PTT_DEV=$BATS_TEST_TMPDIR/cat" XX_RIG_HANDSHAKE=None \
+    "XX_AUDIO_IN=plughw:CARD=Device,DEV=0" "XX_AUDIO_OUT=plughw:CARD=Device,DEV=0"
+  cards_digirig
+  raw_level '\x00\x10' 200
+  run "$REPO_ROOT/bin/dispatch" test <<< "n"
+  grep -qxF "rigctl -m 1020 -r $BATS_TEST_TMPDIR/cat -s 38400 -C serial_handshake=None -P RTS -p $BATS_TEST_TMPDIR/cat f" "$STUB_LOG"
 }
 
 @test "test: a failed key run is reported and the trap still unkeys" {

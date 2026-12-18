@@ -97,6 +97,12 @@ cmd_main() {
   local ain="${XX_AUDIO_ALSA_IN:-${XX_AUDIO_IN:-default}}" aout="${XX_AUDIO_ALSA_OUT:-${XX_AUDIO_OUT:-default}}"
   local -a cat_args=(-m "${XX_RIG_MODEL:-1}" -r "${XX_CAT_DEV:-none}" -s "${XX_RIG_BAUD:-9600}" -C "serial_handshake=${XX_RIG_HANDSHAKE:-None}")
   local -a key_args=()
+  # CAT and RTS keying on one port (a radio whose CAT runs through the Digirig): Linux raises RTS
+  # when the port opens and Hamlib only drops it again when PTT is RTS on that same port, so
+  # without this the CAT read would key the radio.
+  if [ "${XX_PTT_METHOD:-}" = rts ] && [ "${XX_PTT_DEV:-none}" != none ] && [ "${XX_PTT_DEV:-}" = "${XX_CAT_DEV:-}" ]; then
+    cat_args+=(-P RTS -p "$XX_PTT_DEV")
+  fi
   if systemctl --user is-active --quiet "$_TEST_RIGCTLD_UNIT" >/dev/null 2>&1; then
     net=1
     cat_args=(-m 2 -r "$_TEST_RIGCTLD_ADDR")

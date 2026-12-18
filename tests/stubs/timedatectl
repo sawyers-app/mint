@@ -1,0 +1,5 @@
+#!/bin/bash
+# timedatectl stub: logs argv. `show -p NTPSynchronized --value` prints $TIMEDATECTL_STUB_SYNC (default yes).
+printf 'timedatectl %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+case " $* " in *" NTPSynchronized "*) echo "${TIMEDATECTL_STUB_SYNC:-yes}" ;; esac
+exit 0

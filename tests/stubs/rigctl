@@ -1,9 +1,18 @@
 #!/bin/bash
 # rigctl stub: logs argv. Command `f` prints $RIGCTL_STUB_FREQ (default 14074000).
 # RIGCTL_STUB_RC forces every exit code; RIGCTL_STUB_KEY_RC only that of a call keying "T 1".
+# `-l` prints tests/fixtures/rigctl-list.txt (Hamlib 4.7.2's format); `-m <n> -u` prints
+# tests/fixtures/rigctl-caps-<n>.txt, or fails like real rigctl for a model it does not know.
 printf 'rigctl %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 [ "${RIGCTL_STUB_RC:-0}" = 0 ] || { echo "rig_open: error = IO error" >&2; exit "$RIGCTL_STUB_RC"; }
+fix="$(cd "$(dirname "${BASH_SOURCE[0]}")/../fixtures" && pwd)"
 case " $* " in
+  *" -l "*) cat "$fix/rigctl-list.txt"; exit 0 ;;
+  *" -u "*)
+    m=""
+    while [ $# -gt 0 ]; do [ "$1" != -m ] || m="${2:-}"; shift; done
+    [ -f "$fix/rigctl-caps-$m.txt" ] || { echo "Unknown rig num $m, or initialization error." >&2; exit 1; }
+    cat "$fix/rigctl-caps-$m.txt"; exit 0 ;;
   *" T 1 "*) exit "${RIGCTL_STUB_KEY_RC:-0}" ;;
   *" f ") echo "${RIGCTL_STUB_FREQ:-14074000}" ;;
 esac

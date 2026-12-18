@@ -1349,6 +1349,33 @@ veracrypt::install() {
 veracrypt::check() { m_deb_check veracrypt; }
 veracrypt::remove() { m_deb_remove veracrypt; }
 
+# === GPS tools ===
+# Ubuntu's gpsd ships USBAUTO="true", and its udev rules hand USB serial chips that radios use
+# (10c4:ea60 Digirig and Icom CP2102, 067b:2303 Prolific CAT cables) to gpsd. Once a gpsd client
+# watches, gpsd would open them: raising RTS keys a Digirig, and its probe bytes land on the CAT
+# port beside rigctld. So installing the GPS tools turns the auto-grab off (journaled; AmRRON's
+# script does the same), and removing them puts it back. `amrron grid --gps-time` names the GPS.
+_gps_usbauto() { # _gps_usbauto <true|false>: the command that sets USBAUTO in gpsd's defaults
+  local f="${XX_GPSD_DEFAULT:-/etc/default/gpsd}"
+  printf "if [ -e '%s' ]; then sudo sed -i 's/^USBAUTO=.*/USBAUTO=\"%s\"/' '%s'; fi" "$f" "$1" "$f"
+}
+
+gps::install() {
+  m_apt_install gps || return 1
+  journal_cmd install "$(_gps_usbauto false)" "$(_gps_usbauto true)" \
+    || { method_fail dependency "GPS tools installed, but gpsd's USB auto-start could not be turned off. Set USBAUTO=\"false\" in /etc/default/gpsd yourself (it stops gpsd grabbing the radio's USB port)."; return 1; }
+}
+
+gps::check() { m_apt_check gps; }
+
+gps::remove() {
+  # GPS time sync needs gpsd and chrony: take it back first.
+  if declare -F gps_time_off >/dev/null; then gps_time_off || return 1; fi
+  journal_cmd_uninstall install "$(_gps_usbauto false)" \
+    || { method_fail dependency "Could not put gpsd's USB auto-start setting back. See latest.log, then retry."; return 1; }
+  m_apt_remove gps
+}
+
 # === Wireshark ===
 # Ask the package to let your user capture packets without root, then add you to
 # the 'wireshark' group (both journaled). You must log out and in once.
