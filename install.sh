@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-line bootstrap for the AmRRON station installer (Linux Mint 22, amd64).
 #
-#   bash <(curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/install.sh)
+#   curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/install.sh | bash
 #
 # It downloads the installer with git into ~/.local/share/amrron/src, puts one
 # command, "amrron", in ~/.local/bin, and starts "amrron setup". Running it again

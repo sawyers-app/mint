@@ -54,9 +54,13 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   a="$(logline 'winetricks -q vb6run sound=pulse')"
   b="$(logline '/VERYSILENT')"
   c="$(logline '/dev/radio-cat')"
-  [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ]
+  [ -n "$a" ]
+  [ -n "$b" ]
+  [ -n "$c" ]
   w="$(logline 'winetricks -q win7')"
-  [ -n "$w" ] && [ "$a" -lt "$w" ] && [ "$w" -lt "$b" ]
+  [ -n "$w" ]
+  [ "$a" -lt "$w" ]
+  [ "$w" -lt "$b" ]
   [ "$a" -lt "$b" ]
   [ "$b" -lt "$c" ]
   grep -qF '/SUPPRESSMSGBOXES' "$STUB_LOG"
