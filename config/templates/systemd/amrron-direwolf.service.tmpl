@@ -1,14 +1,16 @@
-{{! With cat or rts keying Dire Wolf keys through rigctld (PTT RIG 2 localhost:4532), so it is bound to that unit; with VOX there is neither. }}
+{{! With cat or rts keying Dire Wolf keys through rigctld (PTT RIG 2 localhost:4532), so it requires that unit and is restarted with it (PartOf); with VOX there is neither. }}
 {{! Dire Wolf only looks in the current folder and $HOME for its config, so -c names the rendered one. -t 0: no colour codes in the journal. }}
+{{! -p: Dire Wolf also offers KISS on a pseudo serial port, /tmp/kisstnc, for kissattach (the Linux AX.25 tools; see the packet note in amrron mode). }}
 [Unit]
 Description=amrron: Dire Wolf packet modem
 After=amrron-rigctld.service
-{{?XX_T_PTT_RIGCTLD}}BindsTo=amrron-rigctld.service
+{{?XX_T_PTT_RIGCTLD}}Requires=amrron-rigctld.service
+{{?XX_T_PTT_RIGCTLD}}PartOf=amrron-rigctld.service
 StartLimitIntervalSec=60
 StartLimitBurst=3
 
 [Service]
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/env direwolf -c {{XX_DW_CONF}} -t 0
+ExecStart=/usr/bin/env direwolf -c {{XX_DW_CONF}} -t 0 -p
 Restart=on-failure
 RestartSec=5

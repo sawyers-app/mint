@@ -109,11 +109,144 @@ _harden_ufw() {
     sshport="$(_harden_sshd_port)"
     _harden_ufw_rule limit "$sshport/tcp" || return 1
   fi
-  # Pat's web page (8080) listens on loopback only, so it needs no rule at all.
+  # Pat's web page (8080) listens on loopback only, so it needs no rule at all (unless the
+  # user opens it with `amrron pat lan on`, which adds its own local-network rules below).
   if [ "$active" = 0 ]; then
     journal_cmd harden "sudo ufw --force enable" "sudo ufw disable" || return 1
   fi
   ui_ok "Firewall is on: incoming blocked except the rules above."
+}
+
+# ---- checks for features that listen on the network ------------------------
+
+# harden_fw_fix: the Fix line shown when such a feature needs the firewall first.
+harden_fw_fix() { printf "Fix: turn on the firewall with '%s harden' (choose the firewall), then try again.\n" "$XX_PREFIX"; }
+
+# harden_fw_active: rc 0 when ufw is installed and switched on (asks ufw itself, via sudo).
+harden_fw_active() {
+  local st
+  _harden_pkg_installed ufw || return 1
+  st="$(_harden_ufwq status)" || return 1
+  case "$st" in *"Status: active"*) return 0 ;; *) return 1 ;; esac
+}
+
+# _harden_fw_verbose: print `ufw status verbose` when ufw is installed, on, and refuses
+# incoming connections by default (deny or reject); rc 1 otherwise (or if ufw can't be read).
+_harden_fw_verbose() {
+  local out def
+  _harden_pkg_installed ufw || return 1
+  out="$(_harden_ufwq status verbose)" || return 1
+  case "$out" in *"Status: active"*) ;; *) return 1 ;; esac
+  def="$(printf '%s\n' "$out" | sed -n 's/^Default: //p')"
+  case "$def" in "deny (incoming)"*|"reject (incoming)"*) ;; *) return 1 ;; esac
+  printf '%s\n' "$out"
+}
+
+# harden_fw_default_deny: rc 0 when ufw is installed and on and refuses incoming
+# connections by default. Every feature that listens on the network needs this first.
+harden_fw_default_deny() { _harden_fw_verbose >/dev/null; }
+
+# harden_fw_ports_closed <port…>: rc 0 when harden_fw_default_deny holds and no ALLOW/LIMIT
+# rule opens any of these TCP ports. It fails closed: a rule opens the ports unless its
+# "To" column has a port spec ([0-9,:] with /tcp, /udp or no protocol) that holds none of
+# them, or is udp only. So "Anywhere" (every port), an address-only rule ("192.168.1.5",
+# "10.0.0.0/8"), an app name, and anything not recognised all count as open; an address
+# followed by a port spec ("192.168.1.5 8514/tcp") is judged by the port spec.
+harden_fw_ports_closed() {
+  local out
+  out="$(_harden_fw_verbose)" || return 1
+  printf '%s\n' "$out" | XX_H_PORTS="$*" awk '
+    BEGIN { n = split(ENVIRON["XX_H_PORTS"], want, " ") }
+    /^--/ { rules = 1; next }
+    !rules || NF < 2 { next }
+    {
+      a = 0
+      for (k = 1; k <= NF; k++) if ($k ~ /^(ALLOW|LIMIT|DENY|REJECT)$/) { a = k; break }
+      if (a == 0) { open = 1; exit }
+      if ($a != "ALLOW" && $a != "LIMIT") next
+      if ($1 == "Anywhere") { open = 1; exit }
+      spec = ""
+      for (k = 1; k < a; k++) if ($k ~ /^[0-9][0-9,:]*(\/(tcp|udp))?$/) { spec = $k; break }
+      if (spec == "") { open = 1; exit }
+      proto = ""
+      if (index(spec, "/")) { proto = substr(spec, index(spec, "/") + 1); spec = substr(spec, 1, index(spec, "/") - 1) }
+      if (proto == "udp") next
+      m = split(spec, part, ",")
+      for (i = 1; i <= m; i++) {
+        lo = part[i]; hi = part[i]
+        if (index(lo, ":")) { hi = substr(lo, index(lo, ":") + 1); lo = substr(lo, 1, index(lo, ":") - 1) }
+        if (lo !~ /^[0-9]+$/ || hi !~ /^[0-9]+$/) { open = 1; exit }
+        for (j = 1; j <= n; j++) if (want[j] + 0 >= lo + 0 && want[j] + 0 <= hi + 0) { open = 1; exit }
+      }
+    }
+    END { exit open ? 1 : 0 }'
+}
+
+# ---- Pat on the local network (amrron pat lan) -------------------------------
+
+# Private IPv4 ranges: Pat's web page listens on 0.0.0.0 (IPv4) when opened to the network.
+_HARDEN_LAN_NETS="192.168.0.0/16 10.0.0.0/8 172.16.0.0/12"
+
+# harden_pat_lan_open <port>: allow Pat's web page from the local network only. Each rule
+# is journaled (scope harden) only if we added it, so `pat lan off` and harden undo remove
+# exactly ours. Refused (rc 1) unless ufw is installed, on and refusing incoming connections
+# by default: otherwise the page would be open to every network the computer joins.
+harden_pat_lan_open() {
+  local port="${1:-}" net
+  [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || { log_error "harden_pat_lan_open: '$port' is not a port number."; return 2; }
+  if ! harden_fw_default_deny; then
+    ui_fail "The firewall is not on (or lets all incoming connections in), so Pat's page would be open to every network this computer joins (public Wi-Fi too). $(harden_fw_fix)"
+    return 1
+  fi
+  for net in $_HARDEN_LAN_NETS; do
+    _harden_ufw_rule allow from "$net" to any port "$port" proto tcp || return 1
+  done
+  ui_ok "Firewall: Pat's page (port $port) is allowed from your local network only."
+}
+
+# harden_pat_lan_close <port>: remove the rules harden_pat_lan_open added (a matching rule
+# the user had before is not ours and stays).
+harden_pat_lan_close() {
+  local port="${1:-}" net
+  [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || { log_error "harden_pat_lan_close: '$port' is not a port number."; return 2; }
+  for net in $_HARDEN_LAN_NETS; do
+    _harden_undo_cmd "sudo ufw allow from $net to any port $port proto tcp" \
+      "sudo ufw delete allow from $net to any port $port proto tcp" || return 1
+  done
+}
+
+# _harden_pat_addr_undo <config> <port>: the shell command that puts Pat back on
+# localhost:<port> (mode 600). A missing file is fine, so it never blocks harden undo.
+_harden_pat_addr_undo() {
+  local f q
+  printf -v f '%q' "$1"
+  printf -v q '%q' "localhost:$2"
+  # shellcheck disable=SC2016  # $f and $a belong to the undo command, expanded when it runs
+  printf 'f=%s; if [ -f "$f" ]; then jq --arg a %s %s "$f" > "$f.amrron-tmp" && chmod 600 "$f.amrron-tmp" && mv -f "$f.amrron-tmp" "$f" || exit 1; systemctl --user try-restart amrron-pat.service 2>/dev/null; fi; :\n' \
+    "$f" "$q" "'.http_addr = \$a'"
+}
+
+# harden_pat_lan_journal_addr <config> <port>: journal (scope harden) how to put Pat back on
+# localhost, so `harden undo` never leaves Pat open after it removed the firewall rules.
+harden_pat_lan_journal_addr() {
+  journal_cmd harden ":" "$(_harden_pat_addr_undo "$1" "$2")"
+}
+
+# harden_pat_lan_drop_addr <config> <port>: `pat lan off` did it itself: drop that row.
+harden_pat_lan_drop_addr() {
+  _harden_undo_cmd ":" "$(_harden_pat_addr_undo "$1" "$2")"
+}
+
+# _harden_undo_cmd <do> <undo>: if we journaled that pair, run its undo and drop the row.
+_harden_undo_cmd() {
+  local f line
+  f="$(_journal_file)"
+  [ -f "$f" ] || return 0
+  line="$(XX_J_D="$1" XX_J_U="$2" awk -F'\t' '$2 == "harden" && $3 == "cmd" && $4 == ENVIRON["XX_J_D"] && $5 == ENVIRON["XX_J_U"] { print; exit }' "$f")" \
+    || { log_error "Could not read the journal. Retry."; return 1; }
+  [ -n "$line" ] || return 0
+  run_logged bash -c "$2" || { log_error "Command failed: $2. See the log (latest.log), fix the cause, and retry."; return 1; }
+  _journal_remove_line "$line"
 }
 
 # ---- MAC address -----------------------------------------------------------
@@ -225,8 +358,9 @@ _harden_explain() {
       printf '%s\n' "FIREWALL (ufw)" \
         "  What it does: blocks all unsolicited incoming connections and lets your computer connect out as usual." \
         "                It opens only: LocalSend (port 53317) and Reticulum (UDP 29716 and 42671, home network only)." \
-        "                Pat's web page (port 8080) only listens on this computer itself, so it needs no hole at all." \
-        "                It also keeps other computers away from ardopcf (ports 8515-8516), which accepts connections" \
+        "                Pat's web page (port 8080) only listens on this computer itself, so it needs no hole at all" \
+        "                (unless you open it to your network with '$XX_PREFIX pat lan on', which adds its own rule)." \
+        "                It also keeps other computers away from ardopcf (ports 8514-8516), which accepts connections" \
         "                from your local network while a Winlink ARDOP mode runs." \
         "  Why it helps:  other devices on a shared or public network cannot poke at programs running here." \
         "  What could break: anything else that expects incoming connections (file sharing, a game server, remote desktop)" \

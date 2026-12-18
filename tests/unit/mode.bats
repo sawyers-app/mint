@@ -14,15 +14,24 @@ setup() {
   export XX_UNIT_DIR="$HOME/.config/systemd/user"
   export XX_RIGCTLD_BIN="$BATS_TEST_TMPDIR/rigctld"
   printf '#!/bin/sh\n' > "$XX_RIGCTLD_BIN"; chmod +x "$XX_RIGCTLD_BIN"
+  cp "$XX_RIGCTLD_BIN" "$BATS_TEST_TMPDIR/rigctl"
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   printf '#!/bin/sh\nprintf "js8call\\n" >> "%s"\n' "$STUB_LOG" > "$BATS_TEST_TMPDIR/bin/js8call"
   chmod +x "$BATS_TEST_TMPDIR/bin/js8call"
+  # socat (the ARDOP keying bridge) and xdg-open (opens the ARDOP web screen) only log.
+  for b in socat xdg-open; do
+    printf '#!/bin/sh\nprintf "%s %%s\\n" "$*" >> "%s"\n' "$b" "$STUB_LOG" > "$BATS_TEST_TMPDIR/bin/$b"
+    chmod +x "$BATS_TEST_TMPDIR/bin/$b"
+  done
+  # The ALSA PulseAudio plugin Tri-Mode shares the sound card through.
+  export XX_ALSA_CONF_D="$BATS_TEST_TMPDIR/alsa.conf.d"
+  mkdir -p "$XX_ALSA_CONF_D"; : > "$XX_ALSA_CONF_D/50-pulseaudio.conf"
   PATH="$BATS_TEST_TMPDIR/bin:$PATH"
   D="$REPO_ROOT/bin/dispatch"
   # This login session already has the radio groups (tests that need a fresh login unset it).
   export ID_STUB_SESSION_GROUPS="tester users dialout audio plugdev"
   # No settle delay after starting the services.
-  export XX_MODE_SETTLE=0
+  export XX_MODE_SETTLE=0 XX_MODE_KILL_WAIT=0
 }
 
 radio_conf() {  # radio_conf <ptt> [cat_dev] [ptt_dev]
@@ -75,7 +84,7 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   : > "$STUB_LOG"
   run "$D" mode js8
   [ "$status" -eq 0 ]
-  a="$(line_no 'systemctl --user stop amrron-ardop.service amrron-pat.service')"
+  a="$(line_no 'systemctl --user stop amrron-ardop-cat.service amrron-ardop.service amrron-pat.service')"
   b="$(line_no 'systemctl --user start amrron-rigctld.service')"
   [ -n "$a" ]; [ -n "$b" ]; [ "$a" -lt "$b" ]
   [ "$(cat "$XX_STATE_DIR/mode")" = js8 ]
@@ -102,12 +111,14 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   [ "$status" -ne 0 ]
   [ ! -f "$XX_UNIT_DIR/amrron-rigctld.service" ]
 }
-@test "mode: ardop unit has audio devices and no CAT port" {
+@test "mode: ardop unit has audio devices and keys through the rigctld bridge (never the radio's port); no web screen by default" {
   radio_conf cat
   run "$D" mode winlink-ardop
   [ "$status" -eq 0 ]
-  grep -Fq "ardopcf -l $XX_LOG_DIR 8515 plughw:1,0 plughw:1,0" "$XX_UNIT_DIR/amrron-ardop.service"
-  run grep -q -- ' -c ' "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fq "amrron-ardop-run -c %t/amrron-ardop-cat:38400 -k 5420310A -u 5420300A -l $XX_LOG_DIR 8515 plughw:1,0 plughw:1,0" "$XX_UNIT_DIR/amrron-ardop.service"
+  run grep -q -- ' -G ' "$XX_UNIT_DIR/amrron-ardop.service"
+  [ "$status" -ne 0 ]
+  run grep -Fq -- "$CAT" "$XX_UNIT_DIR/amrron-ardop.service"
   [ "$status" -ne 0 ]
   grep -q 'pat http' "$XX_UNIT_DIR/amrron-pat.service"
 }
@@ -166,7 +177,7 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   : > "$STUB_LOG"
   run "$D" mode off
   [ "$status" -eq 0 ]
-  grep -Fq 'systemctl --user stop amrron-rigctld.service amrron-ardop.service amrron-pat.service' "$STUB_LOG"
+  grep -Fq 'systemctl --user stop amrron-rigctld.service amrron-ardop-cat.service amrron-ardop.service amrron-pat.service' "$STUB_LOG"
   [ ! -e "$XX_STATE_DIR/mode" ]
   [ -z "$(ls "$XX_UNIT_DIR")" ]
 }
@@ -222,7 +233,7 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   mkdir -p "$XDG_CONFIG_HOME/direwolf" "$XX_DATA_DIR/bin"; : > "$XDG_CONFIG_HOME/direwolf/direwolf.conf"
   for v in hf fm; do printf '#!/bin/sh\n' > "$XX_DATA_DIR/bin/$XX_PREFIX-vara-$v"; chmod +x "$XX_DATA_DIR/bin/$XX_PREFIX-vara-$v"; done
   "$D" mode winlink-ardop; "$D" mode off
-  for u in rigctld ardop pat direwolf vara-hf vara-fm; do
+  for u in rigctld ardop-cat ardop pat direwolf vara-hf vara-fm; do
     f="$REPO_ROOT/config/templates/systemd/amrron-$u.service.tmpl"
     grep -qx 'StartLimitIntervalSec=60' "$f"
     grep -qx 'StartLimitBurst=3' "$f"
@@ -324,15 +335,21 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   [ "$status" -eq 1 ]
   [[ "$output" == *"Plug in and power on the radio"* ]]
 }
-@test "mode: pat and ardop are bound to rigctld only when rigctld is used" {
+@test "mode: pat and ardop follow rigctld (Requires + PartOf: restarted with it) only when rigctld is used" {
   radio_conf cat
   "$D" mode winlink-ardop
-  grep -qx 'BindsTo=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-pat.service"
-  grep -qx 'BindsTo=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-ardop.service"
+  for u in pat ardop; do
+    grep -qx 'Requires=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-$u.service"
+    grep -qx 'PartOf=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-$u.service"
+  done
   "$D" mode off
   radio_conf vox none
   "$D" mode winlink-ardop
-  run grep -q 'BindsTo' "$XX_UNIT_DIR/amrron-pat.service"
+  run grep -Eq 'Requires|PartOf|BindsTo' "$XX_UNIT_DIR/amrron-pat.service"
+  [ "$status" -ne 0 ]
+}
+@test "units: no unit uses BindsTo (a crashed rigctld would leave the services after it stopped for good)" {
+  run bash -c 'cat "$1"/config/templates/systemd/*.tmpl | grep -v "^{{!" | grep BindsTo' _ "$REPO_ROOT"
   [ "$status" -ne 0 ]
 }
 @test "mode: VARA units get DISPLAY and XAUTHORITY as Environment=, no global import" {
@@ -387,7 +404,7 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   : > "$STUB_LOG"
   run "$D" mode js8
   [ "$status" -eq 0 ]
-  grep -Fq 'systemctl --user stop amrron-ardop.service amrron-pat.service' "$STUB_LOG"
+  grep -Fq 'systemctl --user stop amrron-ardop-cat.service amrron-ardop.service amrron-pat.service' "$STUB_LOG"
 }
 @test "mode: a failed start after stopping the old units leaves mode off, not a lie" {
   radio_conf cat
@@ -439,7 +456,8 @@ yaac_stub() { printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/yaac"; chmod +x "$BA
   run "$D" mode aprs
   [ "$status" -eq 0 ]
   grep -Fq -- "-P RIG -T 127.0.0.1 -t 4532" "$XX_UNIT_DIR/amrron-rigctld.service"
-  grep -qx 'BindsTo=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-direwolf.service"
+  grep -qx 'Requires=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-direwolf.service"
+  grep -qx 'PartOf=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-direwolf.service"
   grep -qx 'After=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-direwolf.service"
   grep -q 'systemctl --user start amrron-rigctld.service amrron-direwolf.service' "$STUB_LOG"
 }
@@ -449,7 +467,7 @@ yaac_stub() { printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/yaac"; chmod +x "$BA
   run "$D" mode packet
   [ "$status" -eq 0 ]
   grep -Fq -- "-P RTS -p $PTT" "$XX_UNIT_DIR/amrron-rigctld.service"
-  grep -qx 'BindsTo=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-direwolf.service"
+  grep -qx 'PartOf=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-direwolf.service"
 }
 @test "mode aprs with vox keying runs no rigctld, even with a CAT port, and direwolf is not bound" {
   yaac_stub
@@ -458,7 +476,7 @@ yaac_stub() { printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/yaac"; chmod +x "$BA
   run "$D" mode aprs
   [ "$status" -eq 0 ]
   [ ! -f "$XX_UNIT_DIR/amrron-rigctld.service" ]
-  run grep -q 'BindsTo' "$XX_UNIT_DIR/amrron-direwolf.service"
+  run grep -Eq 'Requires|PartOf' "$XX_UNIT_DIR/amrron-direwolf.service"
   [ "$status" -ne 0 ]
   run grep -q 'amrron-rigctld.service' "$STUB_LOG"
   [ "$status" -ne 0 ]
@@ -480,4 +498,523 @@ yaac_stub() { printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/yaac"; chmod +x "$BA
   run bash -uc 'for l in brand core ui state journal identity modes; do source "$1/lib/$l.sh"; done; mode_units_for nonesuch; echo rc=$?' _ "$REPO_ROOT"
   [ "$status" -eq 0 ]
   [[ "$output" == *rc=0 ]]
+}
+
+# ---- Phase 1.1 G1: ARDOP keying, Tri-Mode, ARDOP web screen, packet guide ----
+
+@test "ardop keying: cat radio runs the socat bridge to rigctld; ardopcf starts after it and is restarted with it" {
+  radio_conf cat
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 0 ]
+  f="$XX_UNIT_DIR/amrron-ardop-cat.service"
+  grep -Fqx "ExecStart=/usr/bin/env socat 'PTY,link=%t/amrron-ardop-cat,raw,echo=0!!OPEN:/dev/null' TCP:127.0.0.1:4532,retry=30,interval=1" "$f"
+  grep -qx 'Requires=amrron-rigctld.service' "$f"
+  grep -qx 'PartOf=amrron-rigctld.service' "$f"
+  grep -q '^ExecStartPost=.*%t/amrron-ardop-cat' "$f"
+  grep -qx 'Requires=amrron-ardop-cat.service' "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -qx 'PartOf=amrron-ardop-cat.service' "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fq 'systemctl --user start amrron-rigctld.service amrron-ardop-cat.service amrron-ardop.service amrron-pat.service' "$STUB_LOG"
+}
+@test "ardop keying: rts radio also keys ardopcf through rigctld (T 1 / T 0), never opening the PTT port itself" {
+  radio_conf rts none "$PTT"
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 0 ]
+  [ -f "$XX_UNIT_DIR/amrron-ardop-cat.service" ]
+  grep -Fq -- "-c %t/amrron-ardop-cat:38400 -k 5420310A -u 5420300A" "$XX_UNIT_DIR/amrron-ardop.service"
+  run grep -Fq -- "$PTT" "$XX_UNIT_DIR/amrron-ardop.service"
+  [ "$status" -ne 0 ]
+}
+@test "ardop keying: vox has no bridge and ardopcf gets no -c" {
+  radio_conf vox
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 0 ]
+  [ ! -f "$XX_UNIT_DIR/amrron-ardop-cat.service" ]
+  run grep -q -- ' -c ' "$XX_UNIT_DIR/amrron-ardop.service"
+  [ "$status" -ne 0 ]
+  run grep -q 'amrron-ardop-cat' "$STUB_LOG"
+  [ "$status" -ne 0 ]
+}
+@test "ardop keying: socat missing is refused with the install command, nothing changes" {
+  radio_conf cat
+  XX_SOCAT_BIN=socat-missing run "$D" mode winlink-ardop
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"sudo apt install socat"* ]]
+  no_changes
+}
+@test "ardop: an audio device name longer than ardopcf can hold (79) is refused" {
+  radio_conf cat
+  long="plughw:CARD=$(printf 'x%.0s' $(seq 1 80))"
+  sed -i "s/^XX_AUDIO_IN=.*/XX_AUDIO_IN=$long/" "$XX_CONFIG_DIR/radio.conf"
+  run "$D" mode winlink-ardop
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"too long"* ]]
+  no_changes
+}
+
+fw_on() {  # ufw installed, on, incoming denied by default (ufw's answers and its files agree)
+  export DPKG_STUB_INSTALLED="ufw" UFW_STUB_STATUS=active
+  export XX_UFW_CONF="$BATS_TEST_TMPDIR/ufw.conf" XX_UFW_DEFAULTS="$BATS_TEST_TMPDIR/default-ufw" XX_UFW_RULES_DIR="$BATS_TEST_TMPDIR/ufw"
+  printf 'ENABLED=yes\n' > "$XX_UFW_CONF"
+  printf 'DEFAULT_INPUT_POLICY="DROP"\n' > "$XX_UFW_DEFAULTS"
+  mkdir -p "$XX_UFW_RULES_DIR"; printf '*filter\n' > "$XX_UFW_RULES_DIR/user.rules"; printf '*filter\n' > "$XX_UFW_RULES_DIR/user6.rules"
+}
+ardopcf_stub() {
+  printf '#!/bin/sh\nprintf "ardopcf %%s\\n" "$*" >> "%s"\n' "$STUB_LOG" > "$BATS_TEST_TMPDIR/bin/ardopcf"
+  chmod +x "$BATS_TEST_TMPDIR/bin/ardopcf"
+}
+
+@test "ardop web screen: off by default; status says how to turn it on" {
+  radio_conf cat
+  "$D" mode winlink-ardop
+  run "$D" mode status
+  [[ "$output" == *"ARDOP screen: off"*"$XX_PREFIX mode gui"* ]]
+  run grep -q xdg-open "$STUB_LOG"
+  [ "$status" -ne 0 ]
+}
+@test "ardop web screen: refused while the firewall is off; nothing changes" {
+  radio_conf cat
+  "$D" mode winlink-ardop
+  : > "$STUB_LOG"
+  export DPKG_STUB_INSTALLED="ufw" UFW_STUB_STATUS=inactive
+  run "$D" mode gui
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Fix:"*"$XX_PREFIX harden"* ]]
+  [ ! -e "$XX_STATE_DIR/ardop-gui" ]
+  run grep -q -- ' -G ' "$XX_UNIT_DIR/amrron-ardop.service"
+  [ "$status" -ne 0 ]
+  no_changes
+  run grep -q xdg-open "$STUB_LOG"
+  [ "$status" -ne 0 ]
+}
+@test "ardop web screen: refused without ufw installed" {
+  radio_conf cat
+  export DPKG_STUB_INSTALLED="" UFW_STUB_STATUS=active
+  run "$D" mode gui
+  [ "$status" -eq 1 ]
+  [ ! -e "$XX_STATE_DIR/ardop-gui" ]
+}
+@test "ardop web screen: refused when incoming is allowed by default, or a rule opens its ports" {
+  radio_conf cat
+  fw_on
+  for rules in '8514/tcp                   ALLOW IN    Anywhere' \
+               '8515                       ALLOW IN    192.168.0.0/16' \
+               '8500:8600/tcp              ALLOW IN    Anywhere' \
+               'Anywhere                   ALLOW IN    192.168.1.0/24' \
+               '8510,8514/tcp              LIMIT IN    Anywhere' \
+               '192.168.1.5                ALLOW IN    Anywhere' \
+               '192.168.1.5 8514/tcp       ALLOW IN    Anywhere' \
+               '10.0.0.0/8                 ALLOW IN    Anywhere' \
+               '8514:8516/tcp (Custom)     ALLOW IN    Anywhere' \
+               'SomeApp                    ALLOW IN    Anywhere'; do
+    UFW_STUB_RULES="$rules" run "$D" mode gui
+    [ "$status" -eq 1 ]
+    [ ! -e "$XX_STATE_DIR/ardop-gui" ]
+  done
+  UFW_STUB_DEFAULTS='allow (incoming), allow (outgoing), disabled (routed)' run "$D" mode gui
+  [ "$status" -eq 1 ]
+  [ ! -e "$XX_STATE_DIR/ardop-gui" ]
+}
+@test "ardop web screen: unrelated rules (LocalSend, a udp rule on the port) do not block it" {
+  radio_conf cat
+  fw_on
+  export UFW_STUB_RULES='53317/tcp                  ALLOW IN    Anywhere\n8514/udp                   ALLOW IN    Anywhere\n8514/tcp                   DENY IN     Anywhere'
+  run "$D" mode gui
+  [ "$status" -eq 0 ]
+  [ -e "$XX_STATE_DIR/ardop-gui" ]
+}
+@test "ardop web screen: with the firewall closed, mode gui turns it on, restarts ARDOP with -G and opens it" {
+  radio_conf cat
+  "$D" mode winlink-ardop
+  : > "$STUB_LOG"
+  fw_on
+  run "$D" mode gui
+  [ "$status" -eq 0 ]
+  [ -e "$XX_STATE_DIR/ardop-gui" ]
+  grep -Fq -- "amrron-ardop-run -G 8514 -c " "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fq 'systemctl --user try-restart amrron-ardop.service' "$STUB_LOG"
+  grep -qx 'xdg-open http://localhost:8514' "$STUB_LOG"
+  run "$D" mode status
+  [[ "$output" == *"ARDOP screen: http://localhost:8514"* ]]
+}
+@test "ardop web screen: turned on with no ARDOP mode running says how to start one" {
+  radio_conf cat
+  fw_on
+  "$D" mode js8
+  run "$D" mode gui
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"$XX_PREFIX mode winlink-ardop"* ]]
+  [[ "$output" == *"$XX_PREFIX mode trimode"* ]]
+  run grep -q xdg-open "$STUB_LOG"
+  [ "$status" -ne 0 ]
+}
+@test "ardop web screen: if the firewall is off at the next start it stays off (fails closed), with the fix" {
+  radio_conf cat
+  fw_on
+  "$D" mode gui
+  export UFW_STUB_STATUS=inactive
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 0 ]
+  run grep -q -- ' -G ' "$XX_UNIT_DIR/amrron-ardop.service"
+  [ "$status" -ne 0 ]
+  run "$D" mode winlink-ardop
+  [[ "$output" == *"screen"*"Fix:"*"$XX_PREFIX harden"* ]]
+}
+@test "ardop web screen: mode gui off turns it off again" {
+  radio_conf cat
+  fw_on
+  "$D" mode winlink-ardop
+  "$D" mode gui
+  run "$D" mode gui off
+  [ "$status" -eq 0 ]
+  [ ! -e "$XX_STATE_DIR/ardop-gui" ]
+  run grep -q -- ' -G ' "$XX_UNIT_DIR/amrron-ardop.service"
+  [ "$status" -ne 0 ]
+}
+@test "ardop web screen: follows a changed ARDOP port, never on a port ardopcf refuses" {
+  radio_conf cat
+  fw_on
+  "$D" mode gui
+  printf 'ARDOP_PORT=8600\n' > "$XX_CONFIG_DIR/ardop.env"
+  "$D" mode winlink-ardop
+  grep -Fq -- "amrron-ardop-run -G 8599 -c " "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fq -- " -l $XX_LOG_DIR 8600 " "$XX_UNIT_DIR/amrron-ardop.service"
+  printf 'ARDOP_PORT=8516\n' > "$XX_CONFIG_DIR/ardop.env"
+  "$D" mode winlink-ardop
+  run grep -Fq -- "-G 8515 " "$XX_UNIT_DIR/amrron-ardop.service"
+  [ "$status" -ne 0 ]
+  grep -Fq -- "amrron-ardop-run -G 8514 -c " "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fq -- " -l $XX_LOG_DIR 8516 " "$XX_UNIT_DIR/amrron-ardop.service"
+}
+
+fldigi_stub() {
+  printf '#!/bin/sh\nprintf "%%s PULSE_SOURCE=%%s PULSE_SINK=%%s\\n" "$(basename "$0")" "$PULSE_SOURCE" "$PULSE_SINK" >> "%s"\n' "$STUB_LOG" > "$BATS_TEST_TMPDIR/bin/fldigi"
+  chmod +x "$BATS_TEST_TMPDIR/bin/fldigi"
+}
+wait_log() { for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q "$1" "$STUB_LOG" && return 0; sleep 0.3; done; grep -q "$1" "$STUB_LOG"; }
+tri_conf() {  # tri_conf <ptt> [cat_dev] [ptt_dev]: radio.conf with the desktop sound names
+  radio_conf "$@"
+  printf 'XX_AUDIO_PULSE_IN=%s\nXX_AUDIO_PULSE_OUT=%s\n' "$CM108_SRC" "$CM108_SINK" >> "$XX_CONFIG_DIR/radio.conf"
+}
+# The names `amrron radio` finds for a CM108 (Digirig, SignaLink class) and an IC-7300/IC-705 codec.
+CM108_SRC="alsa_input.usb-C-Media_Electronics_Inc._USB_PnP_Sound_Device-00.mono-fallback"
+CM108_SINK="alsa_output.usb-C-Media_Electronics_Inc._USB_PnP_Sound_Device-00.analog-stereo"
+TI_SRC="alsa_input.usb-Burr-Brown_from_TI_USB_Audio_CODEC-00.analog-stereo-input"
+TI_SINK="alsa_output.usb-Burr-Brown_from_TI_USB_Audio_CODEC-00.analog-stereo"
+fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template renders it
+  mkdir -p "$HOME/.fldigi"
+  printf '<FLDIGI_DEFS>\n<MYCALL>KD7ABC</MYCALL>\n<AUDIOIO>1</AUDIOIO>\n<PORTINDEVICE>USB Audio CODEC: - (hw:1,0)</PORTINDEVICE>\n</FLDIGI_DEFS>\n' > "$HOME/.fldigi/fldigi_def.xml"
+}
+
+@test "trimode: is a listed mode" {
+  run "$D" mode --help
+  [[ "$output" == *trimode* ]]
+}
+@test "trimode: rigctld, the keying bridge and ardopcf run; fldigi and JS8Call both start, on the radio card" {
+  fldigi_stub
+  tri_conf cat
+  run "$D" mode trimode
+  [ "$status" -eq 0 ]
+  grep -Fq 'systemctl --user start amrron-rigctld.service amrron-ardop-cat.service amrron-ardop.service' "$STUB_LOG"
+  run grep -q 'amrron-pat.service' "$STUB_LOG"
+  [ "$status" -ne 0 ]
+  wait_log '^fldigi '
+  wait_log '^js8call'
+  grep -qx "fldigi PULSE_SOURCE=$CM108_SRC PULSE_SINK=$CM108_SINK" "$STUB_LOG"
+  [ "$(cat "$XX_STATE_DIR/mode")" = trimode ]
+}
+@test "trimode: ardopcf shares the sound card through PulseAudio/PipeWire with the radio's device names" {
+  fldigi_stub
+  tri_conf cat
+  run "$D" mode trimode
+  [ "$status" -eq 0 ]
+  f="$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fq -- "8515 pulse pulse" "$f"
+  grep -qx "Environment=PULSE_SOURCE=$CM108_SRC" "$f"
+  grep -qx "Environment=PULSE_SINK=$CM108_SINK" "$f"
+  # Every ardopcf argument fits its 80-byte buffers.
+  for a in $(sed -n 's/^ExecStart=//p' "$f"); do [ "${#a}" -le 79 ]; done
+}
+@test "trimode: an IC-7300/IC-705 codec's long names work too (no 79-character refusal)" {
+  fldigi_stub
+  radio_conf cat
+  printf 'XX_AUDIO_PULSE_IN=%s\nXX_AUDIO_PULSE_OUT=%s\n' "$TI_SRC" "$TI_SINK" >> "$XX_CONFIG_DIR/radio.conf"
+  run "$D" mode trimode
+  [ "$status" -eq 0 ]
+  grep -qx "Environment=PULSE_SINK=$TI_SINK" "$XX_UNIT_DIR/amrron-ardop.service"
+}
+@test "trimode: other ARDOP modes get no PULSE_ environment (they use the ALSA device directly)" {
+  radio_conf cat
+  "$D" mode winlink-ardop
+  run grep -q 'PULSE_' "$XX_UNIT_DIR/amrron-ardop.service"
+  [ "$status" -ne 0 ]
+}
+@test "trimode: without the radio's desktop sound names it is refused (no manual routing), nothing changes" {
+  fldigi_stub
+  radio_conf cat
+  run "$D" mode trimode
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Fix:"*"$XX_PREFIX radio"* ]]
+  no_changes
+}
+@test "trimode: without the ALSA PulseAudio plugin it is refused with the install command" {
+  fldigi_stub
+  tri_conf cat
+  rm "$XX_ALSA_CONF_D/50-pulseaudio.conf"
+  run "$D" mode trimode
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"sudo apt install libasound2-plugins"* ]]
+  no_changes
+}
+@test "trimode: the start note says to transmit with one program at a time" {
+  fldigi_stub
+  tri_conf cat
+  run "$D" mode trimode
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"one program at a time"* ]]
+  run "$D" mode status
+  [[ "$output" == *"one program at a time"* ]]
+}
+@test "trimode: switching from js8 keeps JS8Call running (it is part of Tri-Mode)" {
+  fldigi_stub
+  tri_conf cat
+  export XX_YES=1 PGREP_STUB_RUNNING="js8call"
+  run "$D" mode trimode
+  [ "$status" -eq 0 ]
+  run grep -q 'pkill -x js8call' "$STUB_LOG"
+  [ "$status" -ne 0 ]
+}
+@test "trimode: fldigi is switched to the shared desktop sound (PulseAudio), keeping its other settings" {
+  fldigi_stub
+  tri_conf cat
+  fldigi_conf
+  run "$D" mode trimode
+  [ "$status" -eq 0 ]
+  f="$HOME/.fldigi/fldigi_def.xml"
+  grep -qx '<AUDIOIO>2</AUDIOIO>' "$f"
+  grep -qx '<MYCALL>KD7ABC</MYCALL>' "$f"
+  grep -qx '<PORTINDEVICE>USB Audio CODEC: - (hw:1,0)</PORTINDEVICE>' "$f"
+}
+@test "trimode: a running fldigi on the direct sound card is closed (after yes) so it can come back shared" {
+  fldigi_stub
+  tri_conf cat
+  fldigi_conf
+  export XX_YES=1 PGREP_STUB_RUNNING="fldigi"
+  run "$D" mode trimode
+  [ "$status" -eq 0 ]
+  grep -Fq 'pkill -x fldigi' "$STUB_LOG"
+  grep -qx '<AUDIOIO>2</AUDIOIO>' "$HOME/.fldigi/fldigi_def.xml"
+}
+@test "trimode: leaving it puts fldigi back on its direct sound card (other modes keep direct sound)" {
+  fldigi_stub
+  tri_conf cat
+  fldigi_conf
+  "$D" mode trimode
+  run "$D" mode fldigi
+  [ "$status" -eq 0 ]
+  grep -qx '<AUDIOIO>1</AUDIOIO>' "$HOME/.fldigi/fldigi_def.xml"
+  "$D" mode trimode
+  run "$D" mode off < /dev/null
+  [ "$status" -eq 0 ]
+  grep -qx '<AUDIOIO>1</AUDIOIO>' "$HOME/.fldigi/fldigi_def.xml"
+}
+@test "trimode: leaving it while fldigi still runs leaves its sound alone and says when it is put back" {
+  fldigi_stub
+  tri_conf cat
+  fldigi_conf
+  "$D" mode trimode
+  export PGREP_STUB_RUNNING="fldigi"
+  run "$D" mode js8 < /dev/null
+  grep -qx '<AUDIOIO>2</AUDIOIO>' "$HOME/.fldigi/fldigi_def.xml"
+}
+@test "trimode: switching to js8 closes fldigi (after yes) and stops the ARDOP units" {
+  fldigi_stub
+  tri_conf cat
+  "$D" mode trimode
+  : > "$STUB_LOG"
+  export XX_YES=1 PGREP_STUB_RUNNING="fldigi"
+  run "$D" mode js8
+  [ "$status" -eq 0 ]
+  grep -Fq 'pkill -x fldigi' "$STUB_LOG"
+  grep -Fq 'systemctl --user stop amrron-ardop-cat.service amrron-ardop.service' "$STUB_LOG"
+}
+
+@test "packet: Dire Wolf makes a KISS serial port, and the start note explains kissattach and axcall" {
+  radio_conf vox none
+  mkdir -p "$XDG_CONFIG_HOME/direwolf"; : > "$XDG_CONFIG_HOME/direwolf/direwolf.conf"
+  run "$D" mode packet
+  [ "$status" -eq 0 ]
+  grep -Fq "direwolf -c $XDG_CONFIG_HOME/direwolf/direwolf.conf -t 0 -p" "$XX_UNIT_DIR/amrron-direwolf.service"
+  [[ "$output" == *kissattach*"/tmp/kisstnc"* ]]
+  [[ "$output" == *axcall* ]]
+  [[ "$output" == *"8001"* ]]
+}
+
+# ---- G1 review fixes ----
+
+@test "un-key: ardopcf and the bridge send T 0 through rigctld after any stop or crash (ExecStopPost)" {
+  radio_conf cat
+  "$D" mode winlink-ardop
+  line="ExecStopPost=-/usr/bin/timeout 5 $BATS_TEST_TMPDIR/rigctl -m 2 -r 127.0.0.1:4532 T 0"
+  grep -Fqx "$line" "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fqx "$line" "$XX_UNIT_DIR/amrron-ardop-cat.service"
+  "$D" mode off
+  radio_conf vox
+  "$D" mode winlink-ardop
+  run grep -q 'ExecStopPost' "$XX_UNIT_DIR/amrron-ardop.service"
+  [ "$status" -ne 0 ]
+}
+@test "bridge: restarted even after a clean exit (rigctld closed the connection)" {
+  radio_conf cat
+  "$D" mode winlink-ardop
+  grep -qx 'Restart=always' "$XX_UNIT_DIR/amrron-ardop-cat.service"
+}
+@test "ardop web screen: the unit runs ardopcf through a gate that rechecks the firewall at every start" {
+  radio_conf cat
+  fw_on
+  ardopcf_stub
+  "$D" mode gui
+  "$D" mode winlink-ardop
+  f="$XX_UNIT_DIR/amrron-ardop.service"
+  run="$XX_DATA_DIR/bin/amrron-ardop-run"
+  grep -q "^ExecStart=/bin/sh $run -G 8514 -c .* -l " "$f"
+  # Firewall as checked: -G is passed on.
+  : > "$STUB_LOG"; sh "$run" -G 8514 -l /tmp 8515 a b
+  grep -qx 'ardopcf -G 8514 -l /tmp 8515 a b' "$STUB_LOG"
+  # A rule changed since amrron checked (user.rules has a new change time): -G is dropped.
+  touch -d '2001-01-01' "$XX_UFW_RULES_DIR/user.rules"
+  : > "$STUB_LOG"; sh "$run" -G 8514 -l /tmp 8515 a b 2>/dev/null
+  grep -qx 'ardopcf -l /tmp 8515 a b' "$STUB_LOG"
+}
+@test "ardop web screen gate: firewall switched off, default allow, or ufw service stopped: no -G" {
+  radio_conf cat
+  fw_on
+  ardopcf_stub
+  "$D" mode gui
+  "$D" mode winlink-ardop
+  run="$XX_DATA_DIR/bin/amrron-ardop-run"
+  : > "$STUB_LOG"; SYSTEMCTL_STUB_INACTIVE=ufw.service sh "$run" -G 8514 8515 a b 2>/dev/null
+  grep -qx 'ardopcf 8515 a b' "$STUB_LOG"
+  : > "$STUB_LOG"
+  printf 'DEFAULT_INPUT_POLICY="ACCEPT"\n' > "$XX_UFW_DEFAULTS"
+  run sh "$run" -G 8514 8515 a b
+  grep -qx 'ardopcf 8515 a b' "$STUB_LOG"
+  [[ "$output" == *"mode gui"* ]]
+  : > "$STUB_LOG"
+  printf 'DEFAULT_INPUT_POLICY="DROP"\n' > "$XX_UFW_DEFAULTS"; printf 'ENABLED=no\n' > "$XX_UFW_CONF"
+  sh "$run" -G 8514 8515 a b 2>/dev/null
+  grep -qx 'ardopcf 8515 a b' "$STUB_LOG"
+}
+@test "ardop web screen: mode status warns (with the fix) when the firewall no longer allows it" {
+  radio_conf cat
+  fw_on
+  "$D" mode gui
+  "$D" mode winlink-ardop
+  export UFW_STUB_STATUS=inactive
+  run "$D" mode status
+  [[ "$output" == *"ARDOP screen"*"Fix:"*"$XX_PREFIX harden"* ]]
+  run bash -c 'for l in brand core ui state journal identity template radio modes harden; do source "$1/lib/$l.sh"; done; xx_paths_init; log_init; mode_gui_check' _ "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Fix:"* ]]
+}
+@test "mode_gui_check: quiet and rc 0 when the screen is off or allowed" {
+  radio_conf cat
+  "$D" mode winlink-ardop
+  run bash -c 'for l in brand core ui state journal identity template radio modes harden; do source "$1/lib/$l.sh"; done; xx_paths_init; log_init; mode_gui_check' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+@test "mode_fldigi_reapply: after the templates are rendered again during Tri-Mode, fldigi stays on the shared sound" {
+  radio_conf cat
+  fldigi_conf
+  run bash -c 'for l in brand core ui state journal identity template radio modes harden; do source "$1/lib/$l.sh"; done; xx_paths_init; log_init; mode_fldigi_reapply' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  grep -q '<AUDIOIO>1</AUDIOIO>' "$HOME/.fldigi/fldigi_def.xml"
+  mkdir -p "$XX_STATE_DIR"; : > "$XX_STATE_DIR/fldigi-shared-audio"
+  run bash -c 'for l in brand core ui state journal identity template radio modes harden; do source "$1/lib/$l.sh"; done; xx_paths_init; log_init; mode_fldigi_reapply' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  grep -q '<AUDIOIO>2</AUDIOIO>' "$HOME/.fldigi/fldigi_def.xml"
+}
+
+# ---- G1 round 3: the web-screen gate must see -G wherever it is in the real arguments ----
+
+# gate_args: the exact arguments the rendered ardop unit passes to amrron-ardop-run.
+gate_args() { sed -n "s|^ExecStart=/bin/sh $XX_DATA_DIR/bin/amrron-ardop-run ||p" "$XX_UNIT_DIR/amrron-ardop.service"; }
+# gate_run: run the start script with those args (word-split as systemd does; none has spaces).
+gate_run() {
+  : > "$STUB_LOG"
+  # shellcheck disable=SC2046
+  sh "$XX_DATA_DIR/bin/amrron-ardop-run" $(gate_args) 2>"$BATS_TEST_TMPDIR/gate.err"
+}
+gate_check() {  # gate_check <mode>: screen on, firewall fine -> -G first; rule file changed -> no -G at all
+  ardopcf_stub
+  fw_on
+  "$D" mode gui
+  "$D" mode "$1"
+  [ -n "$(gate_args)" ]
+  [[ " $(gate_args) " == *" -G 8514 "* ]]
+  gate_run
+  grep -q '^ardopcf -G 8514 ' "$STUB_LOG"
+  [ "$(grep -o -- '-G' "$STUB_LOG" | wc -l)" -eq 1 ]
+  touch -d '2001-01-01' "$XX_UFW_RULES_DIR/user.rules"
+  gate_run
+  grep -q '^ardopcf ' "$STUB_LOG"
+  run grep -q -- '-G' "$STUB_LOG"
+  [ "$status" -ne 0 ]
+  grep -q 'mode gui' "$BATS_TEST_TMPDIR/gate.err"
+}
+@test "web screen gate, real unit args: VOX radio" {
+  radio_conf vox
+  gate_check winlink-ardop
+}
+@test "web screen gate, real unit args: CAT-keyed radio (-c/-k/-u in the args)" {
+  radio_conf cat
+  gate_check winlink-ardop
+  grep -q -- '-c %t/amrron-ardop-cat:38400 -k 5420310A -u 5420300A' "$STUB_LOG"
+}
+@test "web screen gate, real unit args: RTS-keyed radio" {
+  radio_conf rts none "$PTT"
+  gate_check winlink-ardop
+}
+@test "web screen gate, real unit args: Tri-Mode with a CAT radio" {
+  fldigi_stub
+  tri_conf cat
+  gate_check trimode
+  grep -q 'pulse pulse$' "$STUB_LOG"
+}
+@test "web screen gate: every form ardopcf accepts is taken out when the firewall changed" {
+  radio_conf vox
+  ardopcf_stub
+  fw_on
+  "$D" mode winlink-ardop
+  run_script="$XX_DATA_DIR/bin/amrron-ardop-run"
+  touch -d '2001-01-01' "$XX_UFW_RULES_DIR/user.rules"
+  for g in '-G 8514' '-G8514' '--webgui 8514' '--webgui=8514' '--web 8514' '--we=8514'; do
+    : > "$STUB_LOG"
+    # shellcheck disable=SC2086
+    sh "$run_script" -l /tmp $g 8515 a b 2>/dev/null
+    grep -qx 'ardopcf -l /tmp 8515 a b' "$STUB_LOG"
+  done
+  # An option it cannot read (a web screen could hide in a cluster): it does not start.
+  : > "$STUB_LOG"
+  run sh "$run_script" -mG8514 8515 a b
+  [ "$status" -eq 2 ]
+  [ ! -s "$STUB_LOG" ]
+  # After "--" nothing is an option for ardopcf: passed on as it is.
+  : > "$STUB_LOG"
+  sh "$run_script" 8515 -- -G 2>/dev/null
+  grep -qx 'ardopcf 8515 -- -G' "$STUB_LOG"
+}
+@test "un-key: a missing rigctl is reported (mode start and the unit's start script), not silent" {
+  rm -f "$BATS_TEST_TMPDIR/rigctl"
+  radio_conf cat
+  ardopcf_stub
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rigctl"*"un-keyed"* ]]
+  gate_run
+  grep -q 'rigctl.*un-keyed' "$BATS_TEST_TMPDIR/gate.err"
+  printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/rigctl"; chmod +x "$BATS_TEST_TMPDIR/rigctl"
+  gate_run
+  run grep -q 'un-keyed' "$BATS_TEST_TMPDIR/gate.err"
+  [ "$status" -ne 0 ]
 }

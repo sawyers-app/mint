@@ -1,0 +1,57 @@
+{{! Start script for amrron-ardop.service, written by `amrron mode` (_mode_write_ardop_run) at every mode start. Runs with /bin/sh (POSIX). }}
+{{! ardopcf's web screen (-G/--webgui) listens on every network the computer joins, so this script takes EVERY web-screen option out of the arguments, wherever it is and in every form ardopcf's getopt_long accepts (-G N, -GN, --webgui N, --webgui=N, abbreviations such as --web N), and gives -G back (first) only when the firewall still looks as it did when amrron checked it with `sudo ufw status verbose`: }}
+{{! ufw switched on (ufw.conf ENABLED=yes), incoming refused by default (/etc/default/ufw DROP/REJECT), ufw.service running, and the rule files' change times unchanged (the files are root-only; any change means "check again with amrron mode gui"). }}
+{{! ardopcf 1.0.4.1.3 options (common.c, getopt_long "l:H:mc:p:g::k:u:G:hLRyzwTd:sA"): an option this script does not know stops the start (fails closed) rather than risk a web screen hidden in a short-option cluster. }}
+#!/bin/sh
+# Written by {{XX_PREFIX}} mode: starts ardopcf for the amrron-ardop service.
+# ardopcf's web screen is open to every network this computer joins, so it is only passed on
+# while the firewall still looks as it did when {{XX_PREFIX}} checked it. Otherwise ARDOP runs
+# without it until '{{XX_PREFIX}} mode gui' checks the firewall again.
+gui=""
+take=""
+keyed=0
+n=$#
+while [ "$n" -gt 0 ]; do
+  a=$1; shift; n=$((n - 1))
+  if [ -n "$take" ]; then
+    if [ "$take" = G ]; then gui=$a; else set -- "$@" "$a"; fi
+    take=""
+    continue
+  fi
+  case $a in
+    --)
+      # getopt stops here: everything after it is a plain argument (never an option).
+      set -- "$@" "$a"
+      while [ "$n" -gt 0 ]; do set -- "$@" "$1"; shift; n=$((n - 1)); done ;;
+    -G) take=G ;;
+    -G*) gui=${a#-G} ;;
+    --we=*|--web=*|--webg=*|--webgu=*|--webgui=*) gui=${a#*=} ;;
+    --we|--web|--webg|--webgu|--webgui) take=G ;;
+    -l|-H|-c|-p|-k|-u|-d|--logdir|--hostcommands|--ptt|--cat|--keystring|--unkeystring|--decodewav)
+      case $a in -c|--cat) keyed=1 ;; esac
+      set -- "$@" "$a"; take=V ;;
+    -m|-h|-L|-R|-y|-z|-w|-T|-s|-A|--nologfile|--writewav|--writetxwav|--sdft|--ignorealsaerror|--help)
+      set -- "$@" "$a" ;;
+    -?*)
+      echo "amrron-ardop-run: unexpected ardopcf option '$a'; not starting. Run: {{XX_PREFIX}} mode" >&2
+      exit 2 ;;
+    *) set -- "$@" "$a" ;;
+  esac
+done
+if [ "$keyed" = 1 ] && [ ! -x '{{XX_RIGCTL_BIN}}' ]; then
+  echo "Warning: {{XX_RIGCTL_BIN}} (Hamlib's rigctl) is missing, so the radio cannot be un-keyed automatically if ARDOP stops while transmitting. Fix: install it with: {{XX_PREFIX}} setup --only hamlib." >&2
+fi
+if [ -n "$gui" ]; then
+  ok=1
+  case $gui in ''|*[!0-9]*) ok=0 ;; esac
+  grep -qx 'ENABLED=yes' '{{XX_UFW_CONF_PATH}}' 2>/dev/null || ok=0
+  grep -Eqx 'DEFAULT_INPUT_POLICY="(DROP|REJECT)"' '{{XX_UFW_DEFAULTS_PATH}}' 2>/dev/null || ok=0
+  systemctl is-active --quiet ufw.service || ok=0
+  [ "$(stat -c %Y '{{XX_UFW_RULES_PATH}}/user.rules' '{{XX_UFW_RULES_PATH}}/user6.rules' 2>/dev/null | tr '\n' ' ')" = '{{XX_UFW_STAMP}}' ] || ok=0
+  if [ "$ok" = 1 ]; then
+    set -- -G "$gui" "$@"
+  else
+    echo "ARDOP's screen is left off: the firewall changed since {{XX_PREFIX}} checked it. Run: {{XX_PREFIX}} mode gui" >&2
+  fi
+fi
+exec ardopcf "$@"
