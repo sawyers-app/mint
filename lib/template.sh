@@ -105,7 +105,7 @@ _tpl_derive() {
   unset XX_T_BAUD_IDX XX_T_PTT_CAT XX_T_PTT_RTS XX_T_PTT_ENUM XX_T_PTT_PORT \
         XX_T_PAT_PTT XX_T_DW_PTT_LINE XX_T_ARDOP_CAT XX_T_ARDOP_PTT XX_T_USE_RIGCTLD XX_T_RIG_NAME XX_T_FLRIG_RIG \
         XX_T_CAT_NET XX_T_HAM_MODEL XX_T_HAM_DEV XX_T_HAM_PTT XX_T_PTT_RIGCTLD XX_T_ALSA_IN XX_T_ALSA_OUT \
-        XX_T_PULSE_IN XX_T_PULSE_OUT XX_T_PA_IN XX_T_PA_OUT
+        XX_T_PULSE_IN XX_T_PULSE_OUT XX_T_PA_IN XX_T_PA_OUT XX_T_PAT_VOX
   if [ -n "${XX_RIG_BAUD:-}" ]; then
     for b in $_TPL_BAUDS; do
       if [ "$b" = "$XX_RIG_BAUD" ]; then found="$i"; fi
@@ -148,8 +148,8 @@ _tpl_derive() {
         ;;
       vox)
         XX_T_PTT_CAT=0; XX_T_PTT_RTS=0; XX_T_PTT_ENUM=PTT_method_VOX; XX_T_PTT_PORT=""
-        XX_T_PAT_PTT=false; XX_T_ARDOP_PTT=""; XX_T_HAM_PTT=0
-        XX_T_DW_PTT_LINE="#XX-PTT not used with VOX keying"
+        XX_T_PAT_PTT=false; XX_T_PAT_VOX=1; XX_T_ARDOP_PTT=""; XX_T_HAM_PTT=0
+        XX_T_DW_PTT_LINE="#AMRRON-PTT not used with VOX keying"
         ;;
       *)
         log_error "XX_PTT_METHOD is '$XX_PTT_METHOD'. Use cat, rts or vox (edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-amrron} radio' again)."
@@ -205,7 +205,8 @@ _tpl_line_key() {
       k="${line%%=*}" ;;
     dw)
       line="${line#"${line%%[![:space:]]*}"}"
-      line="${line#\#XX-}"
+      # \#XX- is the marker older versions wrote; still recognised so an upgrade does not duplicate the PTT line.
+      line="${line#\#XX-}"; line="${line#\#AMRRON-}"
       k="${line%%[[:space:]]*}"
       k="${k^^}" ;;
     *) return 1 ;;
@@ -330,7 +331,7 @@ _tpl_json_merge() {
   }
   out="$(jq -s '(.[0] // {}) * (.[1] | if (.secure_login_password // null) == "" then del(.secure_login_password) else . end)' \
     "$1" <(printf '%s\n' "$2") 2>&1)" || {
-    log_error "Could not merge into $1 (is it valid JSON?): ${out%%$'\n'*}. Fix or remove the file (a copy is kept as $1.xx-bak once we have touched it) and try again."
+    log_error "Could not merge into $1 (is it valid JSON?): ${out%%$'\n'*}. Fix or remove the file (a copy is kept as $1.amrron-bak once we have touched it) and try again."
     return 1
   }
   printf '%s\n' "$out"
@@ -415,9 +416,9 @@ template_render() {
   fi
   if [ "$secret" = 1 ]; then dmode=600; fi
   chmod "$dmode" "$tmp" || { rm -f "$tmp"; log_error "Could not set permissions on $dest."; return 1; }
-  if [ -f "$dest" ] && [ ! -e "$dest.xx-bak" ] && ! _tpl_seen_has "$dest"; then
-    cp -p "$dest" "$dest.xx-bak" || { rm -f "$tmp"; log_error "Could not back up $dest first, so it was left alone. Check free disk space."; return 1; }
-    if [ "$secret" = 1 ]; then chmod 600 "$dest.xx-bak" || { rm -f "$tmp"; log_error "Could not lock down $dest.xx-bak."; return 1; }; fi
+  if [ -f "$dest" ] && [ ! -e "$dest.amrron-bak" ] && ! _tpl_seen_has "$dest"; then
+    cp -p "$dest" "$dest.amrron-bak" || { rm -f "$tmp"; log_error "Could not back up $dest first, so it was left alone. Check free disk space."; return 1; }
+    if [ "$secret" = 1 ]; then chmod 600 "$dest.amrron-bak" || { rm -f "$tmp"; log_error "Could not lock down $dest.amrron-bak."; return 1; }; fi
   fi
   mv -fT "$tmp" "$dest" || { rm -f "$tmp"; log_error "Could not replace $dest. Check permissions on its folder."; return 1; }
   _tpl_seen_add "$dest"

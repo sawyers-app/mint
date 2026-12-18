@@ -65,10 +65,10 @@ prep_all() {
   printf 'original\n' > "$BATS_TEST_TMPDIR/out"
   printf 'v={{XX_CALL}}\n' > "$BATS_TEST_TMPDIR/x.tmpl"
   template_render "$BATS_TEST_TMPDIR/x.tmpl" "$BATS_TEST_TMPDIR/out"
-  [ "$(cat "$BATS_TEST_TMPDIR/out.xx-bak")" = original ]
+  [ "$(cat "$BATS_TEST_TMPDIR/out.amrron-bak")" = original ]
   export XX_CALL=W1AW
   template_render "$BATS_TEST_TMPDIR/x.tmpl" "$BATS_TEST_TMPDIR/out"
-  [ "$(cat "$BATS_TEST_TMPDIR/out.xx-bak")" = original ]
+  [ "$(cat "$BATS_TEST_TMPDIR/out.amrron-bak")" = original ]
   [ "$(cat "$BATS_TEST_TMPDIR/out")" = 'v=W1AW' ]
 }
 
@@ -200,7 +200,7 @@ prep_all() {
   [ "$(jq -r '.hamlib_rigs.mine.address' "$f")" = x:1 ]
   [ "$(jq -r '.hamlib_rigs | keys | length' "$f")" = 2 ]
   [ "$(mode_of "$f")" = 600 ]
-  [ "$(mode_of "$f.xx-bak")" = 600 ]
+  [ "$(mode_of "$f.amrron-bak")" = 600 ]
 }
 
 @test "pat: an empty password never wipes an existing one" {
@@ -225,24 +225,43 @@ prep_all() {
   export XX_PTT_METHOD=rts XX_PTT_DEV=/dev/radio-ptt
   template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
   f="$HOME/.config/pat/config.json"
-  [ "$(jq -r '.ardop.rig' "$f")" = xx-radio ]
+  [ "$(jq -r '.ardop.rig' "$f")" = amrron-radio ]
   [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = true ]
-  [ "$(jq -r '.varahf.rig' "$f")" = xx-radio ]
+  [ "$(jq -r '.varahf.rig' "$f")" = amrron-radio ]
   [ "$(jq -r '.varahf.ptt_ctrl' "$f")" = true ]
-  [ "$(jq -r '.varafm.rig' "$f")" = xx-radio ]
+  [ "$(jq -r '.varafm.rig' "$f")" = amrron-radio ]
   [ "$(jq -r '.varafm.ptt_ctrl' "$f")" = true ]
 }
 
-@test "pat: no hamlib rig, ardop.rig or vara rig with vox keying" {
+@test "pat: vox keying writes explicit no-rig, no-ptt_ctrl values and no hamlib rig" {
   XX_WINLINK_PASS=pw1
   export XX_PTT_METHOD=vox
   template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
   f="$HOME/.config/pat/config.json"
   [ "$(jq 'has("hamlib_rigs")' "$f")" = false ]
-  [ "$(jq '.ardop | has("rig")' "$f")" = false ]
+  [ "$(jq -r '.ardop.rig' "$f")" = "" ]
   [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = false ]
-  [ "$(jq 'has("varahf")' "$f")" = false ]
+  [ "$(jq -r '.varahf.rig' "$f")" = "" ]
+  [ "$(jq -r '.varahf.ptt_ctrl' "$f")" = false ]
+  [ "$(jq -r '.varafm.rig' "$f")" = "" ]
+  [ "$(jq -r '.varafm.ptt_ctrl' "$f")" = false ]
   [ "$(jq -r .mycall "$f")" = KD7ABC ]
+}
+
+@test "pat: switching an existing config from cat to vox turns rig and ptt_ctrl off" {
+  XX_WINLINK_PASS=pw1
+  f="$HOME/.config/pat/config.json"
+  export XX_PTT_METHOD=cat
+  template_render "$T/pat.json.tmpl" "$f"
+  [ "$(jq -r '.varahf.ptt_ctrl' "$f")" = true ]
+  export XX_PTT_METHOD=vox
+  template_render "$T/pat.json.tmpl" "$f"
+  [ "$(jq -r '.ardop.rig' "$f")" = "" ]
+  [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = false ]
+  [ "$(jq -r '.varahf.rig' "$f")" = "" ]
+  [ "$(jq -r '.varahf.ptt_ctrl' "$f")" = false ]
+  [ "$(jq -r '.varafm.rig' "$f")" = "" ]
+  [ "$(jq -r '.varafm.ptt_ctrl' "$f")" = false ]
 }
 
 @test "pat: a value that would make new JSON invalid is refused" {
@@ -259,8 +278,8 @@ prep_all() {
   f="$HOME/.config/pat/config.json"
   [ "$(jq -r '.ardop.addr' "$f")" = localhost:8515 ]
   [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = true ]
-  [ "$(jq -r '.ardop.rig' "$f")" = xx-radio ]
-  [ "$(jq -r '.hamlib_rigs["xx-radio"].address' "$f")" = localhost:4532 ]
+  [ "$(jq -r '.ardop.rig' "$f")" = amrron-radio ]
+  [ "$(jq -r '.hamlib_rigs["amrron-radio"].address' "$f")" = localhost:4532 ]
 }
 
 # ---- XML (fldigi) ----
@@ -427,6 +446,21 @@ X
   cmp "$BATS_TEST_TMPDIR/once" "$f"
 }
 
+@test "direwolf: vox marker is #AMRRON-PTT, and an old #XX-PTT marker is recognised on re-render" {
+  mkdir -p "$HOME/.config/direwolf"
+  f="$HOME/.config/direwolf/direwolf.conf"
+  printf 'MYCALL N0CALL\n#XX-PTT not used with VOX keying\n' > "$f"
+  template_render "$T/direwolf.conf.tmpl" "$f"
+  grep -qx '#AMRRON-PTT not used with VOX keying' "$f"
+  ! grep -q 'XX-PTT' "$f"
+  [ "$(grep -c 'PTT' "$f")" = 1 ]
+  export XX_PTT_METHOD=cat
+  printf '#XX-PTT not used with VOX keying\n' > "$f"
+  template_render "$T/direwolf.conf.tmpl" "$f"
+  [ "$(grep -c '^PTT ' "$f")" = 1 ]
+  ! grep -q 'XX-PTT' "$f"
+}
+
 # ---- template_render_all ----
 
 @test "render_all: renders every app with state ok to its destination" {
@@ -503,7 +537,7 @@ X
   cp "$HOME/.config/WSJT-X.ini" "$BATS_TEST_TMPDIR/w1"
   template_render_all
   cmp "$BATS_TEST_TMPDIR/w1" "$HOME/.config/WSJT-X.ini"
-  [ ! -e "$HOME/.config/WSJT-X.ini.xx-bak" ]
+  [ ! -e "$HOME/.config/WSJT-X.ini.amrron-bak" ]
 }
 
 @test "render_all: no identity yet means skip quietly, rc 0" {
