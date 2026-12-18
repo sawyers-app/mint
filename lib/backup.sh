@@ -7,22 +7,27 @@
 # list-backup.txt covers that live in the home folder (idea from AmRRON's backup.sh /
 # restore.sh, https://gitlab.com/amrron/setup-scripts, GPL-3.0; rewritten here).
 #
-# Never included silently: the password store (secrets.conf, and Pat's copy of the
-# Winlink password) needs --with-secrets; ~/.gnupg (PGP private keys) needs --with-gpg.
-# Never included at all: SSH private keys, Reticulum identities and config (it holds
-# private keys and a network passphrase), logs. System files (udev rules, time sync)
-# are not backed up: '$XX_PREFIX radio' writes them again from the saved radio settings.
+# Secrets go in only with --with-secrets: the password store (secrets.conf, and Pat's
+# copy of the Winlink password, blanked otherwise), the VARA licence keys (VARA.ini,
+# VARAFM.ini) and Reticulum's config and identities (private keys and the network
+# passphrase). ~/.gnupg (PGP private keys) needs --with-gpg. Never included at all: SSH
+# private keys, logs. System files (udev rules, time sync) are not backed up: they are
+# journaled changes, and '$XX_PREFIX radio' writes them again from the saved settings.
 #
-# Every archive is written mode 600. Restore lists what it will overwrite, asks, keeps a
-# pre-restore backup of those files (itself restorable), and refuses archives that hold
-# anything but plain files inside the home folder.
+# Archives are built in our private cache at mode 600, then copied to the destination
+# (a USB stick formatted FAT32/exFAT cannot keep that mode: the user is told). Restore
+# accepts only plain files at paths a backup can contain, lists what it will overwrite,
+# asks, keeps a pre-restore safety copy (itself restorable), and merges SSH keys into
+# ~/.ssh/authorized_keys instead of replacing it (key-only SSH must never lock anyone out).
 # Sourced by cmd/backup.sh and cmd/restore.sh. Needs lib/core.sh and lib/ui.sh,
 # xx_paths_init and log_init.
 
 _bk_manifest_name() { printf '%s-backup.txt\n' "$XX_NAME"; }
 
-# _bk_items <gpg:0|1>: absolute paths (files or folders) a backup takes, one per line.
-# Keep in step with lib/template.sh _tpl_table (a unit test checks every destination).
+# _bk_items <secrets:0|1> <gpg:0|1>: absolute paths (files or folders) a backup takes,
+# one per line. A '*' in the last part is a pattern. This list is also restore's
+# allowlist: nothing outside it is ever written. Keep in step with lib/template.sh
+# _tpl_table (a unit test checks every destination).
 _bk_items() {
   local cfg="${XDG_CONFIG_HOME:-$HOME/.config}" data="${XDG_DATA_HOME:-$HOME/.local/share}"
   local vara="$XX_DATA_DIR/wine/vara/drive_c"
@@ -37,11 +42,43 @@ _bk_items() {
     "$data/pat/mailbox" \
     "$cfg/direwolf" \
     "$cfg/conky/$XX_NAME.conf" \
-    "$vara/VARA/VARA.ini" \
-    "$vara/VARA FM/VARAFM.ini" \
+    "$HOME/arim" \
+    "$HOME/garim" \
+    "$HOME/varim" \
+    "$cfg/G8BPQ" \
     "$HOME/.ssh/authorized_keys" \
     "$HOME/.ssh/config"
-  [ "$1" = 0 ] || printf '%s\n' "$HOME/.gnupg"
+  if [ "${1:-0}" = 1 ]; then
+    printf '%s\n' \
+      "$vara/VARA/VARA.ini" \
+      "$vara/VARA FM/VARAFM.ini" \
+      "$HOME/.reticulum/config" \
+      "$HOME/.reticulum/storage/*identity*"
+  fi
+  [ "${2:-0}" = 0 ] || printf '%s\n' "$HOME/.gnupg"
+}
+
+# _bk_is_secret <path relative to $HOME>: 0 for files that hold passwords or private keys.
+_bk_is_secret() {
+  local cfgrel="${XX_CONFIG_DIR#"$HOME"/}" patrel="${XDG_CONFIG_HOME:-$HOME/.config}/pat/config.json"
+  patrel="${patrel#"$HOME"/}"
+  case "$1" in
+    "$cfgrel/secrets.conf"|"$patrel"|*/VARA.ini|*/VARAFM.ini|.reticulum/*|.gnupg/*) return 0 ;;
+  esac
+  return 1
+}
+
+# _bk_allowed <member>: 0 if a backup made by this version could hold that path.
+_bk_allowed() {
+  local item rel
+  [ "$1" != "$(_bk_manifest_name)" ] || return 0
+  while IFS= read -r item; do
+    rel="${item#"$HOME"/}"
+    case "$rel" in /*) continue ;; esac
+    # shellcheck disable=SC2254  # rel is matched as a pattern on purpose ('*' entries)
+    case "$1" in $rel|$rel/*) return 0 ;; esac
+  done < <(_bk_items 1 1)
+  return 1
 }
 
 # _bk_stage_file <stage> <file> <secrets:0|1>: copy one file into the staging tree at its
@@ -51,7 +88,7 @@ _bk_stage_file() {
   rel="${f#"$HOME"/}"
   case "$rel" in
     /*) log_info "backup: skipped $f (not inside the home folder)"; return 0 ;;
-    trace.txt*|*/trace.txt*) return 0 ;;  # fldigi debug traces: large and useless later
+    trace.txt*|*/trace.txt*|*.log) return 0 ;;  # debug traces and logs: large and useless later
   esac
   if [ "$secrets" = 0 ] && [ "$f" = "$XX_CONFIG_DIR/secrets.conf" ]; then
     return 0
@@ -72,19 +109,38 @@ _bk_stage_file() {
 }
 
 # _bk_pack <stage> <out>: tar every regular file under <stage> (names relative to it)
-# into <out>, mode 600, through a temporary file so a failure leaves nothing behind.
+# into a private file in our cache, then copy it to <out> through a temporary name made
+# in the same folder, so a failure leaves nothing behind. Sets _BK_PRIVATE=1 when <out>
+# could be made mode 600, else 0 (FAT32/exFAT sticks cannot) with a warning.
 _bk_pack() {
-  local stage="$1" out="$2" part
-  part="$out.part.$$"
-  if ! (umask 077 && cd "$stage" && find . -type f -printf '%P\0' | tar -czf "$part" --null -T -) 2>> "$XX_LOG_FILE"; then
-    rm -f "$part"
-    log_error "Could not write $out. Check free disk space and that you may write there, then retry."
+  local stage="$1" out="$2" tmp part
+  _BK_PRIVATE=0
+  tmp="$(mktemp "$XX_CACHE_DIR/archive.XXXXXX")" \
+    || { log_error "Could not prepare the backup. Check free disk space in your home folder, then retry."; return 1; }
+  if ! (umask 077 && cd "$stage" && find . -type f -printf '%P\0' | tar -czf "$tmp" --null -T -) 2>> "$XX_LOG_FILE"; then
+    rm -f "$tmp"
+    log_error "Could not build the backup. Check free disk space in your home folder, then retry."
     return 1
   fi
-  if ! { chmod 600 "$part" && mv -f "$part" "$out"; }; then
-    rm -f "$part"
-    log_error "Could not save $out. Check free disk space, then retry."
+  if ! part="$(mktemp "$(dirname "$out")/.$(basename "$out").part.XXXXXX" 2>> "$XX_LOG_FILE")"; then
+    rm -f "$tmp"
+    log_error "Could not write in $(dirname "$out"). Fix: check that you may write there, that it has free space and that the drive is not read-only, or choose another place with --output."
     return 1
+  fi
+  if ! { cp -- "$tmp" "$part" && mv -f -- "$part" "$out"; } 2>> "$XX_LOG_FILE"; then
+    rm -f "$tmp" "$part"
+    log_error "Could not save $out. Fix: check free space on that drive, then retry."
+    return 1
+  fi
+  rm -f "$tmp"
+  if chmod 600 "$out" 2>> "$XX_LOG_FILE"; then
+    _BK_PRIVATE=1
+  else
+    if [ -n "${_BK_HAS_SECRETS:-}" ]; then
+      log_warn "This drive cannot keep the file private: anyone who has the stick can read it, and this backup holds passwords or keys. Keep the stick somewhere safe."
+    else
+      log_warn "This drive cannot keep the file private: anyone who has the stick can read it. Keep the stick somewhere safe."
+    fi
   fi
 }
 
@@ -93,18 +149,32 @@ _bk_write_manifest() {  # <file> <secrets yes|no> <gnupg yes|no>
     "$XX_DISPLAY_NAME" "$XX_PREFIX" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$XX_VERSION" "$2" "$3" > "$1"
 }
 
+# _bk_expand <item>: print the existing paths an item names ('*' entries are expanded).
+_bk_expand() {
+  local IFS='' p
+  case "$1" in
+    *'*'*)
+      # shellcheck disable=SC2086  # glob expansion wanted; IFS is empty so no splitting
+      for p in $1; do [ -e "$p" ] && printf '%s\n' "$p"; done ;;
+    *) [ -e "$1" ] && printf '%s\n' "$1" ;;
+  esac
+  return 0
+}
+
 _bk_create_in() {
-  local stage="$1" out="$2" secrets="$3" gpg="$4" item f n yn_s=no yn_g=no
+  local stage="$1" out="$2" secrets="$3" gpg="$4" item path f n yn_s=no yn_g=no
   while IFS= read -r item; do
-    if [ -f "$item" ] && [ ! -L "$item" ]; then
-      _bk_stage_file "$stage" "$item" "$secrets" || return 1
-    elif [ -d "$item" ] && [ ! -L "$item" ]; then
-      # Regular files only: no symlinks, sockets (gpg-agent) or device files.
-      while IFS= read -r -d '' f; do
-        _bk_stage_file "$stage" "$f" "$secrets" || return 1
-      done < <(find "$item" -type f -print0)
-    fi
-  done < <(_bk_items "$gpg")
+    while IFS= read -r path; do
+      if [ -f "$path" ] && [ ! -L "$path" ]; then
+        _bk_stage_file "$stage" "$path" "$secrets" || return 1
+      elif [ -d "$path" ] && [ ! -L "$path" ]; then
+        # Regular files only: no symlinks, sockets (gpg-agent) or device files.
+        while IFS= read -r -d '' f; do
+          _bk_stage_file "$stage" "$f" "$secrets" || return 1
+        done < <(find "$path" -type f -print0)
+      fi
+    done < <(_bk_expand "$item")
+  done < <(_bk_items "$secrets" "$gpg")
   n="$(find "$stage" -type f | wc -l)"
   if [ "$n" -eq 0 ]; then
     log_error "Nothing to back up yet: no settings were found. Fix: run '$XX_PREFIX setup' and '$XX_PREFIX user' first."
@@ -113,22 +183,32 @@ _bk_create_in() {
   [ "$secrets" = 0 ] || yn_s=yes
   [ "$gpg" = 0 ] || yn_g=yes
   _bk_write_manifest "$stage/$(_bk_manifest_name)" "$yn_s" "$yn_g" || { log_error "Could not prepare the backup. Check free disk space, then retry."; return 1; }
+  _BK_HAS_SECRETS=""
+  if [ "$secrets" = 1 ] || [ "$gpg" = 1 ]; then _BK_HAS_SECRETS=1; fi
   _bk_pack "$stage" "$out" || return 1
   ui_ok "Backed up $n files to: $out"
-  ui_note "Only you can read this file. Copy it to a USB stick or another computer; restore it with: $XX_PREFIX restore \"$out\""
+  [ "$_BK_PRIVATE" = 0 ] || ui_note "Only you can read this file."
+  ui_note "Keep a copy on a USB stick or another computer; restore it with: $XX_PREFIX restore \"$out\""
   if [ "$secrets" = 1 ]; then
-    ui_note "This backup holds your saved passwords (Winlink password). Anyone who gets the file can read them: keep it somewhere safe."
+    ui_note "This backup holds secrets: your saved passwords (Winlink), the VARA licence key and Reticulum's identity and network passphrase. Anyone who gets the file can use them: keep it somewhere safe."
   else
-    ui_note "Passwords are not in this backup (add --with-secrets to include them)."
+    ui_note "Left out: your saved passwords (Winlink), the VARA licence key (VARA.ini/VARAFM.ini), and Reticulum's identity and network passphrase (~/.reticulum). To include them: $XX_PREFIX backup --with-secrets"
   fi
   if [ "$gpg" = 1 ]; then
     ui_note "This backup holds your PGP PRIVATE keys (~/.gnupg). Anyone who gets the file can sign and read messages as you: keep it offline and safe."
+  else
+    ui_note "Left out: your PGP keys (~/.gnupg). To include them: $XX_PREFIX backup --with-gpg"
   fi
+  ui_note "SSH private keys are never saved."
 }
 
-# backup_create <out> <secrets:0|1> <gpg:0|1>
+# backup_default_name: the file name used when none (or only a folder) is given.
+backup_default_name() { printf '%s-backup-%s.tar.gz\n' "$XX_NAME" "$(date +%Y%m%d-%H%M%S)"; }
+
+# backup_create <out file or folder> <secrets:0|1> <gpg:0|1>
 backup_create() {
   local out="$1" secrets="${2:-0}" gpg="${3:-0}" stage rc=0
+  if [ -d "$out" ] && [ ! -L "$out" ]; then out="${out%/}/$(backup_default_name)"; fi
   if [ -e "$out" ] || [ -L "$out" ]; then
     log_error "$out already exists, so it was not overwritten. Fix: choose another name with --output, or move the old file away."
     return 1
@@ -157,7 +237,7 @@ _bk_unsafe_name() {
 # _bk_pre_restore <archive> <listfile>: save the files about to be overwritten (names in
 # listfile, relative to $HOME) into a new backup and print its path.
 _bk_pre_restore() {
-  local archive="$1" list="$2" dir="$XX_DATA_DIR/backups" stage out stamp i=1 rel rc=0
+  local archive="$1" list="$2" dir="$XX_DATA_DIR/backups" stage out stamp i=1 rel rc=0 ys=no yg=no
   if ! { mkdir -p "$dir" && chmod 700 "$dir"; }; then
     log_error "Could not create $dir. Check free disk space, then retry."
     return 1
@@ -170,11 +250,14 @@ _bk_pre_restore() {
   while IFS= read -r rel; do
     [ -f "$HOME/$rel" ] || continue
     if ! { mkdir -p "$stage/$(dirname "$rel")" && cp -p -- "$HOME/$rel" "$stage/$rel"; }; then rc=1; break; fi
+    ! _bk_is_secret "$rel" || ys=yes
+    case "$rel" in .gnupg/*) yg=yes ;; esac
   done < "$list"
   if [ "$rc" = 0 ]; then
-    # Same secrets/gnupg flags as the backup being restored: it replaces the same files.
-    if ! { tar -xzOf "$archive" "$(_bk_manifest_name)" | grep -v '^note=' > "$stage/$(_bk_manifest_name)" \
-           && printf 'note=files as they were before a restore\n' >> "$stage/$(_bk_manifest_name)"; }; then
+    # Labelled by what was really copied (the current files can hold secrets even when
+    # the backup being restored does not).
+    if ! { _bk_write_manifest "$stage/$(_bk_manifest_name)" "$ys" "$yg" \
+           && printf 'note=files as they were before a restore of %s\n' "$(basename "$archive")" >> "$stage/$(_bk_manifest_name)"; }; then
       rc=1
     fi
   fi
@@ -184,9 +267,30 @@ _bk_pre_restore() {
   printf '%s\n' "$out"
 }
 
+# _bk_merge_keys <archive>: add each key line of the backup's authorized_keys that is not
+# already in ~/.ssh/authorized_keys; never removes one. Prints how many were added.
+_bk_merge_keys() {
+  local file="$1" dest="$HOME/.ssh/authorized_keys" line added=0 keys
+  if ! keys="$(tar -xzOf "$file" .ssh/authorized_keys 2>> "$XX_LOG_FILE")"; then
+    log_error "Could not read the SSH keys from the backup. Fix: copy the backup file again and retry."
+    return 1
+  fi
+  if ! (umask 077 && mkdir -p "$HOME/.ssh" && : >> "$dest") || ! chmod 600 "$dest"; then
+    log_error "Could not open $dest. Fix: run 'chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys', then retry."
+    return 1
+  fi
+  while IFS= read -r line; do
+    case "$line" in ''|'#'*) continue ;; esac
+    grep -qxF -- "$line" "$dest" && continue
+    printf '%s\n' "$line" >> "$dest" || { log_error "Could not add a key to $dest. Check free disk space, then retry."; return 1; }
+    added=$((added + 1))
+  done <<< "$keys"
+  printf '%s\n' "$added"
+}
+
 # backup_restore <archive> <yes:0|1>
 backup_restore() {
-  local file="$1" yes="${2:-0}" man names listing m n=0 over pre="" secrets shown=0
+  local file="$1" yes="${2:-0}" man names listing m n=0 over pre="" secrets shown=0 ak=.ssh/authorized_keys added
   man="$(_bk_manifest_name)"
   if [ ! -f "$file" ]; then
     log_error "Cannot find the backup file $file. Fix: check the name and folder (for example: $XX_PREFIX restore ~/$XX_NAME-backup-20261218-120000.tar.gz)."
@@ -211,12 +315,17 @@ backup_restore() {
       log_error "$file has an entry that would write outside your home folder ($m), so it looks unsafe and nothing was restored. Fix: use a backup made by '$XX_PREFIX backup'."
       return 1
     fi
+    if ! _bk_allowed "$m"; then
+      log_error "$file holds $m, which a $XX_NAME backup never contains (it could run commands when you log in), so it looks unsafe and nothing was restored. Fix: use a backup you made yourself with '$XX_PREFIX backup'."
+      return 1
+    fi
   done <<< "$names"
   secrets="$(tar -xzOf "$file" "$man" | sed -n 's/^secrets=//p')"
   over="$(mktemp "$XX_CACHE_DIR/restore.XXXXXX")" || { log_error "Could not prepare the restore. Check free disk space, then retry."; return 1; }
   while IFS= read -r m; do
     [ "$m" != "$man" ] || continue
     n=$((n + 1))
+    [ "$m" != "$ak" ] || continue  # merged, never replaced
     if [ -e "$HOME/$m" ] || [ -L "$HOME/$m" ]; then printf '%s\n' "$m" >> "$over"; fi
   done <<< "$names"
   ui_note "This restores $n files into your home folder ($HOME)."
@@ -228,6 +337,9 @@ backup_restore() {
       printf '    %s\n' "$m"
     done < "$over"
   fi
+  ! printf '%s\n' "$names" | grep -qxF -- "$ak" \
+    || ui_note "SSH keys in the backup are added to your current ~/.ssh/authorized_keys; none are removed."
+  ui_note "Only restore backups you made yourself: app settings can run commands."
   ui_note "Close the radio programs first (fldigi, flrig, JS8Call, WSJT-X, Pat, VARA): they save their settings when they close and would undo the restore."
   if [ "$yes" != 1 ] && ! ui_confirm "Restore now?"; then
     rm -f "$over"
@@ -238,21 +350,38 @@ backup_restore() {
     pre="$(_bk_pre_restore "$file" "$over")" || { rm -f "$over"; return 1; }
   fi
   rm -f "$over"
-  if ! tar -xzf "$file" -C "$HOME" --no-same-owner --keep-directory-symlink --anchored --exclude="$man" 2>> "$XX_LOG_FILE"; then
+  if ! tar -xzf "$file" -C "$HOME" --no-same-owner --keep-directory-symlink --anchored --exclude="$man" --exclude="$ak" 2>> "$XX_LOG_FILE"; then
     log_error "The restore stopped partway (see '$XX_PREFIX log'). Fix: free some disk space and run it again.${pre:+ Your files from before are saved in $pre (restore them with: $XX_PREFIX restore \"$pre\").}"
     return 1
   fi
+  added=0
+  if printf '%s\n' "$names" | grep -qxF -- "$ak"; then
+    added="$(_bk_merge_keys "$file")" || return 1
+  fi
   # Keep private things private, whatever the umask did on the way in.
   while IFS= read -r m; do
-    case "$m" in */secrets.conf) chmod 600 "$HOME/$m" ;; esac
+    case "$m" in */secrets.conf|.reticulum/*) chmod 600 "$HOME/$m" ;; esac
   done <<< "$names"
+  if printf '%s\n' "$names" | grep -q '^\.reticulum/'; then
+    chmod 700 "$HOME/.reticulum" || log_warn "Could not make ~/.reticulum private. Run: chmod 700 ~/.reticulum"
+  fi
+  if printf '%s\n' "$names" | grep -q '^\.ssh/'; then
+    chmod 700 "$HOME/.ssh" || log_warn "Could not set ~/.ssh to 700. Run: chmod 700 ~/.ssh"
+  fi
   if printf '%s\n' "$names" | grep -q '^\.gnupg/'; then
     chmod -R go-rwx "$HOME/.gnupg" || log_warn "Could not make ~/.gnupg private. Run: chmod -R go-rwx ~/.gnupg"
   fi
   ui_ok "Restored $n files."
-  [ -z "$pre" ] || ui_note "Your files from before the restore are saved in $pre (to go back: $XX_PREFIX restore \"$pre\")."
-  if [ "$secrets" != yes ] && ! { declare -F secret_get >/dev/null && secret_get winlink >/dev/null 2>&1; }; then
-    ui_note "Passwords were not in this backup. Enter your Winlink password again with: $XX_PREFIX user --set-winlink-password"
+  [ "$added" = 0 ] || ui_note "$added SSH key(s) added to ~/.ssh/authorized_keys."
+  if [ -n "$pre" ]; then
+    ui_note "Your files from before the restore are saved in $pre (to go back: $XX_PREFIX restore \"$pre\")."
+    ui_note "Safety copies are kept in $(dirname "$pre"); delete old ones when you no longer need them."
+  fi
+  if [ "$secrets" != yes ]; then
+    if ! { declare -F secret_get >/dev/null && secret_get winlink >/dev/null 2>&1; }; then
+      ui_note "Passwords were not in this backup. Enter your Winlink password again with: $XX_PREFIX user --set-winlink-password"
+    fi
+    ui_note "If you use VARA: the VARA licence key was not in this backup: enter it again in VARA (Settings, Registration)."
   fi
   ui_note "On a newly installed computer, next run '$XX_PREFIX setup' to install the apps and '$XX_PREFIX radio' to set up the radio's USB connection again."
 }

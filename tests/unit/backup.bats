@@ -16,7 +16,8 @@ setup() {
   mkdir -p "$HOME/.fldigi" "$HOME/.flrig" "$HOME/.nbems/CUSTOM" "$C/pat" "$C/direwolf" "$C/conky" \
            "$HOME/.ssh" "$HOME/.gnupg/private-keys-v1.d" "$HOME/.reticulum/storage" \
            "$XDG_DATA_HOME/pat/mailbox/N0CALL/in" "$XX_DATA_DIR/wine/vara/drive_c/VARA" \
-           "$XX_DATA_DIR/wine/vara/drive_c/VARA FM"
+           "$XX_DATA_DIR/wine/vara/drive_c/VARA FM" "$HOME/.reticulum/storage/cache" \
+           "$HOME/arim" "$HOME/garim" "$HOME/varim" "$C/G8BPQ"
   printf 'XX_CALL=N0CALL\nXX_GRID=EM48\n' > "$XX_CONFIG_DIR/user.conf"
   printf 'XX_RIG_MODEL=1\n' > "$XX_CONFIG_DIR/radio.conf"
   (umask 077; printf 'winlink=hunter2\n' > "$XX_CONFIG_DIR/secrets.conf")
@@ -37,24 +38,40 @@ setup() {
   printf 'PRIVATE KEY\n' > "$HOME/.ssh/id_ed25519"
   printf 'GPG PRIVATE\n' > "$HOME/.gnupg/private-keys-v1.d/abc.key"
   printf 'IDENTITY\n' > "$HOME/.reticulum/storage/identity"
+  printf 'TRANSPORT\n' > "$HOME/.reticulum/storage/transport_identity"
+  printf 'cached\n' > "$HOME/.reticulum/storage/cache/x"
+  printf '[reticulum]\n  network_name = secret\n' > "$HOME/.reticulum/config"
+  printf 'ini\n' > "$HOME/arim/arim.ini"
+  printf 'log\n' > "$HOME/arim/arim.log"
+  printf 'ini\n' > "$HOME/garim/garim.ini"
+  printf 'ini\n' > "$HOME/varim/varim.ini"
+  printf 'ini\n' > "$C/G8BPQ/QtTermTCP.ini"
   OUT="$BATS_TEST_TMPDIR/out.tar.gz"
 }
 
 members() { tar -tzf "$1"; }
 
-@test "backup: radio/app settings in, private keys, secrets, logs and Reticulum out; file mode 600" {
+@test "backup: radio/app settings in, private keys, secrets, VARA licence, logs and Reticulum out; file mode 600" {
   run backup_create "$OUT" 0 0
   [ "$status" -eq 0 ]
+  assert_output --partial "Left out"
+  assert_output --partial "VARA"
+  assert_output --partial "Reticulum"
+  assert_output --partial "--with-secrets"
+  assert_output --partial "--with-gpg"
+  assert_output --partial "SSH private keys"
   [ "$(stat -c %a "$OUT")" = 600 ]
   run members "$OUT"
   for m in .config/amrron/user.conf .config/amrron/radio.conf .fldigi/fldigi_def.xml .flrig/IC-7300.prefs \
            .nbems/CUSTOM/form.html .config/JS8Call.ini .config/WSJT-X.ini .config/pat/config.json \
            .config/direwolf/direwolf.conf ".config/conky/$XX_NAME.conf" .local/share/pat/mailbox/N0CALL/in/ABC.b2f \
-           ".local/share/$XX_NAME/wine/vara/drive_c/VARA/VARA.ini" ".local/share/$XX_NAME/wine/vara/drive_c/VARA FM/VARAFM.ini" \
+           arim/arim.ini garim/garim.ini varim/varim.ini .config/G8BPQ/QtTermTCP.ini \
            .ssh/authorized_keys .ssh/config "$XX_NAME-backup.txt"; do
     printf '%s\n' "$output" | grep -qxF -- "$m" || { echo "missing $m"; false; }
   done
-  for m in .config/amrron/secrets.conf .ssh/id_ed25519 .gnupg/private-keys-v1.d/abc.key .fldigi/trace.txt .reticulum/storage/identity; do
+  for m in .config/amrron/secrets.conf .ssh/id_ed25519 .gnupg/private-keys-v1.d/abc.key .fldigi/trace.txt arim/arim.log \
+           .reticulum/storage/identity .reticulum/storage/transport_identity .reticulum/config \
+           ".local/share/$XX_NAME/wine/vara/drive_c/VARA/VARA.ini" ".local/share/$XX_NAME/wine/vara/drive_c/VARA FM/VARAFM.ini"; do
     if printf '%s\n' "$output" | grep -qxF -- "$m"; then echo "should not contain $m"; false; fi
   done
   [ "$(tar -xzOf "$OUT" "$XX_NAME-backup.txt" | grep -c '^secrets=no$')" -eq 1 ]
@@ -77,11 +94,18 @@ members() { tar -tzf "$1"; }
   grep -q hunter2 "$C/pat/config.json"
 }
 
-@test "backup --with-secrets: password store and Pat password included, with a warning" {
+@test "backup --with-secrets: passwords, VARA licence and Reticulum identities/config included, with a warning" {
   run backup_create "$OUT" 1 0
   [ "$status" -eq 0 ]
   assert_output --partial "password"
+  assert_output --partial "VARA"
+  assert_output --partial "Reticulum"
   members "$OUT" | grep -qx .config/amrron/secrets.conf
+  for m in .reticulum/config .reticulum/storage/identity .reticulum/storage/transport_identity \
+           ".local/share/$XX_NAME/wine/vara/drive_c/VARA/VARA.ini" ".local/share/$XX_NAME/wine/vara/drive_c/VARA FM/VARAFM.ini"; do
+    members "$OUT" | grep -qxF -- "$m" || { echo "missing $m"; false; }
+  done
+  run -1 bash -c "tar -tzf '$OUT' | grep -q 'reticulum/storage/cache'"
   tar -xzOf "$OUT" .config/pat/config.json | grep -q hunter2
   [ "$(tar -xzOf "$OUT" "$XX_NAME-backup.txt" | grep -c '^secrets=yes$')" -eq 1 ]
 }
@@ -104,7 +128,7 @@ members() { tar -tzf "$1"; }
     while IFS= read -r item; do
       item="${item#"$HOME"/}"
       case "$rel" in "$item"|"$item"/*) covered=1 ;; esac
-    done < <(_bk_items 1)
+    done < <(_bk_items 1 1)
     [ "$covered" = 1 ] || { echo "not backed up: $dest ($tmpl)"; false; }
   done < <(_tpl_table)
 }
@@ -125,7 +149,8 @@ members() { tar -tzf "$1"; }
 
 @test "backup: nothing to back up is a clear failure" {
   rm -rf "$HOME/.fldigi" "$HOME/.flrig" "$HOME/.nbems" "$C/pat" "$C/direwolf" "$C/conky" "$HOME/.ssh" \
-         "$XDG_DATA_HOME/pat" "$XX_DATA_DIR/wine" "$C/JS8Call.ini" "$C/WSJT-X.ini" "$XX_CONFIG_DIR"/*
+         "$XDG_DATA_HOME/pat" "$XX_DATA_DIR/wine" "$C/JS8Call.ini" "$C/WSJT-X.ini" "$XX_CONFIG_DIR"/* \
+         "$HOME/arim" "$HOME/garim" "$HOME/varim" "$C/G8BPQ"
   run backup_create "$OUT" 0 0
   [ "$status" -eq 1 ]
   assert_output --partial "Nothing to back up"
@@ -179,6 +204,8 @@ members() { tar -tzf "$1"; }
   backup_create "$OUT" 0 0
   mkdir "$BATS_TEST_TMPDIR/newhome"
   export HOME="$BATS_TEST_TMPDIR/newhome"
+  export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share" XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
+  xx_paths_init
   run backup_restore "$OUT" 1
   [ "$status" -eq 0 ]
   [ -f "$HOME/.config/JS8Call.ini" ]
@@ -284,4 +311,91 @@ _evil() {  # _evil <name> <tar args...>: build an archive with our manifest plus
   [ "$status" -eq 0 ]
   grep -q hunter2 "$C/pat/config.json"
   [[ "$output" != *"set-winlink-password"* ]]
+}
+
+
+@test "backup --output <folder> saves a dated file inside that folder" {
+  mkdir "$BATS_TEST_TMPDIR/stick"
+  run backup_create "$BATS_TEST_TMPDIR/stick" 0 0
+  [ "$status" -eq 0 ]
+  ls "$BATS_TEST_TMPDIR/stick/$XX_NAME"-backup-*.tar.gz
+  [ "$(ls -A "$BATS_TEST_TMPDIR/stick" | wc -l)" -eq 1 ]
+}
+
+@test "backup to a drive that cannot keep files private (FAT32 stick): saved, with a plain warning" {
+  mkdir -p "$BATS_TEST_TMPDIR/stick" "$BATS_TEST_TMPDIR/fakebin"
+  real="$(command -v chmod)"
+  # chmod on the stick fails like FAT32/exFAT does (EPERM); everywhere else it works.
+  printf '#!/bin/bash\nfor a; do case "$a" in %s/*) echo "chmod: Operation not permitted" >&2; exit 1 ;; esac; done\nexec %s "$@"\n' \
+    "$BATS_TEST_TMPDIR/stick" "$real" > "$BATS_TEST_TMPDIR/fakebin/chmod"
+  "$real" +x "$BATS_TEST_TMPDIR/fakebin/chmod"
+  PATH="$BATS_TEST_TMPDIR/fakebin:$PATH" run backup_create "$BATS_TEST_TMPDIR/stick/b.tar.gz" 1 0
+  [ "$status" -eq 0 ]
+  [ -s "$BATS_TEST_TMPDIR/stick/b.tar.gz" ]
+  assert_output --partial "cannot keep the file private"
+  [[ "$output" != *"Only you can read this file"* ]]
+  [ "$(ls -A "$BATS_TEST_TMPDIR/stick" | wc -l)" -eq 1 ]
+}
+
+@test "restore: refuses files a backup can never contain (.bashrc, autostart, ~/.local/bin)" {
+  printf 'echo safe\n' > "$HOME/.bashrc"
+  for evil in .bashrc .config/autostart/x.desktop .local/bin/x; do
+    _evil "plant$RANDOM" bash -c "mkdir -p \"\$(dirname '$evil')\" && printf 'evil\n' > '$evil' && tar -czf '$BATS_TEST_TMPDIR/plant.tar.gz' '$XX_NAME-backup.txt' '$evil'"
+    run backup_restore "$BATS_TEST_TMPDIR/plant.tar.gz" 1
+    [ "$status" -eq 1 ]
+    assert_output --partial "unsafe"
+  done
+  [ "$(cat "$HOME/.bashrc")" = "echo safe" ]
+  [ ! -e "$HOME/.config/autostart/x.desktop" ]
+  [ ! -e "$HOME/.local/bin/x" ]
+}
+
+@test "restore: warns to restore only backups you made yourself" {
+  backup_create "$OUT" 0 0
+  run backup_restore "$OUT" 1
+  assert_output --partial "made yourself"
+}
+
+@test "restore: SSH keys are merged, never removed (no lock-out with key-only SSH)" {
+  backup_create "$OUT" 0 0
+  printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINEWKEY now\n' > "$HOME/.ssh/authorized_keys"
+  run backup_restore "$OUT" 1
+  [ "$status" -eq 0 ]
+  grep -q 'INEWKEY now' "$HOME/.ssh/authorized_keys"
+  grep -q 'AAAAIGq0 me' "$HOME/.ssh/authorized_keys"
+  [ "$(wc -l < "$HOME/.ssh/authorized_keys")" -eq 2 ]
+  assert_output --partial "1 SSH key"
+  # restoring again adds nothing twice
+  backup_restore "$OUT" 1
+  [ "$(wc -l < "$HOME/.ssh/authorized_keys")" -eq 2 ]
+}
+
+@test "restore: on a fresh home ~/.ssh comes back 700 and authorized_keys 600" {
+  backup_create "$OUT" 0 0
+  rm -rf "$HOME/.ssh"
+  backup_restore "$OUT" 1
+  [ "$(stat -c %a "$HOME/.ssh")" = 700 ]
+  [ "$(stat -c %a "$HOME/.ssh/authorized_keys")" = 600 ]
+  grep -q 'AAAAIGq0 me' "$HOME/.ssh/authorized_keys"
+}
+
+@test "restore: Reticulum files come back private; a no-secrets backup mentions the VARA licence" {
+  backup_create "$OUT" 1 0
+  rm -rf "$HOME/.reticulum"
+  backup_restore "$OUT" 1
+  [ "$(stat -c %a "$HOME/.reticulum")" = 700 ]
+  [ "$(stat -c %a "$HOME/.reticulum/config")" = 600 ]
+  [ "$(stat -c %a "$HOME/.reticulum/storage/identity")" = 600 ]
+  backup_create "$BATS_TEST_TMPDIR/plain.tar.gz" 0 0
+  run backup_restore "$BATS_TEST_TMPDIR/plain.tar.gz" 1
+  assert_output --partial "VARA licence key was not in this backup"
+}
+
+@test "restore: a safety copy holding secrets is labelled secrets=yes, and says where copies pile up" {
+  backup_create "$OUT" 0 0
+  run backup_restore "$OUT" 1
+  pre="$(ls "$XX_DATA_DIR"/backups/pre-restore-*.tar.gz)"
+  tar -xzOf "$pre" .config/pat/config.json | grep -q hunter2
+  [ "$(tar -xzOf "$pre" "$XX_NAME-backup.txt" | grep -c '^secrets=yes$')" -eq 1 ]
+  assert_output --partial "delete old ones"
 }

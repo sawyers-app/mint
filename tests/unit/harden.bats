@@ -354,6 +354,8 @@ _ssh_setup() {
   [ -n "$t" ] && [ -n "$r" ] && [ "$t" -lt "$r" ]
   journal_list harden | grep -q "$SSHDROP"
   assert_output --partial "harden --undo"
+  assert_output --partial "undoes all hardening choices"
+  assert_output --partial "sudo rm $SSHDROP && sudo systemctl reload ssh"
 }
 
 @test "ssh-keys: undo removes the drop-in and reloads ssh again" {

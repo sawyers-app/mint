@@ -37,6 +37,8 @@ _kg_digits() {
   while [ "${#buf}" -lt "$n" ]; do
     more="$(head -c $(( (n - ${#buf}) * 30 + 256 )) "$(_kg_src)" | LC_ALL=C tr -dc '0-9')" \
       || { log_error "Reading random numbers failed. Fix: retry; if it keeps failing, see '$XX_PREFIX log'."; return 1; }
+    # A source that gives no digits at all would loop forever: fail closed instead.
+    [ -n "$more" ] || { log_error "The random source $(_kg_src) gave no data. Fix: this needs a normal Linux system with a working /dev/urandom; retry after a restart."; return 1; }
     buf+="$more"
   done
   printf '%s\n' "${buf:0:$n}"

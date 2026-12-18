@@ -1138,7 +1138,11 @@ n_upgrades() { grep -c '^mintupdate-cli upgrade' "$STUB_LOG"; }
   installed conky gum
   export TMPDIR="$BATS_TEST_TMPDIR/tmp" XX_SUDO_REFRESH_SECS=37 MINTUPDATE_STUB_INT=1
   mkdir -p "$TMPDIR"
-  run timeout 60 "$REPO_ROOT/bin/dispatch" setup --only wsjtx --yes --upgrade
+  # setsid: the stub's SIGINT reaches only amrron's own process group, once, like Ctrl+C on
+  # a terminal. Under plain `timeout` the group includes timeout itself, which forwards the
+  # SIGINT a second time; under load that second one landed after the handler's `trap - INT`
+  # and killed it before it could print and clean up (a flake, not the product).
+  run timeout 60 setsid -w "$REPO_ROOT/bin/dispatch" setup --only wsjtx --yes --upgrade
   [ "$status" -eq 130 ]
   [[ "$output" == *'The update was stopped part-way. Don'"'"'t turn the computer off; run `amrron setup --upgrade` (it will offer to repair the package system).'* ]]
   [ -z "$(ls -A "$TMPDIR")" ]

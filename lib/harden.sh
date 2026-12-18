@@ -298,7 +298,8 @@ _harden_ssh_keyonly() {
   run_logged bash -c "$reload" \
     || { log_error "ssh did not reload. Run 'sudo systemctl reload ssh' yourself; until then the old login rules stay in force."; return 1; }
   ui_ok "SSH now accepts keys only (key found in $found)."
-  ui_note "Keep this window open and test a NEW SSH login from your other computer now. If it fails, run: $XX_PREFIX harden --undo"
+  ui_note "Keep this window open and test a NEW SSH login from your other computer now. If it fails, turn passwords back on with: sudo rm $dest && sudo systemctl reload ssh"
+  ui_note "(Or run '$XX_PREFIX harden --undo', but that undoes all hardening choices, the firewall too.)"
 }
 
 # ---- public API ------------------------------------------------------------

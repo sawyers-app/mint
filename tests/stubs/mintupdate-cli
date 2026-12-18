@@ -7,7 +7,8 @@
 #            (default 0: like the real one, it exits 0 even when apt-get fails; only a
 #            Python error exits 1). MINTUPDATE_STUB_INT=1 sends SIGINT to its whole
 #            process group, like Ctrl+C on the terminal (run the command under
-#            `timeout`, which gives it its own group). Upgrades are counted in
+#            `setsid -w`, so the group is amrron's alone: under bare `timeout` the group
+#            includes timeout, which forwards the signal a second time). Upgrades are counted in
 #            $STUB_LOG.mu-upgrades.
 printf 'mintupdate-cli %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 cnt="${STUB_LOG:-/tmp/mintupdate-stub}.mu-upgrades"

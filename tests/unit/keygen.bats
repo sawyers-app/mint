@@ -111,3 +111,11 @@ setup() {
   assert_output --partial "aes"
   assert_output --partial "arc4"
 }
+
+@test "keygen: a random source that reads as empty fails instead of looping" {
+  : > "$BATS_TEST_TMPDIR/empty"
+  XX_RANDOM_SOURCE="$BATS_TEST_TMPDIR/empty" run timeout 20 "$D" keygen otp --out "$BATS_TEST_TMPDIR/p.txt"
+  [ "$status" -eq 1 ]
+  assert_output --partial "Fix"
+  [ ! -e "$BATS_TEST_TMPDIR/p.txt" ]
+}
