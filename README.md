@@ -127,7 +127,6 @@ overlay (Conky) is always installed and started with your desktop.
 - GPA: A simple window for managing your encryption keys (GnuPG).
 - GtkHash: Check a downloaded file's checksum to see that it was not changed or damaged.
 - PGPony: Simple OpenPGP program for encrypting, signing and checking messages and files.
-- PFTE (Paranoia File and Text Encryption): Encrypt files and text with a password, for sending secure messages over radio.
 - Wireshark: Look at the network traffic on your computer, for troubleshooting and learning.
 - Lynis: Security checkup: scans your computer and lists what to fix.
 - UFW firewall: A simple firewall that blocks unwanted connections to your computer.

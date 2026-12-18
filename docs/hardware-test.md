@@ -96,6 +96,11 @@ window (not over a pipe).
   **Record:** `amrron log --failures` output (should be empty or only things you understand).
 - [ ] Run the same command again.  **Expect:** every app says "already current"; zero
   installs; it finishes in a minute or two.
+- [ ] Long-run password check: Easy Install asks for your password once and keeps it fresh in
+  the background. **Expect:** no second password prompt during the whole run, and no app
+  failing with "run `sudo -v` and retry". **Record:** any such failure, and the output of
+  `sudo grep -r timestamp_timeout /etc/sudoers /etc/sudoers.d` (a value of 0 makes every
+  step fail this way).
 - [ ] `amrron doctor`  **Expect:** green ticks for System, Apps, Conky; the Radio section says
   the radio is not set up yet (that is next). Exit 0: `echo $?`.
 - [ ] Reboot or log out/in.  **Expect:** the Conky status overlay starts by itself.
