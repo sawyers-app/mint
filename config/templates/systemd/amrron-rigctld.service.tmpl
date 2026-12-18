@@ -1,0 +1,9 @@
+{{! Hamlib rigctld: shares the radio's CAT port on localhost:4532 so Pat, WSJT-X and JS8Call can all key the radio. }}
+{{! Uses our private Hamlib (/usr/local/bin/rigctld, stowed from /opt/hamlib), not the older distro package. }}
+[Unit]
+Description=amrron: Hamlib rigctld (radio control on localhost:4532)
+
+[Service]
+ExecStart={{XX_RIGCTLD_BIN}} -m {{XX_RIG_MODEL}} -r {{XX_CAT_DEV}} -s {{XX_RIG_BAUD}} -T 127.0.0.1 -t 4532
+Restart=on-failure
+RestartSec=3

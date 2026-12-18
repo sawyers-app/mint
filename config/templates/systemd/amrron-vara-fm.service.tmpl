@@ -1,0 +1,9 @@
+{{! VARA FM under Wine, started by the launcher 'amrron vara' installed (it sets the Wine prefix). The launcher needs DISPLAY (amrron mode imports it) or AMRRON_VARA_HEADLESS=1 + xvfb-run. }}
+[Unit]
+Description=amrron: VARA FM modem (Wine)
+After=amrron-rigctld.service
+
+[Service]
+ExecStart={{XX_VARA_LAUNCHER}}
+Restart=on-failure
+RestartSec=3

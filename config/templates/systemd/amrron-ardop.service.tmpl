@@ -1,0 +1,11 @@
+{{! ardopcf <port> <capture> <playback> [-p <ptt-port>]. No -c: ardopcf gets no CAT port, Pat keys the radio through rigctld. }}
+{{! Arguments come from the rendered ardop.env (see amrron mode). }}
+[Unit]
+Description=amrron: ARDOP modem (ardopcf)
+After=amrron-rigctld.service
+
+[Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env ardopcf {{XX_ARDOP_ARGS}}
+Restart=on-failure
+RestartSec=3
