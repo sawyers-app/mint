@@ -1,0 +1,8 @@
+{{! Upstream checked: ARIM 2.12 src/ini.c (ini_get_value: "key=value" or "key = value"; every [tnc] section is one TNC, so every one gets the call). }}
+{{! The author's binary package reads arim.ini from the folder it is started in; our launcher starts it in ~/arim (the same place a source install uses). }}
+{{! A missing file gets only these keys; ARIM fills in its defaults (TNC on 127.0.0.1:8515, where ardopcf listens). }}
+[tnc]
+mycall={{XX_CALL}}
+gridsq={{XX_GRID}}
+[arim]
+mycall={{XX_CALL}}

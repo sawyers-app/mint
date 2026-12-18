@@ -1,0 +1,8 @@
+{{! Upstream checked: gARIM 1.7 garim.ini (the model file in the author's package: same sections and keys as ARIM 2.12's arim.ini, whose src/ini.c reads "key=value" or "key = value"; every [tnc] section is one TNC, so every one gets the call). }}
+{{! The author's binary package reads garim.ini from the folder it is started in; our launcher starts it in ~/garim (the same place a source install uses). }}
+{{! A missing file gets only these keys; gARIM fills in its defaults (TNC on 127.0.0.1:8515, where ardopcf listens). }}
+[tnc]
+mycall={{XX_CALL}}
+gridsq={{XX_GRID}}
+[arim]
+mycall={{XX_CALL}}
