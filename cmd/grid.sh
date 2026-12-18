@@ -4,10 +4,12 @@
 
 _grid_usage() {
   cat <<U
-Usage: ${XX_PREFIX} grid [<grid> | --gps]
-  (no options)   show your saved grid
-  <grid>         save it, e.g. CN87 or CN87up
-  --gps          read your position from gpsd (gpspipe) and offer to save it
+Usage: ${XX_PREFIX} grid [<grid> | --gps | --gps-time | --gps-time-off]
+  (no options)     show your saved grid
+  <grid>           save it, e.g. CN87 or CN87up
+  --gps            read your position from gpsd (gpspipe) and offer to save it
+  --gps-time       keep this computer's clock right from the GPS (for FT8/JS8 without internet)
+  --gps-time-off   stop that and put gpsd and chrony back as they were
 U
 }
 
@@ -18,6 +20,22 @@ _grid_save() {
   id_save || return 1
   ui_ok "Saved your grid: $1"
   if declare -F template_render_all >/dev/null; then template_render_all || return 1; fi
+}
+
+# _grid_offer_time: after a GPS position, offer GPS time sync when a GPS shows up in
+# /dev/serial/by-id (opt-in: never under XX_YES; otherwise just a tip).
+_grid_offer_time() {
+  gps_time_is_set && return 0
+  if [ "${XX_YES:-}" = 1 ] || [ -z "$(gps_time_devices)" ]; then
+    ui_note "Tip: to keep this computer's clock right from the GPS (FT8 and JS8 need it within 1 second, even without internet), run: $XX_PREFIX grid --gps-time"
+    return 0
+  fi
+  if ui_confirm "Also use this GPS to keep the computer's clock right? FT8 and JS8 need the clock within 1 second, and without internet nothing else sets it. (Your password may be asked for.)"; then
+    log_mark_latest
+    gps_time_apply
+  else
+    ui_note "Clock left as it is. Turn GPS time on later with: $XX_PREFIX grid --gps-time"
+  fi
 }
 
 cmd_main() {
@@ -44,11 +62,14 @@ cmd_main() {
       g="$(grid_from_latlon "$lat" "$lon")" || return 1
       printf 'GPS position %s, %s is grid %s\n' "$lat" "$lon" "$g"
       if [ "${XX_YES:-}" = 1 ] || ui_confirm "Save $g as your grid?"; then
-        _grid_save "$g"
+        _grid_save "$g" || return 1
       else
         ui_note "Not saved. Save it later with: $XX_PREFIX grid $g"
       fi
+      _grid_offer_time
       ;;
+    --gps-time) log_mark_latest; gps_time_apply ;;
+    --gps-time-off) log_mark_latest; gps_time_off ;;
     *)
       if ! g="$(id_valid_grid "$1")"; then
         printf 'Error: "%s" is not a grid square. Use 4 or 6 characters such as CN87 or CN87up.\n' "$1" >&2

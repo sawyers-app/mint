@@ -1,0 +1,10 @@
+ Rig #  Mfg                    Model                   Version         Status      Macro
+     1  Hamlib                 Dummy                   20221128.0      RIG_MODEL_DUMMYStable
+     2  Hamlib                 NET rigctl              20251015.0      RIG_MODEL_NETRIGCTLStable
+  1020  Yaesu                  FT-817                  20241223.0      RIG_MODEL_FT817Stable
+  1022  Yaesu                  FT-857                  20250107.0      RIG_MODEL_FT857Stable
+  1041  Yaesu                  FT-818                  20241223.0      RIG_MODEL_FT818Stable
+  2031  Kenwood                TS-590S                 20250308.0      RIG_MODEL_TS590SStable
+  2045  Elecraft               KX3                     20250213.0      RIG_MODEL_KX3Stable
+  3013  Icom                   IC-718                  20230109.0      RIG_MODEL_IC718Stable
+  3073  Icom                   IC-7300                 20250105.0      RIG_MODEL_IC7300Stable

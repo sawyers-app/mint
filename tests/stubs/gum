@@ -4,17 +4,19 @@
 #   GUM_STUB_FAIL=n  -> exit n for interactive subcommands (e.g. 2 = real error)
 #   GUM_STUB_OUT=txt -> text printed by choose/input (default: last argument)
 #   GUM_STUB_RC=n    -> exit code for confirm (default 0)
+#   filter           -> prints the first stdin line containing $GUM_STUB_OUT (default: the first line)
 printf 'gum %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 sub="${1:-}"
 [ $# -gt 0 ] && shift
 case "$sub" in
-  choose|input|confirm|table)
+  choose|input|confirm|table|filter)
     [ "${GUM_STUB_ESC:-}" = 1 ] && exit 130
     [ -n "${GUM_STUB_FAIL:-}" ] && exit "$GUM_STUB_FAIL"
     ;;
 esac
 case "$sub" in
   choose|input) printf '%s\n' "${GUM_STUB_OUT:-${*: -1}}" ;;
+  filter) grep -F -m 1 -- "${GUM_STUB_OUT:-}" || exit 1 ;;
   confirm) exit "${GUM_STUB_RC:-0}" ;;
   spin)
     [ "${GUM_STUB_ESC:-}" = 1 ] && exit 130

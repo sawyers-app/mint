@@ -1,0 +1,28 @@
+#!/bin/bash
+# chronyc stub: logs argv. `tracking` prints chrony's report:
+#   CHRONYC_STUB_REF   reference, e.g. "4E4D4541 (NMEA)" (default "C0A80001 (192.168.0.1)")
+#   CHRONYC_STUB_OFFSET seconds (default 0.000012345), CHRONYC_STUB_DIR fast|slow (default fast)
+#   CHRONYC_STUB_LEAP  default "Normal"; "Not synchronised" when chrony has no source
+# CHRONYC_STUB_RC forces the exit code (e.g. 1: "506 Cannot talk to daemon").
+printf 'chronyc %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+if [ "${CHRONYC_STUB_RC:-0}" != 0 ]; then echo "506 Cannot talk to daemon" >&2; exit "$CHRONYC_STUB_RC"; fi
+case " $* " in
+  *" tracking "*)
+    cat <<T
+Reference ID    : ${CHRONYC_STUB_REF:-C0A80001 (192.168.0.1)}
+Stratum         : 2
+Ref time (UTC)  : Fri Dec 18 20:00:00 2026
+System time     : ${CHRONYC_STUB_OFFSET:-0.000012345} seconds ${CHRONYC_STUB_DIR:-fast} of NTP time
+Last offset     : +0.000001000 seconds
+RMS offset      : 0.000010000 seconds
+Frequency       : 1.000 ppm slow
+Residual freq   : +0.000 ppm
+Skew            : 0.010 ppm
+Root delay      : 0.020000000 seconds
+Root dispersion : 0.001000000 seconds
+Update interval : 64.0 seconds
+Leap status     : ${CHRONYC_STUB_LEAP:-Normal}
+T
+    ;;
+esac
+exit 0

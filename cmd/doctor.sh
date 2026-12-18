@@ -14,6 +14,11 @@ _DOCTOR_BAD=0
 
 _doctor_ok() { ui_ok "$1"; }
 _doctor_info() { ui_note "$1"; }
+# _doctor_warn <problem> <fix>: worth fixing, but not counted as a failure.
+_doctor_warn() {
+  ui_note "Warning: $1"
+  printf '    Fix: %s\n' "$2"
+}
 # _doctor_bad <problem> <fix>
 _doctor_bad() {
   ui_fail "$1"
@@ -37,11 +42,13 @@ _doctor_conf_get() {
 }
 
 # Device paths (udev symlinks) the radio setup created: the ones radio.conf points at.
+# A radio keyed by RTS on its CAT port has the same path twice: list it once.
 _doctor_radio_devices() {
-  local d
-  for d in "$(_doctor_conf_get XX_CAT_DEV)" "$(_doctor_conf_get XX_PTT_DEV)"; do
-    case "$d" in /*) printf '%s\n' "$d" ;; esac
-  done
+  local d cat
+  cat="$(_doctor_conf_get XX_CAT_DEV)"
+  case "$cat" in /*) printf '%s\n' "$cat" ;; esac
+  d="$(_doctor_conf_get XX_PTT_DEV)"
+  case "$d" in /*) [ "$d" = "$cat" ] || printf '%s\n' "$d" ;; esac
 }
 
 # Groups the user must be in: lib/radio.sh's list when it is loaded, else the same literal.
@@ -98,6 +105,48 @@ _doctor_system() {
     esac
   done
   _doctor_updates
+  _doctor_time
+}
+
+# The clock: FT8 and JS8 need it within about 1 second. Asks only the local time daemon
+# (chronyc -n: no name lookups; or timedatectl), so it works offline. Never a failure.
+_doctor_time() {
+  local out line ref="" leap="" off="" dir="" src s
+  if command -v chronyc >/dev/null 2>&1; then
+    if ! out="$(LC_ALL=C chronyc -n tracking 2>/dev/null)"; then
+      _doctor_info "Clock: chrony is installed but did not answer, so the clock was not checked. If FT8 or JS8 decode nothing, run: sudo systemctl restart chrony"
+    else
+      while IFS= read -r line; do
+        case "$line" in
+          "Reference ID"*) ref="${line#*: }" ;;
+          "System time"*) read -r off _ dir _ <<< "${line#*: }" ;;
+          "Leap status"*) leap="${line#*: }" ;;
+        esac
+      done <<< "$out"
+      if [ "$leap" = "Not synchronised" ] || ! [[ "$off" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+        _doctor_warn "The clock is not set from any time source (no internet time and no GPS time). FT8 and JS8 need it within 1 second." \
+          "connect to the internet, or plug in a GPS and run: $XX_PREFIX grid --gps-time"
+      else
+        case "$ref" in *"(NMEA)"*|*"(GPS)"*|*"(PPS)"*) src="the GPS" ;; *) src="internet time" ;; esac
+        if awk -v o="$off" 'BEGIN { exit !(o > 0.5) }'; then
+          _doctor_warn "The clock is $(LC_ALL=C printf '%.1f' "$off") seconds $dir (set from $src). FT8 and JS8 need it within 1 second; chrony is correcting it." \
+            "wait a few minutes and run $XX_PREFIX doctor again; if it stays off, run: sudo chronyc makestep"
+        else
+          _doctor_ok "Clock is on time (set from $src, off by $(LC_ALL=C printf '%.3f' "$off") s)"
+        fi
+      fi
+    fi
+  elif command -v timedatectl >/dev/null 2>&1; then
+    s="$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" || s=""
+    case "$s" in
+      yes) _doctor_ok "Clock is on time (internet time)" ;;
+      no) _doctor_warn "The clock is not synced to internet time. FT8 and JS8 need it within 1 second." \
+            "connect to the internet; for use without internet run '$XX_PREFIX setup --only gps', plug in a GPS and run: $XX_PREFIX grid --gps-time" ;;
+    esac
+  fi
+  if [ -n "$(gps_time_devices)" ] && ! gps_time_is_set; then
+    _doctor_info "A GPS is plugged in. To keep the clock right without internet, run: $XX_PREFIX grid --gps-time"
+  fi
 }
 
 # Waiting Linux Mint updates: information only, never a problem. Counted from apt's

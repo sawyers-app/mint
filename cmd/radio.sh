@@ -8,6 +8,8 @@ _radio_usage() {
 Usage: $XX_PREFIX radio [options]
   (no options)                      pick your radio and interface from a menu
   --profile <radio> --iface <id>    set up without menus, e.g. --profile ft-891 --iface digirig
+  --rig-model <n> --cat-port <name> with --profile other: any radio Hamlib knows ('rigctl -l'),
+                                    on that /dev/serial/by-id port
   --rtlsdr                          also set up an RTL-SDR USB stick (can be used alone)
   --detect                          list the USB serial devices and sound cards found
   --list                            list the radios and interfaces you can choose
@@ -36,10 +38,18 @@ _radio_cancelled() {
 }
 
 _radio_interactive() {
-  local r i
+  local r i model="" port
   ui_header "Radio setup"
   r="$(_radio_pick "Which radio do you have?" "$(radio_list_profiles)")" || { _radio_cancelled; return 1; }
+  if [ "$r" = other ] \
+    && ui_confirm "Can the computer control this radio (CAT: reading and setting the frequency)? Answer y to find it in Hamlib's list of supported radios."; then
+    model="$(radio_pick_rig)" || { _radio_cancelled; return 1; }
+  fi
   i="$(_radio_pick "How is it connected to this computer?" "$(radio_list_ifaces "$r")")" || { _radio_cancelled; return 1; }
+  if [ -n "$model" ] && [ "$(radio_iface_get "$i" CAT_USE)" != none ]; then
+    port="$(radio_pick_cat_port)" || { _radio_cancelled; return 1; }
+    radio_set_other "$model" "$port" || return 1
+  fi
   radio_notes "$r" "$i"
   ui_confirm "Set up the $(radio_profile_get "$r" NAME) with the $(radio_iface_get "$i" NAME) now? (Your password may be asked for, to change system settings.)" \
     || { _radio_cancelled; return 1; }
@@ -47,6 +57,10 @@ _radio_interactive() {
   radio_apply "$r" "$i" || return 1
   if ui_confirm "Do you also have an RTL-SDR USB stick (a small receive-only SDR dongle)?"; then
     radio_sdr_apply rtlsdr || return 1
+  fi
+  if [ -n "$(gps_time_devices)" ] && ! gps_time_is_set \
+    && ui_confirm "A GPS is plugged in. Use it to keep this computer's clock right? FT8 and JS8 need the clock within 1 second, and without internet nothing else sets it."; then
+    gps_time_apply || return 1
   fi
   if ! radio_session_ready; then
     ui_note "$(radio_relogin_msg "$XX_PREFIX test")"
@@ -58,12 +72,17 @@ _radio_interactive() {
 }
 
 cmd_main() {
-  local profile="" iface="" rtlsdr=0 action=""
+  local profile="" iface="" rtlsdr=0 action="" model="" port=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --profile|--iface)
+      --profile|--iface|--rig-model|--cat-port)
         [ $# -ge 2 ] || { printf '%s needs a value.\n' "$1" >&2; _radio_usage >&2; return 2; }
-        if [ "$1" = --profile ]; then profile="$2"; else iface="$2"; fi
+        case "$1" in
+          --profile) profile="$2" ;;
+          --iface) iface="$2" ;;
+          --rig-model) model="$2" ;;
+          *) port="$2" ;;
+        esac
         shift ;;
       --rtlsdr) rtlsdr=1 ;;
       --undo|--detect|--list) action="${1#--}" ;;
@@ -76,7 +95,7 @@ cmd_main() {
     undo)
       log_mark_latest
       journal_undo radio || return 1
-      ui_ok "The radio setup's system changes were taken back (udev rules, including SDR++'s receiver rules, RTL-SDR setting, groups)."
+      ui_ok "The radio setup's system changes were taken back (udev rules, including SDR++'s receiver rules, RTL-SDR setting, groups, GPS time sync)."
       ui_note "Your choices in radio.conf were kept, so the apps' settings still point at the old device names (/dev/radio-cat, /dev/digirig), which no longer exist. Run '$XX_PREFIX radio' to set the radio up again (that also puts SDR++'s receiver rules back). Log out and back in for group changes to take effect."
       return 0 ;;
     detect) radio_detect_devices; return 0 ;;
@@ -91,8 +110,15 @@ cmd_main() {
       done
       return 0 ;;
   esac
+  if [ -n "$model" ] || [ -n "$port" ]; then
+    if [ "$profile" != other ] || [ -z "$model" ] || [ -z "$port" ]; then
+      printf 'Use --rig-model and --cat-port together, with --profile other (e.g. --profile other --iface digirig --rig-model 1020 --cat-port <name from ls /dev/serial/by-id>).\n' >&2
+      return 2
+    fi
+  fi
   if [ -n "$profile" ] || [ -n "$iface" ]; then
     if [ -z "$profile" ] || [ -z "$iface" ]; then printf 'Give both --profile and --iface (see: %s radio --list).\n' "$XX_PREFIX" >&2; return 2; fi
+    if [ -n "$model" ]; then radio_set_other "$model" "$port" || return 1; fi
     radio_notes "$profile" "$iface"
     log_mark_latest
     radio_apply "$profile" "$iface" || return 1
