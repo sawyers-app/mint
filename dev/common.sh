@@ -51,7 +51,7 @@ dev_sha_of_url() {
   [ -n "$name" ] || name="download.bin"
   file="$(dl_fetch "$url" float "$name" 3>/dev/null)" || rc=$?
   [ "$rc" -eq 0 ] || return "$rc"
-  _dl_sha256 "$file" || rc=$?
+  dl_sha256 "$file" || rc=$?
   rm -f "$file" "$file.sha256"
   return "$rc"
 }

@@ -339,3 +339,48 @@ new_app_input() { # id name cat platform easy method desc source ver url pkg bin
   grep -qE 'uses:' "$wf"
   run -1 bash -c "grep -E 'uses:' '$wf' | grep -vE '@[0-9a-f]{40}\\s*\$'"
 }
+
+# ---------------------------------------------------------------- fix round 1
+
+@test "new-app: unquoted fields are validated strictly (pkg, bin, fingerprint, deps)" {
+  cp "$XX_CATALOG" "$BATS_TEST_TMPDIR/before.sh"
+  run -1 "$REPO_ROOT/dev/new-app" < <(printf '%s\n' hamthing HamThing utilities none no apt "Helps." https://example.org 'a;id' '' '' '')
+  [[ "$output" == *"pkg"* ]]
+  run -1 "$REPO_ROOT/dev/new-app" < <(printf '%s\n' hamthing HamThing utilities none no apt "Helps." https://example.org hamthing 'x;id' '' '')
+  [[ "$output" == *"bin"* ]]
+  run -1 "$REPO_ROOT/dev/new-app" < <(printf '%s\n' hamthing HamThing utilities none no apt "Helps." https://example.org hamthing hamthing 'ok;id' '')
+  [[ "$output" == *"deps"* ]]
+  run -1 "$REPO_ROOT/dev/new-app" < <(printf '%s\n' repo Repo security none no apt-repo "Helps." https://example.org repo https://example.org/key.asc 'ZZ' 'Types: deb' '' '' '')
+  [[ "$output" == *"key_fpr"* ]]
+  cmp "$XX_CATALOG" "$BATS_TEST_TMPDIR/before.sh"
+}
+
+@test "new-app: bookmark url with a quote or \$( and sources with a trailing backslash are refused" {
+  cp "$XX_CATALOG" "$BATS_TEST_TMPDIR/before.sh"
+  run -1 "$REPO_ROOT/dev/new-app" < <(printf '%s\n' bm Bm email none no bookmark "Link." https://example.org 'https://x.org/"; id; "' '' '')
+  [[ "$output" == *"not allowed"* ]]
+  run -1 "$REPO_ROOT/dev/new-app" < <(printf '%s\n' bm Bm email none no bookmark "Link." https://example.org 'https://x.org/$(id)' '' '')
+  [[ "$output" == *"not allowed"* ]]
+  run -1 "$REPO_ROOT/dev/new-app" < <(printf '%s\n' repo Repo security none no apt-repo "Helps." https://example.org repo https://example.org/key.asc 0123456789ABCDEF0123456789ABCDEF01234567 'Types: deb\' '' '' '')
+  [[ "$output" == *"backslash"* ]]
+  cmp "$XX_CATALOG" "$BATS_TEST_TMPDIR/before.sh"
+}
+
+@test "bump: a write-back that fails exits non-zero, leaves apps.sh alone and prints no success line" {
+  serve_upstream
+  cp "$XX_CATALOG" "$BATS_TEST_TMPDIR/before.sh"
+  chmod a-w "$BATS_TEST_TMPDIR"
+  run -1 "$REPO_ROOT/dev/bump" widget
+  chmod u+w "$BATS_TEST_TMPDIR"
+  [[ "$output" != *"widget: 2.3.1 -> 2.3.2"* ]]
+  [[ "$output" == *"apps.sh was not changed"* || "$output" == *"left as it was"* ]]
+  cmp "$XX_CATALOG" "$BATS_TEST_TMPDIR/before.sh"
+}
+
+@test "bump: a repository with only pre-releases is skipped, not an error" {
+  serve_upstream
+  rm "$FAKE_WEB/api.github.com_repos_acme_widget_releases_latest"
+  web_put "https://api.github.com/repos/acme/widget" '{"name":"widget"}'
+  run -0 "$REPO_ROOT/dev/bump" --all -v
+  [[ "$output" == *"no stable release"* ]]
+}

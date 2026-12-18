@@ -132,8 +132,9 @@ tests/run.sh unit               # lint rule: every platform keeps at least one e
 ```
 
 Rules: every `platform` value (all except `none`) must keep at least one `easy=yes`
-app. Easy Install never touches UFW, MAC, fail2ban or OpenSnitch, so those stay
-`easy=no` and switched off until the user opts in (Harden in `amrron setup`).
+app. Easy Install may install the UFW package but never enables or configures it;
+fail2ban and OpenSnitch stay `easy=no` and switched off. Users opt in with
+`amrron harden` (or `amrron setup` -> Harden this system).
 Conky is `core`: always installed and autostarted.
 
 ## Keeping links alive

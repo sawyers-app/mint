@@ -244,7 +244,7 @@ interfaces, not just localhost, so on a shared network anyone could connect to t
 - [ ] `ss -ltnp | grep -E ':(8515|8516)\b'`
 - **Expect:** both ports listed, probably as `0.0.0.0:8515` / `0.0.0.0:8516` (or `*:`).
   **Record** exactly what it shows.
-- [ ] Turn on the firewall: `amrron setup` -> **Harden this system** -> choose **UFW**
+- [ ] Turn on the firewall: `amrron harden` (or `amrron setup` -> **Harden this system**) -> choose **UFW**
   (default deny incoming). Then `sudo ufw status verbose` and, from a **second computer on
   the same network**, `nc -vz <this-machine-ip> 8515`.
 - **Expect:** `Status: active`, default `deny (incoming)`, **no** allow rule for 8515/8516;
@@ -280,8 +280,7 @@ interfaces, not just localhost, so on a shared network anyone could connect to t
 ## 10. VARA HF with a real zip (`amrron vara`)
 
 Download the VARA HF zip yourself from <https://rosmodem.wordpress.com/> (the
-installer will never fetch it). Needs Wine from Easy Install (`amrron setup --only wine`
-if not installed).
+installer will never fetch it). Install Wine first: `amrron setup --only wine` (`amrron vara` also offers to).
 
 - [ ] `amrron vara --hf --zip ~/Downloads/<VARA zip name>.zip`
 - **Expect:** it creates a Wine prefix under `~/.local/share/amrron/wine/vara`,

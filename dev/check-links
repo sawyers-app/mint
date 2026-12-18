@@ -37,7 +37,7 @@ pass() { printf 'ok   %-16s %s\n' "$1" "$2"; }
 
 # check_url <id> <url> <sha256|"">
 check_url() {
-  local id="$1" url="$2" sha="$3" rc=0 err probe
+  local id="$1" url="$2" sha="$3" rc=0 err probe name
   checked=$((checked + 1))
   case "$url" in
     https://*) ;;

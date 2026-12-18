@@ -68,7 +68,8 @@ easy_once() {
   echo "# first run: exit $rc after $((ended - started)) s" >&3
   case "$rc" in
     0) ;;
-    3) assert_failures_are_known_gaps ;;
+    3) [ -n "$(failed_ids)" ] || { echo "Exit 3 but no app is recorded as failed." >&2; return 1; }
+       assert_failures_are_known_gaps ;;
     *) echo "Easy Install exited with $rc (expected 0 or 3). Last lines:" >&2; tail -n 40 "$BATS_FILE_TMPDIR/run1.out" >&2; return 1 ;;
   esac
   # A callsign and grid were saved from the environment.
@@ -95,11 +96,17 @@ easy_once() {
   local rc=0 out="$BATS_FILE_TMPDIR/doctor.out" bad
   XX_NO_HARDWARE=1 "$REPO_ROOT/bin/dispatch" doctor > "$out" 2>&1 || rc=$?
   cat "$out" >&3
+  assert_failures_are_known_gaps
   if [ -z "$(failed_ids)" ]; then
     [ "$rc" -eq 0 ]
   else
-    # Known container gaps may show up as "did not install"; nothing else may be wrong.
-    bad="$(grep '✗' "$out" | grep -v -e 'did not install' -e 'problem(s) found' || test $? -eq 1)"
+    # Only known-gap apps may be flagged, and only as "did not install".
+    local id name
+    bad="$(grep '✗' "$out" | grep -v 'problem(s) found' || test $? -eq 1)"
+    for id in $(failed_ids); do
+      name="$(source "$REPO_ROOT/lib/brand.sh"; source "$REPO_ROOT/lib/catalog.sh"; cat_load "$REPO_ROOT/apps.sh"; cat_get "$id" name)"
+      bad="$(printf '%s\n' "$bad" | grep -vF "$name did not install" || test $? -eq 1)"
+    done
     [ -z "$bad" ] || { echo "doctor reported problems beyond the known gaps:" >&2; echo "$bad" >&2; return 1; }
   fi
 }

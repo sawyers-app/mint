@@ -30,14 +30,27 @@ ask() {
   printf -v "$__var" '%s' "$__val"
 }
 
-# safe <label> <value> [allow-backslash]: values are written into a file that is
-# later sourced as shell, so characters that could run code are refused.
+# safe <label> <value> [backslash]: values are written into a file that is later
+# sourced as shell, so characters that could run code are refused: double quote,
+# backtick, $, line breaks and backslash. Only `sources` may hold backslashes (the
+# \n line breaks), and never a trailing one (it would swallow the next line).
 safe() {
-  local label="$1" v="$2" bad='["`$]'
-  [ "${3:-}" = backslash ] || bad='["`$\\]'
-  if [[ "$v" =~ $bad ]] || [[ "$v" == *$'\n'* ]]; then
-    dev_die "$label contains a character that is not allowed (a double quote, backtick, \$ or backslash, or a line break). Remove it."
+  local label="$1" v="$2" bad='["`$\\]'
+  if [ "${3:-}" = backslash ]; then
+    bad='["`$]'
+    # shellcheck disable=SC1003  # a literal backslash, not an escaped quote
+    if [[ "$v" == *'\' ]]; then
+      dev_die "$label must not end with a backslash. Remove it."
+    fi
   fi
+  if [[ "$v" =~ $bad ]] || [[ "$v" == *$'\n'* ]]; then
+    dev_die "$label contains a character that is not allowed (a double quote, backtick, \$, backslash or line break). Remove it."
+  fi
+}
+
+# need_re <label> <value> <regex> <what>: unquoted fields must match a strict pattern.
+need_re() {
+  [[ "$2" =~ $3 ]] || dev_die "$1 '$2' is not valid: use $4."
 }
 
 # choose <varname> <prompt> <word list>
@@ -93,6 +106,23 @@ case "$method" in
 esac
 ask deps "Other app ids it needs first (space-separated, optional):" optional
 ask note "Extra advice shown next to the app (optional):" optional
+https_re='^https://[^[:space:]]+$'
+case "$method" in
+  bookmark) safe url "$url"; need_re url "$url" "$https_re" "an https:// address" ;;
+  apt-repo) safe key_url "$key_url"; need_re key_url "$key_url" "$https_re" "an https:// address"
+            need_re key_fpr "$key_fpr" '^[0-9A-Fa-f]{40}$' "the full 40-character hex fingerprint" ;;
+esac
+if [ -n "$pkg" ]; then
+  case "$method" in
+    flatpak) kind=flatpak ;; pipx) kind=pipx ;; *) kind=apt ;;
+  esac
+  cat_valid_words "$kind" "$pkg" || dev_die "pkg '$pkg' is not a valid $kind package name (no spaces except between names, no ; & | quotes or special characters)."
+fi
+[ -z "$bin" ] || need_re bin "$bin" '^[A-Za-z0-9._+-]+$' "letters, digits and . _ + - only"
+[ -z "$build_deps" ] || cat_valid_words apt "$build_deps" || dev_die "build_deps '$build_deps' must be plain apt package names."
+if [ -n "$deps" ]; then
+  for d in $deps; do need_re deps "$d" '^[a-z0-9][a-z0-9-]*$' "app ids (lowercase letters, digits, dashes) separated by spaces"; done
+fi
 for pair in "pkg:$pkg" "bin:$bin" "build_deps:$build_deps" "key_url:$key_url" "key_fpr:$key_fpr" "hint:$hint" "deps:$deps" "note:$note" "srcpage:$srcpage"; do
   safe "${pair%%:*}" "${pair#*:}"
 done

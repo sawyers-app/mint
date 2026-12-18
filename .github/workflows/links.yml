@@ -22,6 +22,8 @@ jobs:
     steps:
       # actions/checkout v4.2.2
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
 
       - name: Check links
         id: check
@@ -46,9 +48,9 @@ jobs:
             echo
             echo "Fix each one with \`dev/bump <id>\`, or edit \`apps.sh\` by hand. See CONTRIBUTING.md."
             echo
-            echo '```'
+            echo '~~~~'
             tail -n 150 link-report.txt
-            echo '```'
+            echo '~~~~'
           } > issue-body.md
           gh label create link-check --color D93F0B --description "Weekly link check" --force
           number="$(gh issue list --state open --label link-check --json number --jq '.[0].number // empty')"

@@ -15,6 +15,14 @@ command-line form.
 
 ## Install
 
+What the one line below does: it makes sure `git` is installed, downloads this
+project into `~/.local/share/amrron/src`, adds one command, `amrron`, to
+`~/.local/bin`, and starts `amrron setup`. Run it again any time to update. It never
+needs to be run as root; it asks for your password only when a step needs it.
+
+Want to read the script first? Good idea: open the address in the command in your
+browser before you run it.
+
 Open a terminal (press `Ctrl+Alt+T`) and paste this one line:
 
 ```bash
@@ -24,13 +32,6 @@ curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/install.sh | bash
 > **Maintainer note:** `OWNER/REPO` is a placeholder. Replace it with the real
 > GitHub project path here, in `install.sh` (`_INSTALL_PLACEHOLDER_URL`), and
 > before the first release. Until then the installer refuses to run.
-
-What that line does: it makes sure `git` is installed, downloads this project into
-`~/.local/share/amrron/src`, adds one command, `amrron`, to `~/.local/bin`, and
-starts `amrron setup`. Run it again any time to update. It never needs to be run as
-root; it asks for your password only when a step needs it.
-
-Want to read the script first? Good idea: open the address above in your browser.
 
 ## Easy Install
 
@@ -48,7 +49,7 @@ app fails, the rest still install, and the summary at the end tells you exactly 
 to retry it.
 
 Easy Install **never** changes your firewall, fail2ban or OpenSnitch settings
-(those are optional: `amrron setup` then "Harden this system"). The status
+(those are optional: `amrron harden`, or `amrron setup` then "Harden this system"). The status
 overlay (Conky) is always installed and started with your desktop.
 
 <!-- easy-install:start -->
@@ -229,7 +230,7 @@ WSJT-X, JS8Call, fldigi, Pat and Dire Wolf all go through it.
 - Nothing is ever piped straight into a shell, and nothing is run as root except
   single commands that need it (installing packages, rules for your radio's USB).
 - Passwords are kept in a private file only you can read.
-- Hardening (firewall, brute-force protection, network privacy) is opt-in and undoable.
+- Hardening (firewall, brute-force protection, network privacy) is opt-in and undoable: `amrron harden` (or `amrron setup` then "Harden this system"). Easy Install may install the UFW package but never turns it on.
 
 See `CONTRIBUTING.md` for the full list of rules.
 

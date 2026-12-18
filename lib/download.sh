@@ -16,6 +16,9 @@ _dl_sha256() {
   printf '%s\n' "${out%% *}"
 }
 
+# dl_sha256 <file>: public form of the above (used by the maintainer tools).
+dl_sha256() { _dl_sha256 "$@"; }
+
 # True when the file starts (after whitespace) with an HTML document marker.
 _dl_looks_like_html() {
   local top

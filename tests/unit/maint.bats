@@ -64,7 +64,7 @@ write_radio_conf() { # extra lines…
   [[ "$output" == *"Radio device"*"missing"* ]]
   XX_NO_HARDWARE=1 run -0 cmd_main
   [[ "$output" != *"Radio device"* ]]
-  [[ "$output" == *"Radio checks skipped"* ]]
+  [[ "$output" == *"Radio and mode checks skipped"* ]]
 }
 
 @test "doctor: nothing is changed and sudo is never run" {

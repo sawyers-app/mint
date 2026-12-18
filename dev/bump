@@ -61,7 +61,14 @@ latest_github() {
   esac
   case "$seg" in *"{ver}"*) ;; *) return 3 ;; esac
   split_tmpl "$seg"
-  json="$(dev_http_get "$DEV_GITHUB_API/repos/$owner/$repo/releases/latest")" || return 1
+  if ! json="$(dev_http_get "$DEV_GITHUB_API/repos/$owner/$repo/releases/latest")"; then
+    # The repository answers but has no "latest" release: it only has pre-releases.
+    if dev_http_get "$DEV_GITHUB_API/repos/$owner/$repo" >/dev/null 2>&1; then
+      printf '%s\n' "$owner/$repo has no stable release (only pre-releases, or none): bump by hand."
+      return 3
+    fi
+    return 1
+  fi
   tag="$(printf '%s\n' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
   [ -n "$tag" ] || return 1
   case "$tag" in "$PRE"*"$SUF") ;; *) printf '%s\n' "the repository's latest release is tagged '$tag', which is not '${PRE}{ver}${SUF}' (it may be a different product): bump by hand."; return 3 ;; esac
@@ -73,7 +80,7 @@ latest_github() {
 # w1hkj.org: the web folder listing. whitemesa.net forbids folder listings, so its
 # product page (https://www.whitemesa.net/<name>/<name>.html) is read instead.
 latest_listing() {
-  local tmpl="$1" dir file page re best="" name v seg
+  local tmpl="$1" dir file page re best="" name v seg html
   dir="${tmpl%/*}/"; file="${tmpl##*/}"
   case "$file" in *"{ver}"*) ;; *) return 3 ;; esac
   split_tmpl "$file"
@@ -122,8 +129,8 @@ rewrite_row() {
 
 # bump_one <id>: return 0 fine (updated, current or skipped), 1 problem.
 bump_one() {
-  local id="$1" cur tmpl newv url sha oldsha tmpfile rc=0 fns
-  cat_load "$DEV_CATALOG"
+  local id="$1" cur tmpl newv url sha oldsha tmpfile rc=0 fns mode
+  cat_load "$DEV_CATALOG" || return 1
   if ! _cat_exists "$id"; then
     printf "Error: there is no app '%s' in %s. Check the spelling.\n" "$id" "$DEV_CATALOG" >&2
     return 1
@@ -170,7 +177,11 @@ bump_one() {
     printf "%s: could not download %s to compute its checksum, so apps.sh was not changed.\n" "$id" "$url" >&2
     return 1
   fi
-  tmpfile="$(mktemp "${TMPDIR:-/tmp}/amrron-bump.XXXXXX")"
+  # The temp file lives beside apps.sh so the final mv is atomic: apps.sh is never truncated.
+  if ! tmpfile="$(mktemp "$DEV_CATALOG.XXXXXX")"; then
+    printf "%s: could not create a temporary file next to %s (is the folder writable?), so apps.sh was not changed.\n" "$id" "$DEV_CATALOG" >&2
+    return 1
+  fi
   if ! rewrite_row "$id" "$cur" "$newv" "$oldsha" "$sha" "$DEV_CATALOG" "$tmpfile"; then
     rm -f "$tmpfile"
     printf "%s: could not find 'ver=%s' and 'sha256=...' in its row to rewrite (are they quoted oddly, or on another line?). Edit it by hand.\n" "$id" "$cur" >&2
@@ -182,9 +193,18 @@ bump_one() {
     printf "%s: the rewritten catalog did not pass lint, so apps.sh was not changed.\n" "$id" >&2
     return 1
   fi
-  diff -u --label "apps.sh (before)" --label "apps.sh (after)" "$DEV_CATALOG" "$tmpfile" || test $? -eq 1
-  cat "$tmpfile" > "$DEV_CATALOG"   # keeps the file's mode and owner
-  rm -f "$tmpfile"
+  rc=0
+  diff -u --label "apps.sh (before)" --label "apps.sh (after)" "$DEV_CATALOG" "$tmpfile" || rc=$?
+  if [ "$rc" -gt 1 ]; then
+    rm -f "$tmpfile"
+    printf "%s: could not compare the old and new apps.sh (diff failed), so apps.sh was not changed.\n" "$id" >&2
+    return 1
+  fi
+  if ! { mode="$(stat -c %a "$DEV_CATALOG")" && chmod "$mode" "$tmpfile" && mv -f "$tmpfile" "$DEV_CATALOG"; }; then
+    rm -f "$tmpfile"
+    printf "%s: could not write the new apps.sh, so it was left as it was. Check that you can write to %s.\n" "$id" "$DEV_CATALOG" >&2
+    return 1
+  fi
   printf '%s: %s -> %s (sha256 %s)\n' "$id" "$cur" "$newv" "$sha"
 
   # Things the tool cannot rewrite safely: tell the maintainer.
@@ -202,7 +222,7 @@ bump_one() {
 [ -f "$DEV_CATALOG" ] || dev_die "the catalog $DEV_CATALOG was not found."
 bad=0
 if [ "$ALL" -eq 1 ]; then
-  cat_load "$DEV_CATALOG"
+  cat_load "$DEV_CATALOG" || dev_die "could not load $DEV_CATALOG."
   mapfile -t ids < <(cat_ids)
   for id in "${ids[@]}"; do
     bump_one "$id" || bad=1

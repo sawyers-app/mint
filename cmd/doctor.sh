@@ -216,7 +216,7 @@ cmd_main() {
   if [ "${XX_NO_HARDWARE:-}" = 1 ]; then
     # For test machines and containers with no radio: skip the sections that need one.
     printf '\n%s\n' "Radio"
-    _doctor_info "Radio checks skipped (XX_NO_HARDWARE=1)."
+    _doctor_info "Radio and mode checks skipped (XX_NO_HARDWARE=1)."
     _doctor_conky
   else
     _doctor_radio
