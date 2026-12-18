@@ -1019,9 +1019,66 @@ findardop::remove() {
 
 # === ARIM / gARIM / vARIM ===
 # Generic tarball method, plus the libraries each program needs to start.
-arim::install() { _m_apt_ensure libncurses6 libtinfo6 zlib1g || return 1; m_tarball_install arim; }
-garim::install() { _m_apt_ensure libfltk1.3t64 libfltk-images1.3t64 zlib1g || return 1; m_tarball_install garim; }
-varim::install() { _m_apt_ensure libfltk1.3t64 libfltk-images1.3t64 zlib1g || return 1; m_tarball_install varim; }
+# The author's binary packages are "portable": the program reads <name>.ini, its
+# mailboxes and shared files from the folder it is STARTED in (ARIM 2.12 src/ini.c,
+# PORTABLE_BIN uses $PWD). A plain link in ~/.local/bin would start it wherever you
+# happen to be, where it finds no .ini and quits. So your data lives in ~/<name> (where
+# a source install keeps it, and where AmRRON's scripts look), copied from the package
+# once and never overwritten, and the launcher starts the program there. The callsign
+# and grid are written into ~/<name>/<name>.ini by lib/template.sh.
+arim::install() { _m_apt_ensure libncurses6 libtinfo6 zlib1g || return 1; _apps_arim_install arim; }
+garim::install() { _m_apt_ensure libfltk1.3t64 libfltk-images1.3t64 zlib1g || return 1; _apps_arim_install garim "gARIM" "Messages and files over the ARDOP modem"; }
+varim::install() { _m_apt_ensure libfltk1.3t64 libfltk-images1.3t64 zlib1g || return 1; _apps_arim_install varim "vARIM" "Messages and files over the VARA modem"; }
+arim::check() { _apps_arim_check arim; }
+garim::check() { _apps_arim_check garim; }
+varim::check() { _apps_arim_check varim; }
+arim::remove() { _apps_arim_remove arim; }
+garim::remove() { _apps_arim_remove garim; }
+varim::remove() { _apps_arim_remove varim; }
+
+# _apps_arim_install <id> [menu name] [menu comment]: unpack, seed ~/<id>, write the
+# launcher (and, for the windowed ones, an app-menu entry).
+_apps_arim_install() {
+  local id="$1" home="$HOME/$1" item
+  m_tarball_install "$id" || return 1
+  _m_tarball_paths "$id" || return 1
+  if ! mkdir -p "$home"; then
+    method_fail unknown "Could not create $home for $(_m_name "$id")'s settings and messages. Check free disk space and retry."
+    return 1
+  fi
+  for item in "$id.ini" in.mbox out.mbox sent.mbox files arim-themes; do
+    if [ -e "$_M_TDIR/$item" ] && [ ! -e "$home/$item" ]; then
+      cp -R "$_M_TDIR/$item" "$home/$item" \
+        || { method_fail unknown "Could not copy $item into $home. Check free disk space and retry."; return 1; }
+    fi
+  done
+  # The help files belong to this version: always refreshed.
+  if [ -d "$_M_TDIR/doc" ]; then
+    { rm -rf "$home/doc" && cp -R "$_M_TDIR/doc" "$home/doc"; } \
+      || { method_fail unknown "Could not copy the help files into $home/doc. Check free disk space and retry."; return 1; }
+  fi
+  if ! { rm -f "$_M_TLINK" && _apps_write_launcher "$id" "$home" "$_M_TDIR/$id"; }; then
+    method_fail unknown "Could not write the $id launcher in ~/.local/bin. Check permissions and retry."
+    return 1
+  fi
+  if [ $# -ge 3 ]; then
+    _apps_write_desktop "$id" "$2" "$3" "$(_apps_launcher_path "$id")" \
+      || { method_fail unknown "Could not add $2 to the app menu. Check permissions on ~/.local/share/applications and retry."; return 1; }
+  fi
+}
+
+# _apps_arim_check <id>: unpacked, and our launcher (not an older plain link) in place.
+_apps_arim_check() {
+  _m_tarball_paths "$1" || return 1
+  [ -d "$_M_TDIR" ] && [ -x "$_M_TLINK" ] && [ ! -L "$_M_TLINK" ]
+}
+
+# _apps_arim_remove <id>: the program, launcher and menu entry; ~/<id> holds your messages.
+_apps_arim_remove() {
+  m_tarball_remove "$1" || return 1
+  rm -f "$HOME/.local/share/applications/$1.desktop"
+  [ ! -d "$HOME/$1" ] || ui_note "Removed $(_m_name "$1"), but kept $HOME/$1: it holds your messages, files and $1.ini. Delete it yourself if you don't need it."
+}
 
 # === QtTermTCP ===
 # A 32-bit program: the framework enables i386 first (i386=yes). It also needs

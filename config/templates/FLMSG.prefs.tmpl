@@ -1,0 +1,9 @@
+{{! Upstream checked: flmsg 4.0.24 src/utils/status.cxx (Fl_Preferences(<FLMSG_dir>, "w1hkj.com", PACKAGE_NAME) = ~/.nbems/FLMSG.prefs on FLTK 1.3; }}
+{{! loadLastState reads the file only when a "version" entry exists, so a new file needs one: any value works, flmsg writes its own on exit). }}
+{{! Only mycall is managed; flmsg has no grid setting. AmRRON's UpdateCallsign script edits the same key. }}
+; FLTK preferences file format 1.0
+; vendor: w1hkj.com
+; application: FLMSG
+[.]
+version:4.0.24
+mycall:{{XX_CALL}}

@@ -13,7 +13,7 @@
 #   json   deep merge with jq (an empty secure_login_password never wipes a real one);
 #          a new file starts from <template>.defaults when there is one (see _tpl_json_merge)
 #   xml    one <ELEMENT>text</ELEMENT> per line: element text replaced (fldigi)
-#   colon  key:value lines (flrig / FLTK preferences)
+#   colon  key:value lines (flrig, flmsg, flamp: FLTK preferences)
 #   eq     KEY=VALUE lines (ardop.env)
 #   dw     Dire Wolf directive lines (first word is the key)
 # Missing managed lines are appended (xml: before the closing root tag).
@@ -397,7 +397,7 @@ template_render() {
     *.ini) kind=ini; emode=ini ;;
     *.json) kind=json; emode=json ;;
     *.xml) kind=xml; emode=xml ;;
-    flrig*.prefs) kind="colon" ;;
+    flrig*.prefs|FLMSG.prefs|FLAMP.prefs) kind="colon" ;;
     *.env) kind=eq ;;
     direwolf.conf) kind=dw ;;
     *) kind=plain ;;
@@ -490,7 +490,12 @@ _tpl_table() {
     wsjtx.ini.tmpl wsjtx "${XDG_CONFIG_HOME:-$HOME/.config}/WSJT-X.ini" \
     pat.json.tmpl pat "${XDG_CONFIG_HOME:-$HOME/.config}/pat/config.json" \
     direwolf.conf.tmpl direwolf "${XDG_CONFIG_HOME:-$HOME/.config}/direwolf/direwolf.conf" \
-    ardop.env.tmpl ardopcf "$XX_CONFIG_DIR/ardop.env"
+    ardop.env.tmpl ardopcf "$XX_CONFIG_DIR/ardop.env" \
+    FLMSG.prefs.tmpl flmsg "$HOME/.nbems/FLMSG.prefs" \
+    FLAMP.prefs.tmpl flamp "$HOME/.nbems/FLAMP/FLAMP.prefs" \
+    arim.ini.tmpl arim "$HOME/arim/arim.ini" \
+    garim.ini.tmpl garim "$HOME/garim/garim.ini" \
+    varim.ini.tmpl varim "$HOME/varim/varim.ini"
 }
 
 _tpl_render_all() {

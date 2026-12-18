@@ -1,0 +1,8 @@
+{{! Upstream checked: vARIM 1.14 varim.ini (the model file in the author's package: [port] sections, one per VARA modem, plus [arim]); same ini parser as ARIM. }}
+{{! The author's binary package reads varim.ini from the folder it is started in; our launcher starts it in ~/varim. }}
+{{! Only the call and grid are managed: PTT and rigctld settings are left as the user set them. }}
+[port]
+mycall={{XX_CALL}}
+gridsq={{XX_GRID}}
+[arim]
+mycall={{XX_CALL}}
