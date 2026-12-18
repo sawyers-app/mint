@@ -255,6 +255,44 @@ write_radio_conf() { # extra lines…
   [[ "$output" == *"$XDG_CONFIG_HOME/conky/$XX_NAME.conf"* ]]
 }
 
+# vara_tool <name> <label> <prefix> <exe path in the prefix>: the launcher + menu entry
+# `amrron vara` writes for VarAC, Winlink Express or a kept VARA (its own writer).
+vara_tool() {
+  ( _VARA_PFX="$3"; source "$REPO_ROOT/cmd/vara.sh"; _vara_write_entry "$1" "$2" "test" "$3/drive_c/$4" )
+  mkdir -p "$(dirname "$3/drive_c/$4")"; : > "$3/drive_c/$4"
+}
+
+@test "doctor: VarAC, Winlink Express and a kept VARA are checked through their launchers" {
+  load_cmd doctor
+  write_radio_conf
+  local w="$XX_DATA_DIR/wine"
+  vara_tool varac VarAC "$w/vara" "VarAC/VarAC.exe"
+  vara_tool winlink-express "Winlink Express" "$w/vara" "RMS Express/RMS Express.exe"
+  vara_tool vara-hf-4.9.0 "VARA HF 4.9.0" "$w/vara-hf-4.9.0" "VARA/VARA.exe"
+  run -0 cmd_main
+  [[ "$output" == *"✓ VarAC"* ]]
+  [[ "$output" == *"✓ Winlink Express"* ]]
+  [[ "$output" == *"✓ VARA HF 4.9.0 (kept beside your main VARA)"* ]]
+  # the program is gone from the Wine folder: a problem with the command that puts it back
+  rm "$w/vara/drive_c/RMS Express/RMS Express.exe"
+  run -1 cmd_main
+  [[ "$output" == *"Winlink Express is set up, but"*"RMS Express.exe is missing"* ]]
+  [[ "$output" == *"Fix: $XX_PREFIX vara --winlink-express"* ]]
+  # a menu entry whose launcher was deleted
+  rm "$XX_DATA_DIR/bin/$XX_PREFIX-vara-hf-4.9.0"
+  run -1 cmd_main
+  [[ "$output" == *"VARA HF 4.9.0"*"launcher"*"is missing"* ]]
+  [[ "$output" == *"Fix: $XX_PREFIX vara --hf --keep-version --zip"* ]]
+}
+
+@test "doctor: nothing is said about VarAC or Winlink Express when they were never set up" {
+  load_cmd doctor
+  write_radio_conf
+  run -0 cmd_main
+  [[ "$output" != *"VarAC"* ]]
+  [[ "$output" != *"Winlink Express"* ]]
+}
+
 @test "doctor --journal lists the journal and runs no checks" {
   load_cmd doctor
   ID_STUB_GROUPS="tester" GETENT_STUB_LINE="" journal_group_add radio dialout

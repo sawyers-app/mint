@@ -201,6 +201,20 @@ _mode_gui_allowed() {
   harden_fw_ports_closed "$(_mode_ardop_gui_port "$port")" "$port" "$((port + 1))"
 }
 
+# _mode_gui_allowed_nosudo: rc 0 when the firewall still looks as it did when amrron checked it
+# for the web screen (the start script's test, readable without root).
+_mode_gui_allowed_nosudo() {
+  local run stamp
+  run="$(_mode_ardop_run)"
+  # The stamp recorded in the start script: the quoted value on its user6.rules line.
+  stamp="$(grep -F 'user6.rules' "$run" 2>/dev/null | sed -n "s/.* = '\([^']*\)' \] || ok=0\$/\1/p")" || return 1
+  [ -n "$stamp" ] && [ "$stamp" != none ] || return 1
+  grep -qx 'ENABLED=yes' "$(_mode_ufw_conf)" 2>/dev/null || return 1
+  grep -Eqx 'DEFAULT_INPUT_POLICY="(DROP|REJECT)"' "$(_mode_ufw_defaults)" 2>/dev/null || return 1
+  systemctl is-active --quiet ufw.service >/dev/null 2>&1 || return 1
+  [ "$(_mode_ufw_stamp)" = "$stamp" ]
+}
+
 # _mode_gui_refusal: why the web screen is not allowed, with the fix.
 _mode_gui_refusal() {
   local port g
@@ -213,9 +227,17 @@ _mode_gui_refusal() {
 # mode_gui_check: rc 0 (quiet) unless the running ARDOP unit has its web screen on and the
 # firewall no longer allows it; then print the warning with the fix and return 1. Used by
 # `mode status` (and `amrron doctor`). The unit's start script drops -G at its next start anyway.
+# --no-sudo (`amrron doctor`, which never runs sudo): judge by the same world-readable signs the
+# unit's start script checks (ufw on, incoming refused by default, ufw.service running, rule
+# files unchanged since amrron last checked); a changed rule file counts as a problem.
+# shellcheck disable=SC2120  # the optional --no-sudo comes from cmd/doctor.sh
 mode_gui_check() {
   grep -q -- ' -G ' "$(modes_unit_dir)/$(_mode_unit_name ardop)" 2>/dev/null || return 0
-  _mode_gui_allowed && return 0
+  if [ "${1:-}" = --no-sudo ]; then
+    _mode_gui_allowed_nosudo && return 0
+  else
+    _mode_gui_allowed && return 0
+  fi
   ui_fail "Warning: ARDOP's screen is on but the firewall no longer keeps it in. $(_mode_gui_refusal) Or turn the screen off: $XX_PREFIX mode gui off"
   return 1
 }

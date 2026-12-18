@@ -183,6 +183,62 @@ _doctor_vara() {
   esac
 }
 
+# _doctor_vara_unq <text>: undo printf %q for the launcher lines below (backslash escapes);
+# rc 1 for $'...' quoting, which is not parsed here.
+_doctor_vara_unq() {
+  case "$1" in "\$'"*) return 1 ;; esac
+  printf '%s\n' "$1" | sed 's/\\\(.\)/\1/g'
+}
+
+# _doctor_vara_tool <name>: VarAC, Winlink Express and kept VARA versions have no state rows
+# (`amrron vara` writes only a launcher and a menu entry), so check the launcher and the
+# Windows program it starts.
+_doctor_vara_tool() {
+  local n="$1" label fix l d dir exe
+  case "$n" in
+    varac) label=VarAC; fix="$XX_PREFIX vara --varac" ;;
+    winlink-express) label="Winlink Express"; fix="$XX_PREFIX vara --winlink-express" ;;
+    vara-hf-*|vara-fm-*)
+      d="${n#vara-}"; d="${d%%-*}"
+      label="VARA $(printf '%s' "$d" | tr '[:lower:]' '[:upper:]') ${n#vara-"$d"-}"
+      fix="$XX_PREFIX vara --$d --keep-version --zip <the $label zip>"
+      label="$label (kept beside your main VARA)" ;;
+    *) return 0 ;;
+  esac
+  l="$XX_DATA_DIR/bin/$XX_PREFIX-$n"
+  if [ ! -x "$l" ]; then
+    _doctor_bad "$label: its launcher $l is missing or cannot be run." "$fix"
+    return 0
+  fi
+  dir="$(sed -n 's/^cd \(.*\) || exit 1$/\1/p' "$l" | tail -n 1)"
+  exe="$(sed -n 's/^exec wine //p' "$l" | tail -n 1)"
+  if ! dir="$(_doctor_vara_unq "$dir")" || ! exe="$(_doctor_vara_unq "$exe")" || [ -z "$dir" ] || [ -z "$exe" ]; then
+    _doctor_info "$label: its launcher $l could not be read, so it was not checked."
+  elif [ -f "$dir/$exe" ]; then
+    _doctor_ok "$label"
+  else
+    _doctor_bad "$label is set up, but its program $dir/$exe is missing." "$fix"
+  fi
+}
+
+# _doctor_vara_tool_names: every VarAC / Winlink Express / kept VARA launcher or menu entry there is.
+_doctor_vara_tool_names() {
+  local f n apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+  for f in "$XX_DATA_DIR/bin/$XX_PREFIX"-* "$apps/$XX_PREFIX"-*.desktop; do
+    [ -e "$f" ] || continue
+    n="${f##*/}"; n="${n%.desktop}"; n="${n#"$XX_PREFIX"-}"
+    case "$n" in
+      varac|winlink-express) printf '%s\n' "$n" ;;
+      vara-hf-*|vara-fm-*) if [[ "$n" =~ ^vara-(hf|fm)-[0-9]+(\.[0-9]+)+$ ]]; then printf '%s\n' "$n"; fi ;;
+    esac
+  done | sort -u
+}
+
+_doctor_vara_tools() {
+  local n
+  while IFS= read -r n; do _doctor_vara_tool "$n"; done < <(_doctor_vara_tool_names)
+}
+
 _doctor_apps() {
   local id status name skipped=0
   printf '\n%s\n' "Apps"
@@ -279,6 +335,11 @@ _doctor_mode() {
       _doctor_bad "Mode $mode: $u is not running." "$XX_PREFIX mode $mode   (details: systemctl --user status $u)"
     fi
   done < <(_doctor_mode_units "$mode")
+  # ARDOP's web screen is shared with every network: a problem when the firewall no longer
+  # keeps it in (lib/modes.sh prints the warning and its Fix; --no-sudo: doctor never runs sudo).
+  if declare -F mode_gui_check >/dev/null && ! mode_gui_check --no-sudo; then
+    _DOCTOR_BAD=$((_DOCTOR_BAD + 1))
+  fi
 }
 
 # Keyboard: the Caps Lock Hyper key (keyd running) and Vicinae's Alt+Space shortcut, each
@@ -326,6 +387,7 @@ cmd_main() {
   _DOCTOR_BAD=0
   _doctor_system
   _doctor_apps
+  _doctor_vara_tools
   _doctor_keys
   if [ "${XX_NO_HARDWARE:-}" = 1 ]; then
     # For test machines and containers with no radio: skip the sections that need one.

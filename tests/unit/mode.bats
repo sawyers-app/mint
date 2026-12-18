@@ -916,6 +916,30 @@ fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template re
   [ "$status" -eq 1 ]
   [[ "$output" == *"Fix:"* ]]
 }
+@test "doctor: ARDOP's web screen left on after the firewall changed is a problem with a fix, checked without sudo" {
+  radio_conf cat
+  fw_on
+  ardopcf_stub
+  "$D" mode gui
+  "$D" mode winlink-ardop
+  grep -q -- ' -G ' "$XX_UNIT_DIR/amrron-ardop.service"
+  : > "$STUB_LOG"
+  run "$D" doctor
+  [[ "$output" != *"ARDOP's screen is on"* ]]
+  run grep -q '^sudo ' "$STUB_LOG"
+  [ "$status" -ne 0 ]
+  printf 'ENABLED=no\n' > "$XX_UFW_CONF"
+  run "$D" doctor
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ARDOP's screen is on"*"Fix:"*"$XX_PREFIX mode gui off"* ]]
+  printf 'ENABLED=yes\n' > "$XX_UFW_CONF"
+  touch -d '2001-01-01' "$XX_UFW_RULES_DIR/user.rules"
+  run "$D" doctor
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ARDOP's screen is on"* ]]
+  run grep -q '^sudo ' "$STUB_LOG"
+  [ "$status" -ne 0 ]
+}
 @test "mode_gui_check: quiet and rc 0 when the screen is off or allowed" {
   radio_conf cat
   "$D" mode winlink-ardop
