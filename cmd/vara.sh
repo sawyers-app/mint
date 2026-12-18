@@ -321,6 +321,7 @@ cmd_main() {
     log_error "Run this as your normal user, not root or with sudo. VARA is installed into your own home folder."
     return 1
   fi
+  log_mark_latest
   if [ "$undo" = 1 ]; then
     _vara_undo
     return

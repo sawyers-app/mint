@@ -625,3 +625,27 @@ raw_level() {
   assert_failure
   assert_output --partial "$XX_PREFIX radio"
 }
+
+# ---- fix round 2: latest.log, libraries loaded by dispatch ----
+@test "radio: a changing run points latest.log at its log; --list does not" {
+  run "$REPO_ROOT/bin/dispatch" radio --list
+  assert_success
+  [ ! -e "$XX_LOG_DIR/latest.log" ]
+  run "$REPO_ROOT/bin/dispatch" radio --undo
+  assert_success
+  [ -L "$XX_LOG_DIR/latest.log" ]
+  [ -f "$(readlink "$XX_LOG_DIR/latest.log")" ]
+}
+
+@test "dispatch loads template, radio, modes and harden for every command" {
+  local r="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$r/bin" "$r/cmd"
+  for e in "$REPO_ROOT"/*; do
+    case "${e##*/}" in bin|cmd) ;; *) ln -s "$e" "$r/${e##*/}" ;; esac
+  done
+  cp "$REPO_ROOT/bin/dispatch" "$r/bin/"
+  printf '%s\n' 'cmd_main() { declare -F template_render_all radio_apply mode_start harden_apply >/dev/null && echo loaded; }' > "$r/cmd/probe.sh"
+  run env XX_REPO_DIR="$r" "$r/bin/dispatch" probe
+  assert_success
+  assert_output --partial loaded
+}

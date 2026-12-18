@@ -1,6 +1,9 @@
+{{! With cat or rts keying Dire Wolf keys through rigctld (PTT RIG 2 localhost:4532), so it is bound to that unit; with VOX there is neither. }}
 {{! Dire Wolf only looks in the current folder and $HOME for its config, so -c names the rendered one. -t 0: no colour codes in the journal. }}
 [Unit]
 Description=amrron: Dire Wolf packet modem
+After=amrron-rigctld.service
+{{?XX_T_PTT_RIGCTLD}}BindsTo=amrron-rigctld.service
 StartLimitIntervalSec=60
 StartLimitBurst=3
 

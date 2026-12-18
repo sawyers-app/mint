@@ -375,3 +375,49 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   run grep -qx flrig "$STUB_LOG"
   [ "$status" -ne 0 ]
 }
+
+# ---- fix round 2: Dire Wolf keys through rigctld; latest.log ----
+yaac_stub() { printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/yaac"; chmod +x "$BATS_TEST_TMPDIR/bin/yaac"; }
+@test "mode aprs with cat keying starts rigctld before direwolf, which is bound to it" {
+  yaac_stub
+  radio_conf cat
+  mkdir -p "$XDG_CONFIG_HOME/direwolf"; : > "$XDG_CONFIG_HOME/direwolf/direwolf.conf"
+  run "$D" mode aprs
+  [ "$status" -eq 0 ]
+  grep -Fq -- "-P RIG -T 127.0.0.1 -t 4532" "$XX_UNIT_DIR/amrron-rigctld.service"
+  grep -qx 'BindsTo=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-direwolf.service"
+  grep -qx 'After=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-direwolf.service"
+  grep -q 'systemctl --user start amrron-rigctld.service amrron-direwolf.service' "$STUB_LOG"
+}
+@test "mode packet with rts keying starts rigctld -P RTS and binds direwolf to it" {
+  radio_conf rts none "$PTT"
+  mkdir -p "$XDG_CONFIG_HOME/direwolf"; : > "$XDG_CONFIG_HOME/direwolf/direwolf.conf"
+  run "$D" mode packet
+  [ "$status" -eq 0 ]
+  grep -Fq -- "-P RTS -p $PTT" "$XX_UNIT_DIR/amrron-rigctld.service"
+  grep -qx 'BindsTo=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-direwolf.service"
+}
+@test "mode aprs with vox keying runs no rigctld, even with a CAT port, and direwolf is not bound" {
+  yaac_stub
+  radio_conf vox
+  mkdir -p "$XDG_CONFIG_HOME/direwolf"; : > "$XDG_CONFIG_HOME/direwolf/direwolf.conf"
+  run "$D" mode aprs
+  [ "$status" -eq 0 ]
+  [ ! -f "$XX_UNIT_DIR/amrron-rigctld.service" ]
+  run grep -q 'BindsTo' "$XX_UNIT_DIR/amrron-direwolf.service"
+  [ "$status" -ne 0 ]
+  run grep -q 'amrron-rigctld.service' "$STUB_LOG"
+  [ "$status" -ne 0 ]
+}
+@test "mode: switching and off point latest.log at the run's log; status does not" {
+  radio_conf cat
+  run "$D" mode status
+  [ ! -e "$XX_LOG_DIR/latest.log" ]
+  run "$D" mode js8
+  [ "$status" -eq 0 ]
+  [ -L "$XX_LOG_DIR/latest.log" ]
+  rm "$XX_LOG_DIR/latest.log"
+  run "$D" mode off
+  [ "$status" -eq 0 ]
+  [ -L "$XX_LOG_DIR/latest.log" ]
+}

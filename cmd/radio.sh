@@ -1,12 +1,7 @@
 # shellcheck shell=bash
 # summary: set up your radio and interface (USB names, groups, app settings)
-# Sourced by bin/dispatch, which has already loaded core, ui, state, journal and identity.
-
-for _radio_lib in template radio; do
-  # shellcheck source=/dev/null
-  source "$XX_REPO_DIR/lib/$_radio_lib.sh"
-done
-unset _radio_lib
+# Sourced by bin/dispatch, which has already loaded core, ui, state, journal, identity,
+# template and radio.
 
 _radio_usage() {
   cat <<U
@@ -48,6 +43,7 @@ _radio_interactive() {
   radio_notes "$r" "$i"
   ui_confirm "Set up the $(radio_profile_get "$r" NAME) with the $(radio_iface_get "$i" NAME) now? (Your password may be asked for, to change system settings.)" \
     || { _radio_cancelled; return 1; }
+  log_mark_latest
   radio_apply "$r" "$i" || return 1
   if ui_confirm "Do you also have an RTL-SDR USB stick (a small receive-only SDR dongle)?"; then
     radio_sdr_apply rtlsdr || return 1
@@ -76,6 +72,7 @@ cmd_main() {
   done
   case "$action" in
     undo)
+      log_mark_latest
       journal_undo radio || return 1
       ui_ok "The radio setup's system changes were taken back (udev rules, RTL-SDR setting, groups)."
       ui_note "Your choices in radio.conf were kept, so the apps' settings still point at the old device names (/dev/radio-cat, /dev/digirig), which no longer exist. Run '$XX_PREFIX radio' to set the radio up again. Log out and back in for group changes to take effect."
@@ -95,12 +92,14 @@ cmd_main() {
   if [ -n "$profile" ] || [ -n "$iface" ]; then
     if [ -z "$profile" ] || [ -z "$iface" ]; then printf 'Give both --profile and --iface (see: %s radio --list).\n' "$XX_PREFIX" >&2; return 2; fi
     radio_notes "$profile" "$iface"
+    log_mark_latest
     radio_apply "$profile" "$iface" || return 1
     if [ "$rtlsdr" = 1 ]; then radio_sdr_apply rtlsdr || return 1; fi
     ui_note "Check the radio with: $XX_PREFIX test"
     return 0
   fi
   if [ "$rtlsdr" = 1 ]; then
+    log_mark_latest
     radio_sdr_apply rtlsdr
     return
   fi

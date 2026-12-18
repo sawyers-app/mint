@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # summary: Check that everything is installed and working (changes nothing)
-# Sourced by bin/dispatch; defines cmd_main. Never runs sudo and never changes anything.
+# Sourced by bin/dispatch (which has loaded the radio and mode libraries); defines cmd_main. Never runs sudo and never changes anything.
 
 _doctor_usage() {
   cat <<U
@@ -52,18 +52,6 @@ _doctor_required_groups() {
     printf '%s\n' "${gs[@]}"
   else
     printf '%s\n' dialout audio plugdev
-  fi
-}
-
-# Load the radio and mode libraries when this checkout has them and they are not loaded yet.
-_doctor_load_libs() {
-  if ! declare -p _RADIO_GROUPS >/dev/null 2>&1 && [ -f "$XX_REPO_DIR/lib/radio.sh" ]; then
-    # shellcheck source=/dev/null
-    source "$XX_REPO_DIR/lib/radio.sh"
-  fi
-  if ! declare -F mode_units_for >/dev/null && [ -f "$XX_REPO_DIR/lib/modes.sh" ]; then
-    # shellcheck source=/dev/null
-    source "$XX_REPO_DIR/lib/modes.sh"
   fi
 }
 
@@ -223,7 +211,6 @@ cmd_main() {
   esac
   [ $# -eq 0 ] || { _doctor_usage >&2; return 2; }
   _DOCTOR_BAD=0
-  _doctor_load_libs
   _doctor_system
   _doctor_apps
   _doctor_radio

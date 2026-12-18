@@ -122,7 +122,8 @@ prep_all() {
   grep -qx 'CATNetworkPort=127.0.0.1:4532' "$f"
   run ! grep -q '^SoundInName=' "$f"
   run ! grep -q '^SoundOutName=' "$f"
-  grep -qx 'Rig=None' "$f"
+  # rigctld keys the radio for cat even without a CAT rig, so the app talks to it.
+  grep -qx 'Rig=Hamlib NET rigctl' "$f"
 }
 
 @test "wsjtx/js8call: a CAT radio is reached through rigctld (Hamlib NET rigctl), else Rig=None" {
@@ -152,13 +153,12 @@ prep_all() {
 }
 
 @test "ini values follow Qt quoting: comma device quoted, quote and backslash escaped, @ doubled" {
-  export XX_AUDIO_PULSE_IN='plughw:CARD=CODEC,DEV=0' XX_AUDIO_PULSE_OUT='say "hi" \\ x' XX_PTT_METHOD=rts XX_PTT_DEV='@dev'
+  export XX_AUDIO_PULSE_IN='plughw:CARD=CODEC,DEV=0' XX_AUDIO_PULSE_OUT='say "hi" \\ x' XX_CAT_DEV='@dev'
   template_render "$T/wsjtx.ini.tmpl" "$HOME/.config/WSJT-X.ini"
   f="$HOME/.config/WSJT-X.ini"
   grep -qxF 'SoundInName="plughw:CARD=CODEC,DEV=0"' "$f"
   grep -qxF 'SoundOutName="say \"hi\" \\\\ x"' "$f"
-  grep -qxF 'PTTport=@@dev' "$f"
-  grep -qx 'CATSerialPort=/dev/radio-cat' "$f"
+  grep -qxF 'CATSerialPort=@@dev' "$f"
 }
 
 @test "ini merge: a quoted value replaces the old value cleanly" {
@@ -398,7 +398,9 @@ X
   grep -qx '# my notes' "$f"
   grep -qx 'MODEM 300' "$f"
   grep -qx 'MYCALL KD7ABC' "$f"
-  grep -qx 'PTT /dev/radio-ptt RTS' "$f"
+  # rts keying goes through rigctld too: Dire Wolf never opens the serial port itself.
+  grep -qx 'PTT RIG 2 localhost:4532' "$f"
+  run ! grep -q 'RTS' "$f"
   grep -qx 'ADEVICE default default' "$f"
   [ "$(grep -c '^MYCALL' "$f")" = 1 ]
 }
@@ -526,7 +528,7 @@ X
   run template_render_all
   [ "$status" -eq 0 ]
   grep -q 'WARN.*no CAT rig' "$XX_LOG_FILE"
-  grep -qx 'Rig=None' "$HOME/.config/WSJT-X.ini"
+  grep -qx 'Rig=Hamlib NET rigctl' "$HOME/.config/WSJT-X.ini"
 }
 
 @test "render_all: radio.conf audio names reach each app in its own format" {
@@ -555,4 +557,43 @@ C
   ( _tpl_load_radio; [ "$XX_RIG_HANDSHAKE" = None ] )
   printf 'XX_RIG_HANDSHAKE=Hardware\n' > "$XX_CONFIG_DIR/radio.conf"
   ( _tpl_load_radio; [ "$XX_RIG_HANDSHAKE" = Hardware ] )
+}
+
+# ---- fix round 2: rts radios key through rigctld exactly like CAT radios ----
+@test "wsjtx/js8call: rts keying renders like CAT (NET rigctl, PTT_method_CAT, PTTport=CAT)" {
+  export XX_RIG_MODEL=1 XX_CAT_DEV=none XX_PTT_METHOD=rts XX_PTT_DEV=/dev/digirig
+  for a in WSJT-X:wsjtx JS8Call:js8call; do
+    f="$HOME/.config/${a%%:*}.ini"
+    template_render "$T/${a#*:}.ini.tmpl" "$f"
+    grep -qx 'Rig=Hamlib NET rigctl' "$f"
+    grep -qx 'CATNetworkPort=127.0.0.1:4532' "$f"
+    grep -qx 'PTTMethod=PTT_method_CAT' "$f"
+    grep -qx 'PTTport=CAT' "$f"
+    run ! grep -q '/dev/digirig' "$f"
+  done
+}
+
+@test "fldigi: rts keying goes through rigctld (model 2, hamlib PTT, no RTS/TTY PTT)" {
+  export XX_RIG_MODEL=1 XX_CAT_DEV=none XX_PTT_METHOD=rts XX_PTT_DEV=/dev/digirig
+  f="$HOME/.fldigi/fldigi_def.xml"
+  template_render "$T/fldigi_def.xml.tmpl" "$f"
+  grep -q '<HAMRIGMODEL>2</HAMRIGMODEL>' "$f"
+  grep -q '<HAMRIGDEVICE>127.0.0.1:4532</HAMRIGDEVICE>' "$f"
+  grep -q '<HAMLIBCMDPTT>1</HAMLIBCMDPTT>' "$f"
+  grep -q '<TTYPTT>0</TTYPTT>' "$f"
+  grep -q '<RTSPTT>0</RTSPTT>' "$f"
+}
+
+@test "fldigi: cat keys through hamlib; vox keys nothing (no hamlib, RTS or TTY PTT)" {
+  f="$HOME/.fldigi/fldigi_def.xml"
+  export XX_RIG_MODEL=1036 XX_PTT_METHOD=cat
+  template_render "$T/fldigi_def.xml.tmpl" "$f"
+  grep -q '<HAMLIBCMDPTT>1</HAMLIBCMDPTT>' "$f"
+  grep -q '<TTYPTT>0</TTYPTT>' "$f"
+  grep -q '<RTSPTT>0</RTSPTT>' "$f"
+  export XX_RIG_MODEL=1 XX_PTT_METHOD=vox
+  template_render "$T/fldigi_def.xml.tmpl" "$f"
+  grep -q '<HAMLIBCMDPTT>0</HAMLIBCMDPTT>' "$f"
+  grep -q '<TTYPTT>0</TTYPTT>' "$f"
+  grep -q '<RTSPTT>0</RTSPTT>' "$f"
 }
