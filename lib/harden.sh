@@ -109,11 +109,56 @@ _harden_ufw() {
     sshport="$(_harden_sshd_port)"
     _harden_ufw_rule limit "$sshport/tcp" || return 1
   fi
-  # Pat's web page (8080) listens on loopback only, so it needs no rule at all.
+  # Pat's web page (8080) listens on loopback only, so it needs no rule at all (unless the
+  # user opens it with `amrron pat lan on`, which adds its own local-network rules below).
   if [ "$active" = 0 ]; then
     journal_cmd harden "sudo ufw --force enable" "sudo ufw disable" || return 1
   fi
   ui_ok "Firewall is on: incoming blocked except the rules above."
+}
+
+# ---- Pat on the local network (amrron pat lan) -------------------------------
+
+# Private IPv4 ranges: Pat's web page listens on 0.0.0.0 (IPv4) when opened to the network.
+_HARDEN_LAN_NETS="192.168.0.0/16 10.0.0.0/8 172.16.0.0/12"
+
+# harden_pat_lan_open <port>: allow Pat's web page from the local network only. Each rule
+# is journaled (scope harden) only if we added it, so `pat lan off` and harden undo remove
+# exactly ours. Without ufw installed there is nothing to open.
+harden_pat_lan_open() {
+  local port="${1:-}" net
+  [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || { log_error "harden_pat_lan_open: '$port' is not a port number."; return 2; }
+  if ! _harden_pkg_installed ufw; then
+    ui_note "No firewall (ufw) is installed, so nothing else needs opening for Pat."
+    return 0
+  fi
+  for net in $_HARDEN_LAN_NETS; do
+    _harden_ufw_rule allow from "$net" to any port "$port" proto tcp || return 1
+  done
+  ui_ok "Firewall: Pat's page (port $port) is allowed from your local network only."
+}
+
+# harden_pat_lan_close <port>: remove the rules harden_pat_lan_open added (a matching rule
+# the user had before is not ours and stays).
+harden_pat_lan_close() {
+  local port="${1:-}" net
+  [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || { log_error "harden_pat_lan_close: '$port' is not a port number."; return 2; }
+  for net in $_HARDEN_LAN_NETS; do
+    _harden_undo_cmd "sudo ufw allow from $net to any port $port proto tcp" \
+      "sudo ufw delete allow from $net to any port $port proto tcp" || return 1
+  done
+}
+
+# _harden_undo_cmd <do> <undo>: if we journaled that pair, run its undo and drop the row.
+_harden_undo_cmd() {
+  local f line
+  f="$(_journal_file)"
+  [ -f "$f" ] || return 0
+  line="$(XX_J_D="$1" XX_J_U="$2" awk -F'\t' '$2 == "harden" && $3 == "cmd" && $4 == ENVIRON["XX_J_D"] && $5 == ENVIRON["XX_J_U"] { print; exit }' "$f")" \
+    || { log_error "Could not read the journal. Retry."; return 1; }
+  [ -n "$line" ] || return 0
+  run_logged bash -c "$2" || { log_error "Command failed: $2. See the log (latest.log), fix the cause, and retry."; return 1; }
+  _journal_remove_line "$line"
 }
 
 # ---- MAC address -----------------------------------------------------------
@@ -225,8 +270,9 @@ _harden_explain() {
       printf '%s\n' "FIREWALL (ufw)" \
         "  What it does: blocks all unsolicited incoming connections and lets your computer connect out as usual." \
         "                It opens only: LocalSend (port 53317) and Reticulum (UDP 29716 and 42671, home network only)." \
-        "                Pat's web page (port 8080) only listens on this computer itself, so it needs no hole at all." \
-        "                It also keeps other computers away from ardopcf (ports 8515-8516), which accepts connections" \
+        "                Pat's web page (port 8080) only listens on this computer itself, so it needs no hole at all" \
+        "                (unless you open it to your network with '$XX_PREFIX pat lan on', which adds its own rule)." \
+        "                It also keeps other computers away from ardopcf (ports 8514-8516), which accepts connections" \
         "                from your local network while a Winlink ARDOP mode runs." \
         "  Why it helps:  other devices on a shared or public network cannot poke at programs running here." \
         "  What could break: anything else that expects incoming connections (file sharing, a game server, remote desktop)" \

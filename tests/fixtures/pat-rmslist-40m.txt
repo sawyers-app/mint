@@ -1,0 +1,9 @@
+List Last Downloaded Thu Dec 18 10:00:00 UTC 2026
+callsign  [gridsq] dist    Az mode(s)              dial freq    center freq  qual url
+W1AW-10   [FN31pr] 1234    75 ARDOP 2000         7.101.50 MHz   7.103.00 MHz   N/A ardop:///W1AW-10?freq=7101.5
+
+K0ABC     [EN34ab] 300     90 ARDOP 500          7.098.50 MHz   7.100.00 MHz   N/A ardop:///K0ABC?freq=7098.5
+K0ABC     [EN34ab] 300     90 ARDOP 2000         7.110.50 MHz   7.112.00 MHz   N/A ardop:///K0ABC?freq=7110.5&bw=2000MAX
+
+N0XYZ     [EM12cd] 900    180 ARDOP 2000         7.090.50 MHz   7.092.00 MHz   67% ardop:///N0XYZ?freq=7090.5
+NOURL     [EN10aa] 50      10 ARDOP 2000         7.080.50 MHz   7.082.00 MHz   N/A
