@@ -1,4 +1,24 @@
 #!/bin/bash
-# sshd stub: logs argv. `-T` prints "port $SSHD_STUB_PORT" (default 22).
+# sshd stub: logs argv. `-T` prints "port $SSHD_STUB_PORT" (default 22) and the
+# effective password settings: "no" once a *.conf in $XX_HARDEN_SSHD_DIR says
+# `PasswordAuthentication no` / `KbdInteractiveAuthentication no` (like a real drop-in),
+# else "yes"; SSHD_STUB_PASSAUTH forces the passwordauthentication value.
+# `-T` also prints authorizedkeysfile ($SSHD_STUB_AKF, default the OpenSSH default).
+# `-t` (config test) exits $SSHD_STUB_T_RC (default 0) with an error on stderr when non-zero.
 printf 'sshd %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
-[ "${1:-}" != -T ] || printf 'port %s\naddressfamily any\n' "${SSHD_STUB_PORT:-22}"
+case "${1:-}" in
+  -t)
+    rc="${SSHD_STUB_T_RC:-0}"
+    [ "$rc" = 0 ] || echo "/etc/ssh/sshd_config.d/bad.conf line 1: Bad configuration option: Nonsense" >&2
+    exit "$rc" ;;
+  -T)
+    pa=yes kbd=yes
+    if [ -n "${XX_HARDEN_SSHD_DIR:-}" ]; then
+      grep -qsx 'PasswordAuthentication no' "$XX_HARDEN_SSHD_DIR"/*.conf && pa=no
+      grep -qsx 'KbdInteractiveAuthentication no' "$XX_HARDEN_SSHD_DIR"/*.conf && kbd=no
+    fi
+    [ -z "${SSHD_STUB_PASSAUTH:-}" ] || pa="$SSHD_STUB_PASSAUTH"
+    printf 'port %s\naddressfamily any\npasswordauthentication %s\nkbdinteractiveauthentication %s\nauthorizedkeysfile %s\n' \
+      "${SSHD_STUB_PORT:-22}" "$pa" "$kbd" "${SSHD_STUB_AKF:-.ssh/authorized_keys .ssh/authorized_keys2}" ;;
+esac
+exit 0

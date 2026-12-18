@@ -1,4 +1,15 @@
 #!/bin/bash
 # pgrep stub: `pgrep -x <name>` succeeds only for names listed in $PGREP_STUB_RUNNING (space separated).
+# A second Ctrl+C: when "$STUB_LOG.int-again" holds a kill target (0 = this process group),
+# the first pgrep call after it was written sends SIGINT there once and removes the file.
+# The interrupt handlers call pgrep (ui_kill_tree), so this lands mid-handler, every time.
 printf 'pgrep %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+if [ -n "${STUB_LOG:-}" ] && [ -s "$STUB_LOG.int-again" ]; then
+  t="$(cat "$STUB_LOG.int-again")"
+  rm -f "$STUB_LOG.int-again"
+  kill -INT -- "$t"
+fi
+# `pgrep -P <pid>` (ui_kill_tree listing a process's children) goes to the real pgrep, so
+# the tests see the same process tree the product does.
+if [ "${1:-}" = -P ] && [ -x /usr/bin/pgrep ]; then exec /usr/bin/pgrep "$@"; fi
 case " ${PGREP_STUB_RUNNING:-} " in *" ${*: -1} "*) echo 4242; exit 0 ;; *) exit 1 ;; esac

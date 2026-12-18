@@ -7,7 +7,8 @@
 #            (default 0: like the real one, it exits 0 even when apt-get fails; only a
 #            Python error exits 1). MINTUPDATE_STUB_INT=1 sends SIGINT to its whole
 #            process group, like Ctrl+C on the terminal (run the command under
-#            `timeout`, which gives it its own group). Upgrades are counted in
+#            `setsid -w`, so the group is amrron's alone: under bare `timeout` the group
+#            includes timeout, which forwards the signal a second time). Upgrades are counted in
 #            $STUB_LOG.mu-upgrades.
 printf 'mintupdate-cli %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 cnt="${STUB_LOG:-/tmp/mintupdate-stub}.mu-upgrades"
@@ -22,7 +23,15 @@ case "${1:-}" in
     exit "${MINTUPDATE_STUB_LIST_RC:-0}" ;;
   upgrade)
     echo $((ran + 1)) > "$cnt"
-    if [ "${MINTUPDATE_STUB_INT:-}" = 1 ]; then kill -INT 0; sleep 1; exit 130; fi
+    # MINTUPDATE_STUB_INT=2 (run under `setsid -w`): SIGINT to amrron's main process only
+    # (the group leader), so the sudo refresher is still alive when the handler stops it;
+    # the pgrep stub then sends a second Ctrl+C to the whole group mid-handler.
+    if [ "${MINTUPDATE_STUB_INT:-}" = 2 ]; then
+      echo 0 > "${STUB_LOG:-/tmp/mintupdate-stub}.int-again"
+      pg="$(sed 's/.*) //' "/proc/$$/stat" | cut -d' ' -f3)"  # fields after "(comm) ": state ppid pgrp
+      kill -INT "$pg"; sleep 1; exit 130
+    fi
+    if [ -n "${MINTUPDATE_STUB_INT:-}" ]; then kill -INT 0; sleep 1; exit 130; fi
     [ -z "${MINTUPDATE_STUB_OUT:-}" ] || printf '%s\n' "$MINTUPDATE_STUB_OUT"
     exit "${MINTUPDATE_STUB_RC:-0}" ;;
 esac

@@ -1,0 +1,12 @@
+#!/bin/bash
+# ssh-keygen stub: logs argv. `-lf <file>` prints a fingerprint line for the first key in the
+# file, shaped like the real one: "256 SHA256:<hash> <comment> (<TYPE>)". SSH_KEYGEN_STUB_RC=n
+# makes it fail (an unreadable key).
+printf 'ssh-keygen %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+[ "${SSH_KEYGEN_STUB_RC:-0}" = 0 ] || { echo "stub: not a public key file" >&2; exit "$SSH_KEYGEN_STUB_RC"; }
+if [ "${1:-}" = -lf ]; then
+  read -r type b64 comment < "$2" || true
+  t="${type#ssh-}"; t="${t%%-*}"
+  printf '256 SHA256:%s %s (%s)\n' "$(printf '%s' "$b64" | sha256sum | cut -c1-43)" "${comment:-no comment}" "${t^^}"
+fi
+exit 0

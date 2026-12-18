@@ -405,7 +405,7 @@ _SETUP_UPG_ERR=""
 # Stop the sudo refresher, remove the temp folder, say what to do, exit 130. It can run
 # inside run_logged's redirect to the log, so it writes to the saved terminal fds.
 _setup_upgrade_on_int() {
-  trap - INT
+  trap '' INT  # a second Ctrl+C must not cut the cleanup short
   {
     run_sudo_release
     [ -z "$_SETUP_UPG_TMP" ] || rm -rf "$_SETUP_UPG_TMP" || log_warn "Could not delete the temporary folder $_SETUP_UPG_TMP."

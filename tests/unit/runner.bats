@@ -32,6 +32,7 @@ b::install() {
     skip) method_fail user_skipped "user said no" ;;
     bare) return 1 ;;
     int) sleep 30 & kill -INT $$; wait ;;
+    int2) echo 0 > "$STUB_LOG.int-again"; sleep 32 & kill -INT $$; wait ;;
     grand) bash -c 'sleep 31; true' & kill -INT $$; wait ;;
   esac
 }
@@ -250,7 +251,7 @@ DRV
   [[ "$output" == *"Not started: Carrot, Delta"* ]]
   [[ "$output" == *"Retry: amrron setup --only c,d"* ]]
   [[ "$output" == *"sudo dpkg --configure -a"* ]]
-  run pgrep -f 'sleep 30'
+  run /usr/bin/pgrep -f 'sleep 30'
   [ "$status" -ne 0 ]
   : > "$CALLS"
   export B_MODE=ok
@@ -286,7 +287,7 @@ DRV
   B_MODE=grand run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" b
   [ "$status" -eq 130 ]
   sleep 1
-  run pgrep -f 'sleep 31'
+  run /usr/bin/pgrep -f 'sleep 31'
   [ "$status" -ne 0 ]
 }
 
@@ -297,7 +298,7 @@ DRV
   [[ "$output" == *"interrupted"* ]]
   [ "$(state_get a status)" = failed:unknown ]
   sleep 1
-  run pgrep -f 'sleep 20'
+  run /usr/bin/pgrep -f 'sleep 20'
   [ "$status" -ne 0 ]
 }
 
@@ -406,4 +407,17 @@ CAT
   [ "$status" -eq 3 ]
   [[ "$output" == *"✗ Alpha"*"sudo -v"* ]]
   [ ! -s "$CALLS" ]
+}
+
+@test "SIGINT twice (Ctrl+C pressed again during the cleanup): still records, summarises and exits 130" {
+  _mkdrive
+  B_MODE=int2 run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" a b c
+  [ "$status" -eq 130 ]
+  [ ! -e "$STUB_LOG.int-again" ]   # the second SIGINT really was sent
+  [[ "$output" == *"interrupted"* ]]
+  [[ "$output" == *"Full log:"* ]]
+  [ "$(state_get b status)" = failed:unknown ]
+  sleep 1
+  run /usr/bin/pgrep -f 'sleep 32'
+  [ "$status" -ne 0 ]
 }

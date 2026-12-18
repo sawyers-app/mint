@@ -4,7 +4,7 @@
 # Every system change goes through journal_* with scope "harden"; harden_undo reverses
 # exactly what we changed (a firewall or service that was already on is left alone).
 # Needs lib/core.sh, lib/ui.sh, lib/journal.sh, and xx_paths_init + log_init.
-# Test/path overrides: XX_HARDEN_NM_DIR, XX_HARDEN_F2B_DIR, XX_UFW_DEFAULTS, XX_LYNIS_REPORT.
+# Test/path overrides: XX_HARDEN_NM_DIR, XX_HARDEN_F2B_DIR, XX_HARDEN_SSHD_DIR, XX_UFW_DEFAULTS, XX_LYNIS_REPORT.
 
 _harden_pkg_installed() {
   local st
@@ -315,18 +315,138 @@ _harden_lynis() {
   ui_ok "Audit done. Report: $report"
 }
 
+# ---- SSH key-only login ----------------------------------------------------
+
+# _harden_ssh_akfiles: the authorized_keys files sshd reads for this user, one per line
+# (from `sshd -T`, %h/%u/%% expanded, relative paths taken from $HOME).
+_harden_ssh_akfiles() {
+  local list f user="${USER:-$(id -un)}"
+  list="$(sudo sshd -T 2>/dev/null | awk '/^authorizedkeysfile /{ $1 = ""; print; exit }')" || list=""
+  [ -n "${list// /}" ] || list=".ssh/authorized_keys .ssh/authorized_keys2"
+  for f in $list; do
+    [ "$f" != none ] || continue
+    f="${f//%h/$HOME}"; f="${f//%u/$user}"; f="${f//%%/%}"
+    case "$f" in /*) ;; *) f="$HOME/$f" ;; esac
+    printf '%s\n' "$f"
+  done
+}
+
+# _harden_ssh_has_key <file>: 0 if the file holds at least one public key line
+# (options in front of the key type are allowed; comments and junk are not keys).
+_harden_ssh_has_key() {
+  [ -f "$1" ] || return 1
+  grep -Eq '^[^#]*(^|[[:space:]])(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)[[:space:]]+AAAA[A-Za-z0-9+/]+=*([[:space:]]|$)' "$1"
+}
+
+# _harden_ssh_writable_by_others <path>: 0 if group or others may write to it
+# (sshd's StrictModes then ignores the key, so key-only login would lock the user out).
+_harden_ssh_writable_by_others() {
+  local m
+  m="$(stat -c %a "$1" 2>/dev/null)" || return 1
+  case "${m: -2:1}${m: -1}" in *[2367]*) return 0 ;; esac
+  return 1
+}
+
+# _harden_ssh_no_key_help: guidance when there is no key yet. Creates an empty, private
+# ~/.ssh/authorized_keys (like AmRRON's setup script) so the guide's commands just work.
+_harden_ssh_no_key_help() {
+  local host
+  host="$(hostname 2>/dev/null)" || host="this-computer"
+  if [ ! -e "$HOME/.ssh/authorized_keys" ]; then
+    if (umask 077 && mkdir -p "$HOME/.ssh" && : >> "$HOME/.ssh/authorized_keys") \
+      && chmod 700 "$HOME/.ssh" && chmod 600 "$HOME/.ssh/authorized_keys"; then
+      ui_note "Made an empty ~/.ssh/authorized_keys for you (only you can read it)."
+    else
+      log_warn "Could not create ~/.ssh/authorized_keys. Run 'mkdir -p ~/.ssh && chmod 700 ~/.ssh' yourself."
+    fi
+  fi
+  printf '%s\n' \
+    "  How to add your key, from the OTHER computer you log in from:" \
+    "    1. If it has no key yet, make one:   ssh-keygen -t ed25519" \
+    "    2. Copy it to this computer:          ssh-copy-id ${USER:-you}@$host" \
+    "    3. Log in once to test it:            ssh ${USER:-you}@$host" \
+    "       (it must NOT ask for this computer's password)" \
+    "    4. Then choose this item again:       ${XX_PREFIX} harden" >&2
+}
+
+# _harden_ssh_keyonly: SSH logins with a key only (no passwords). Refused unless an SSH
+# server is installed and this user already has a key sshd will accept. The drop-in is
+# checked with `sshd -t` and `sshd -T` BEFORE ssh is reloaded; a bad or ineffective
+# config is taken straight back out, so ssh never runs with it and nobody is locked out.
+_harden_ssh_keyonly() {
+  local dir="${XX_HARDEN_SSHD_DIR:-/etc/ssh/sshd_config.d}" dest f found="" tmp eff reload_row=""
+  local reload="sudo systemctl try-reload-or-restart ssh"
+  # 00- so it is read first: sshd keeps the FIRST value it sees for a setting.
+  dest="$dir/00-$XX_NAME-key-only.conf"
+  if ! _harden_ssh_installed; then
+    log_error "Key-only SSH login needs an SSH server, and none is installed here. Fix: install one with 'sudo apt install openssh-server', add your key, then choose this item again."
+    return 1
+  fi
+  while IFS= read -r f; do
+    if _harden_ssh_has_key "$f"; then found="$f"; break; fi
+  done < <(_harden_ssh_akfiles)
+  if [ -z "$found" ]; then
+    log_error "No SSH key is set up for ${USER:-you} yet, so turning passwords off would lock you out. Nothing was changed. Fix: add your key first (steps below)."
+    _harden_ssh_no_key_help
+    return 1
+  fi
+  for f in "$HOME" "$HOME/.ssh" "$found"; do
+    [ -e "$f" ] || continue
+    if _harden_ssh_writable_by_others "$f"; then
+      log_error "$f can be changed by other users, so the SSH server would ignore your key and lock you out. Nothing was changed. Fix: run 'chmod go-w ~ && chmod 700 ~/.ssh && chmod 600 $found', then choose this item again."
+      return 1
+    fi
+  done
+  tmp="$(mktemp "$XX_CACHE_DIR/sshd.XXXXXX")" || return 1
+  printf '# Written by %s harden: SSH logins need a key; passwords are refused.\n# Undo: %s harden --undo\nPubkeyAuthentication yes\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n' \
+    "$XX_PREFIX" "$XX_PREFIX" > "$tmp" \
+    || { rm -f "$tmp"; log_error "Could not write a temporary file. Check free disk space and retry."; return 1; }
+  # Journaled first (undone last): once undo has removed the drop-in, reload ssh again.
+  if ! _journal_has harden cmd ":" "$reload"; then
+    journal_cmd harden ":" "$reload" || { rm -f "$tmp"; return 1; }
+    reload_row="$_JOURNAL_LAST"
+  fi
+  if ! journal_file_install harden "$tmp" "$dest" 0644; then
+    rm -f "$tmp"
+    [ -z "$reload_row" ] || _journal_remove_line "$reload_row"
+    return 1
+  fi
+  rm -f "$tmp"
+  eff=""
+  if ! run_logged sudo sshd -t; then
+    log_error "The SSH server rejected its settings with this change, so it was taken back out and ssh was not reloaded. Fix: run 'sudo sshd -t' to see the problem in your SSH settings, correct it, then choose this item again."
+  else
+    eff="$(sudo sshd -T 2>/dev/null)" || eff=""
+    if ! printf '%s\n' "$eff" | grep -qx 'passwordauthentication no' \
+      || ! printf '%s\n' "$eff" | grep -qx 'kbdinteractiveauthentication no'; then
+      log_error "Another SSH setting read earlier keeps password logins on, so this change would do nothing; it was taken back out. Fix: run 'grep -ri -e PasswordAuthentication -e KbdInteractiveAuthentication /etc/ssh/sshd_config /etc/ssh/sshd_config.d/' and change the 'yes' line it finds to 'no', then choose this item again."
+      eff=""
+    fi
+  fi
+  if [ -z "$eff" ]; then
+    journal_file_uninstall harden "$dest" || return 1
+    [ -z "$reload_row" ] || _journal_remove_line "$reload_row"
+    return 1
+  fi
+  run_logged bash -c "$reload" \
+    || { log_error "ssh did not reload. Run 'sudo systemctl reload ssh' yourself; until then the old login rules stay in force."; return 1; }
+  ui_ok "SSH now accepts keys only (key found in $found)."
+  ui_note "Keep this window open and test a NEW SSH login from your other computer now. If it fails, turn passwords back on with: sudo rm $dest && sudo systemctl reload ssh"
+  ui_note "(Or run '$XX_PREFIX harden --undo', but that undoes all hardening choices, the firewall too.)"
+}
+
 # ---- public API ------------------------------------------------------------
 
 # harden_apply <item…>: items are ufw, ufw-ssh (with ufw), mac, mac-random, fail2ban,
-# opensnitch, lynis. No items = no changes. Returns 1 if any item failed, 2 on bad input.
+# ssh-keys, opensnitch, lynis. No items = no changes. Returns 1 if any item failed, 2 on bad input.
 harden_apply() {
   local item rc=0 ufw=0 ssh=0
   for item in "$@"; do
     case "$item" in
       ufw) ufw=1 ;;
       ufw-ssh) ssh=1 ;;
-      mac|mac-random|fail2ban|opensnitch|lynis) ;;
-      *) log_error "Unknown hardening item '$item'. Choose from: ufw ufw-ssh mac mac-random fail2ban opensnitch lynis."; return 2 ;;
+      mac|mac-random|fail2ban|ssh-keys|opensnitch|lynis) ;;
+      *) log_error "Unknown hardening item '$item'. Choose from: ufw ufw-ssh mac mac-random fail2ban ssh-keys opensnitch lynis."; return 2 ;;
     esac
   done
   if [ "$ssh" = 1 ] && [ "$ufw" = 0 ]; then
@@ -339,6 +459,7 @@ harden_apply() {
       mac) _harden_mac stable || rc=1 ;;
       mac-random) _harden_mac random || rc=1 ;;
       fail2ban) _harden_fail2ban || rc=1 ;;
+      ssh-keys) _harden_ssh_keyonly || rc=1 ;;
       opensnitch) _harden_opensnitch || rc=1 ;;
       lynis) _harden_lynis || rc=1 ;;
     esac
@@ -376,6 +497,13 @@ _harden_explain() {
         "  What it does: temporarily bans addresses that keep guessing SSH passwords." \
         "  Why it helps:  it stops password-guessing bots from hammering your SSH server." \
         "  What could break: you can lock yourself out for a while if you mistype your password many times." ;;
+    ssh-keys)
+      printf '%s\n' "KEY-ONLY SSH LOGIN" \
+        "  What it does: the SSH server stops accepting passwords; only computers holding your SSH key can log in." \
+        "                It is refused until a key is set up for you, and the new setting is checked before it is used." \
+        "  Why it helps:  password-guessing bots can never get in, however many times they try." \
+        "  What could break: you cannot log in over SSH from a computer that does not have your key." \
+        "                Sitting at this computer always works. Undo turns passwords back on." ;;
     opensnitch)
       printf '%s\n' "OPENSNITCH (application firewall)" \
         "  What it does: asks you before any program is allowed to connect to the internet." \
@@ -395,7 +523,7 @@ harden_menu() {
   local ssh=0 item choice line
   local -a opts=(ufw mac) picks=() apply=()
   _harden_ssh_installed && ssh=1
-  [ "$ssh" = 0 ] || opts+=(fail2ban)
+  [ "$ssh" = 0 ] || opts+=(fail2ban ssh-keys)
   opts+=(opensnitch lynis)
   ui_header "Hardening (optional)"
   ui_note "None of this is done by Easy Install. Everything chosen here can be undone later."
@@ -427,8 +555,15 @@ harden_menu() {
         else
           apply+=(mac)
         fi ;;
+      ssh-keys)
+        if ui_confirm "Have you already logged in to this computer over SSH with your key, from your other computer, WITHOUT typing this computer's password?"; then
+          apply+=(ssh-keys)
+        else
+          ui_note "Skipping key-only SSH. Set up and test your key first ('ssh-copy-id' from the other computer), then choose it again."
+        fi ;;
       *) apply+=("$item") ;;
     esac
   done
+  [ "${#apply[@]}" -gt 0 ] || return 0
   harden_apply "${apply[@]}"
 }

@@ -294,7 +294,7 @@ _runner_cleanup() {
 
 _runner_on_int() {
   local jrc extra=""
-  trap - INT
+  trap '' INT  # a second Ctrl+C must not cut the cleanup short
   _runner_kill_job
   _RUNNER_INTERRUPTED=yes
   if [ -n "$_RUNNER_CUR" ]; then
