@@ -26,7 +26,7 @@ _tpl_dir() { printf '%s\n' "${XX_TEMPLATE_DIR:-$XX_REPO_DIR/config/templates}"; 
 
 # ---- placeholder expansion ----
 
-# _tpl_escape <xml|json|raw> <value>: sets _TPL_ESC.
+# _tpl_escape <xml|json|ini|raw> <value>: sets _TPL_ESC.
 _tpl_escape() {
   local v="$2" amp='&amp;' lt='&lt;' gt='&gt;' quot='&quot;' apos='&apos;'
   local bs=$'\\\\' dq=$'\\"' tab=$'\\t' cr=$'\\r'
@@ -38,6 +38,16 @@ _tpl_escape() {
     json)
       v="${v//\\/"$bs"}"; v="${v//\"/"$dq"}"
       v="${v//$'\t'/"$tab"}"; v="${v//$'\r'/"$cr"}"
+      ;;
+    ini)
+      # Qt QSettings rules: a leading @ is doubled; a value with , ; " \ or leading/
+      # trailing space is double-quoted with \ and " backslash-escaped (an unquoted
+      # comma would be read back as a string list).
+      if [[ "$v" == @* ]]; then v="@$v"; fi
+      if [[ "$v" == *[,\;\"\\]* || "$v" == " "* || "$v" == *" " ]]; then
+        v="${v//\\/"$bs"}"; v="${v//\"/"$dq"}"
+        v="\"$v\""
+      fi
       ;;
   esac
   _TPL_ESC="$v"
@@ -85,7 +95,7 @@ _tpl_expand() {
 # helper variables the templates use. Sources that are unset derive nothing (a
 # template needing them then fails naming the variable). Bad values fail with a fix.
 _tpl_derive() {
-  local b i=0 found="" rig
+  local b i=0 found=""
   unset XX_T_BAUD_IDX XX_T_PTT_CAT XX_T_PTT_RTS XX_T_PTT_ENUM XX_T_PTT_PORT \
         XX_T_PAT_PTT XX_T_DW_PTT_LINE XX_T_ARDOP_CAT XX_T_ARDOP_PTT XX_T_RIG_NAME XX_T_FLRIG_RIG
   if [ -n "${XX_RIG_BAUD:-}" ]; then
@@ -99,10 +109,18 @@ _tpl_derive() {
     fi
     XX_T_BAUD_IDX="$found"
   fi
+  if [ -n "${XX_RIG_MODEL:-}" ] && ! [[ "$XX_RIG_MODEL" =~ ^[1-9][0-9]*$ ]]; then
+    log_error "XX_RIG_MODEL is '$XX_RIG_MODEL', but it must be a Hamlib model number such as 1049. Edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-xx}-radio' again."
+    return 1
+  fi
+  if [ -n "${XX_FLRIG_RIG:-}" ] && ! [[ "$XX_FLRIG_RIG" =~ ^[A-Za-z0-9][A-Za-z0-9._\ -]*$ ]]; then
+    log_error "XX_FLRIG_RIG is '$XX_FLRIG_RIG', which is not a usable flrig rig name (letters, digits, . _ - and spaces only). Edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-xx}-radio' again."
+    return 1
+  fi
   if [ -n "${XX_PTT_METHOD:-}" ]; then
     case "$XX_PTT_METHOD" in
       cat)
-        XX_T_PTT_CAT=1; XX_T_PTT_RTS=0; XX_T_PTT_ENUM=1; XX_T_PTT_PORT=CAT
+        XX_T_PTT_CAT=1; XX_T_PTT_RTS=0; XX_T_PTT_ENUM=PTT_method_CAT; XX_T_PTT_PORT=CAT
         XX_T_PAT_PTT=true; XX_T_ARDOP_PTT=""
         XX_T_DW_PTT_LINE="PTT RIG 2 localhost:4532"
         ;;
@@ -112,12 +130,12 @@ _tpl_derive() {
             log_error "XX_PTT_METHOD is rts but XX_PTT_DEV is not set. Set XX_PTT_DEV to the PTT serial device in ${XX_CONFIG_DIR:-~/.config}/radio.conf, or run '${XX_PREFIX:-xx}-radio' again."
             return 1 ;;
         esac
-        XX_T_PTT_CAT=0; XX_T_PTT_RTS=1; XX_T_PTT_ENUM=3; XX_T_PTT_PORT="$XX_PTT_DEV"
+        XX_T_PTT_CAT=0; XX_T_PTT_RTS=1; XX_T_PTT_ENUM=PTT_method_RTS; XX_T_PTT_PORT="$XX_PTT_DEV"
         XX_T_PAT_PTT=false; XX_T_ARDOP_PTT="$XX_PTT_DEV"
         XX_T_DW_PTT_LINE="PTT $XX_PTT_DEV RTS"
         ;;
       vox)
-        XX_T_PTT_CAT=0; XX_T_PTT_RTS=0; XX_T_PTT_ENUM=0; XX_T_PTT_PORT=""
+        XX_T_PTT_CAT=0; XX_T_PTT_RTS=0; XX_T_PTT_ENUM=PTT_method_VOX; XX_T_PTT_PORT=""
         XX_T_PAT_PTT=false; XX_T_ARDOP_PTT=""
         XX_T_DW_PTT_LINE="#XX-PTT not used with VOX keying"
         ;;
@@ -125,14 +143,12 @@ _tpl_derive() {
         log_error "XX_PTT_METHOD is '$XX_PTT_METHOD'. Use cat, rts or vox (edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-xx}-radio' again)."
         return 1 ;;
     esac
+    # ardopcf -c without key strings does no PTT and would grab the port rigctld holds.
     XX_T_ARDOP_CAT=""
-    if [ "$XX_PTT_METHOD" = cat ] && [ -n "${XX_CAT_DEV:-}" ] && [ -n "${XX_RIG_BAUD:-}" ]; then
-      XX_T_ARDOP_CAT="$XX_CAT_DEV:$XX_RIG_BAUD"
-    fi
   fi
-  XX_T_RIG_NAME="${XX_RIG_NAME:-Hamlib Dummy}"
-  rig="${XX_FLRIG_RIG:-NONE}"
-  XX_T_FLRIG_RIG="${rig//[^A-Za-z0-9._-]/_}"
+  # "None" is how WSJT-X/JS8Call name the dummy rig (TransceiverFactory basic_transceiver_name_).
+  XX_T_RIG_NAME="${XX_RIG_NAME:-None}"
+  XX_T_FLRIG_RIG="${XX_FLRIG_RIG:-NONE}"
 }
 
 # ---- merging into an existing file (all print the merged file on stdout) ----
@@ -159,8 +175,10 @@ _tpl_line_key() {
       [[ "$line" == *=* ]] || return 1
       k="${line%%=*}" ;;
     dw)
+      line="${line#"${line%%[![:space:]]*}"}"
       line="${line#\#XX-}"
-      k="${line%%[[:space:]]*}" ;;
+      k="${line%%[[:space:]]*}"
+      k="${k^^}" ;;
     *) return 1 ;;
   esac
   [[ "$k" =~ ^[A-Za-z0-9_]+$ ]] || return 1
@@ -318,18 +336,26 @@ template_render() {
   base="${tmpl##*/}"; base="${base%.tmpl}"
   emode=raw
   case "$base" in
-    *.ini) kind=ini ;;
+    *.ini) kind=ini; emode=ini ;;
     *.json) kind=json; emode=json ;;
     *.xml) kind=xml; emode=xml ;;
-    flrig.prefs) kind="colon" ;;
+    flrig*.prefs) kind="colon" ;;
     *.env) kind=eq ;;
     direwolf.conf) kind=dw ;;
     *) kind=plain ;;
   esac
-  [ "$base" = pat.json ] && secret=1
+  if [ "$base" = pat.json ]; then secret=1; fi
   text=""
+  local re_cond='^\{\{\?([A-Za-z_][A-Za-z0-9_]*)\}\}(.*)$' cv cn
   while IFS= read -r line || [ -n "$line" ]; do
     if [[ "$line" == '{{!'* ]]; then continue; fi
+    # {{?VAR}}rest: keep the line (as "rest") only when VAR is set, non-empty and not 0.
+    if [[ "$line" =~ $re_cond ]]; then
+      cn="${BASH_REMATCH[1]}"
+      line="${BASH_REMATCH[2]}"
+      cv="${!cn:-}"
+      if [ -z "$cv" ] || [ "$cv" = 0 ]; then continue; fi
+    fi
     text+="$line"$'\n'
   done < "$tmpl"
   _tpl_expand "$text" "$emode" || return 1
@@ -348,12 +374,17 @@ template_render() {
     else
       printf '%s' "$_TPL_OUT" > "$tmp" || { rm -f "$tmp"; log_error "Could not write $dest. Check free disk space."; return 1; }
     fi
-    dmode="$(stat -c %a "$dest")" || dmode=644
+    dmode="$(stat -c %a "$dest")" || { rm -f "$tmp"; log_error "Could not read the permissions of $dest, so it was left alone."; return 1; }
   else
+    if [ "$kind" = json ]; then
+      # Validate (and pretty-print) brand-new JSON too, so a bad value cannot leave a broken file.
+      merged="$(printf '%s' "$_TPL_OUT" | jq . 2>&1)" || { rm -f "$tmp"; log_error "The rendered $dest is not valid JSON (${merged%%$'\n'*}). Check the values in user.conf and radio.conf."; return 1; }
+      _TPL_OUT="$merged"$'\n'
+    fi
     printf '%s' "$_TPL_OUT" > "$tmp" || { rm -f "$tmp"; log_error "Could not write $dest. Check free disk space."; return 1; }
     dmode=644
   fi
-  [ "$secret" = 1 ] && dmode=600
+  if [ "$secret" = 1 ]; then dmode=600; fi
   chmod "$dmode" "$tmp" || { rm -f "$tmp"; log_error "Could not set permissions on $dest."; return 1; }
   if [ -f "$dest" ] && [ ! -e "$dest.xx-bak" ] && ! _tpl_seen_has "$dest"; then
     cp -p "$dest" "$dest.xx-bak" || { rm -f "$tmp"; log_error "Could not back up $dest first, so it was left alone. Check free disk space."; return 1; }
@@ -389,6 +420,7 @@ _tpl_table() {
   printf '%s|%s|%s\n' \
     fldigi_def.xml.tmpl fldigi "$HOME/.fldigi/fldigi_def.xml" \
     flrig.prefs.tmpl flrig "$HOME/.flrig/${XX_T_FLRIG_RIG}.prefs" \
+    flrig-state.prefs.tmpl flrig "$HOME/.flrig/flrig.prefs" \
     js8call.ini.tmpl js8call "${XDG_CONFIG_HOME:-$HOME/.config}/JS8Call.ini" \
     wsjtx.ini.tmpl wsjtx "${XDG_CONFIG_HOME:-$HOME/.config}/WSJT-X.ini" \
     pat.json.tmpl pat "${XDG_CONFIG_HOME:-$HOME/.config}/pat/config.json" \
@@ -405,8 +437,8 @@ _tpl_render_all() {
   fi
   _tpl_load_radio
   _tpl_derive || return 1
-  if [ "$XX_RIG_MODEL" != 1 ] && [ -z "${XX_RIG_NAME:-}" ]; then
-    log_warn "radio.conf has no XX_RIG_NAME, so WSJT-X and JS8Call keep the rig name 'Hamlib Dummy'. Run '${XX_PREFIX:-xx}-radio' again to fill it in."
+  if [ "$XX_PTT_METHOD" = cat ] && [ -z "${XX_RIG_NAME:-}" ]; then
+    log_warn "radio.conf has no XX_RIG_NAME, so WSJT-X and JS8Call keep the rig 'None' and cannot key the radio over CAT. Run '${XX_PREFIX:-xx}-radio' again to fill it in."
   fi
   if XX_WINLINK_PASS="$(secret_get winlink)"; then
     :

@@ -117,11 +117,35 @@ prep_all() {
   f="$HOME/.config/WSJT-X.ini"
   grep -qx 'CATSerialPort=/dev/radio-cat' "$f"
   grep -qx 'CATSerialRate=9600' "$f"
-  grep -qx 'PTTMethod=1' "$f"
+  grep -qx 'PTTMethod=PTT_method_CAT' "$f"
   grep -qx 'PTTport=CAT' "$f"
   grep -qx 'SoundInName=default' "$f"
   grep -qx 'SoundOutName=default' "$f"
-  grep -q '^Rig=' "$f"
+  grep -qx 'Rig=None' "$f"
+}
+
+@test "wsjtx/js8call: XX_RIG_NAME is used for Rig=, default is None" {
+  export XX_RIG_NAME='Yaesu FT-891'
+  template_render "$T/wsjtx.ini.tmpl" "$HOME/.config/WSJT-X.ini"
+  grep -qx 'Rig=Yaesu FT-891' "$HOME/.config/WSJT-X.ini"
+  grep -qx 'PTTMethod=PTT_method_VOX' "$HOME/.config/WSJT-X.ini"
+}
+
+@test "ini values follow Qt quoting: comma device quoted, quote and backslash escaped, @ doubled" {
+  export XX_AUDIO_IN='plughw:CARD=CODEC,DEV=0' XX_AUDIO_OUT='say "hi" \\ x' XX_PTT_METHOD=rts XX_PTT_DEV='@dev'
+  template_render "$T/wsjtx.ini.tmpl" "$HOME/.config/WSJT-X.ini"
+  f="$HOME/.config/WSJT-X.ini"
+  grep -qxF 'SoundInName="plughw:CARD=CODEC,DEV=0"' "$f"
+  grep -qxF 'SoundOutName="say \"hi\" \\\\ x"' "$f"
+  grep -qxF 'PTTport=@@dev' "$f"
+  grep -qx 'CATSerialPort=/dev/radio-cat' "$f"
+}
+
+@test "ini merge: a quoted value replaces the old value cleanly" {
+  printf '[Configuration]\nSoundInName=old\n' > "$HOME/.config/WSJT-X.ini"
+  export XX_AUDIO_IN='a,b'
+  template_render "$T/wsjtx.ini.tmpl" "$HOME/.config/WSJT-X.ini"
+  grep -qxF 'SoundInName="a,b"' "$HOME/.config/WSJT-X.ini"
 }
 
 # ---- JSON (Pat) ----
@@ -148,6 +172,7 @@ prep_all() {
   printf '{"mycall":"OLD","http_addr":"0.0.0.0:9999","hamlib_rigs":{"mine":{"address":"x:1"}}}\n' > "$HOME/.config/pat/config.json"
   chmod 644 "$HOME/.config/pat/config.json"
   XX_WINLINK_PASS=pw1
+  export XX_PTT_METHOD=cat
   template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
   f="$HOME/.config/pat/config.json"
   [ "$(jq -r .mycall "$f")" = KD7ABC ]
@@ -173,6 +198,24 @@ prep_all() {
   run -1 template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
   [[ "$output" == *config.json* ]]
   [ "$(cat "$HOME/.config/pat/config.json")" = '{not json' ]
+}
+
+@test "pat: no hamlib rig or ardop.rig unless keying is cat" {
+  XX_WINLINK_PASS=pw1
+  export XX_PTT_METHOD=rts XX_PTT_DEV=/dev/radio-ptt
+  template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
+  f="$HOME/.config/pat/config.json"
+  [ "$(jq 'has("hamlib_rigs")' "$f")" = false ]
+  [ "$(jq '.ardop | has("rig")' "$f")" = false ]
+  [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = false ]
+  [ "$(jq -r .mycall "$f")" = KD7ABC ]
+}
+
+@test "pat: a value that would make new JSON invalid is refused" {
+  XX_WINLINK_PASS=$'bad\x01ctl'
+  run -1 template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
+  [[ "$output" == *config.json* ]]
+  [ ! -e "$HOME/.config/pat/config.json" ]
 }
 
 @test "pat: ardop and rigctld entries are present" {
@@ -244,6 +287,42 @@ X
   grep -qx 'ptt_via_cat:0' "$f"
 }
 
+@test "flrig: flrig.prefs gets xcvr_name, created with the FLTK header" {
+  export XX_FLRIG_RIG=IC-7300
+  template_render "$T/flrig-state.prefs.tmpl" "$HOME/.flrig/flrig.prefs"
+  f="$HOME/.flrig/flrig.prefs"
+  grep -qx 'xcvr_name:IC-7300' "$f"
+  grep -qx '; vendor: w1hkj.com' "$f"
+  grep -qx '; application: flrig' "$f"
+  grep -qx '\[.\]' "$f"
+}
+
+@test "flrig: existing flrig.prefs keeps other lines, xcvr_name replaced" {
+  mkdir -p "$HOME/.flrig"
+  printf '; FLTK preferences file format 1.0\n; vendor: w1hkj.com\n; application: flrig\n[.]\nxcvr_name:NONE\nlast_used:7\n' > "$HOME/.flrig/flrig.prefs"
+  export XX_FLRIG_RIG=TS-590S
+  template_render "$T/flrig-state.prefs.tmpl" "$HOME/.flrig/flrig.prefs"
+  f="$HOME/.flrig/flrig.prefs"
+  grep -qx 'xcvr_name:TS-590S' "$f"
+  grep -qx 'last_used:7' "$f"
+  [ "$(grep -c '^xcvr_name' "$f")" = 1 ]
+}
+
+@test "flrig: an unsafe rig name is refused, not rewritten" {
+  export XX_FLRIG_RIG='../../etc/x'
+  run -1 template_render "$T/flrig-state.prefs.tmpl" "$HOME/.flrig/flrig.prefs"
+  [[ "$output" == *XX_FLRIG_RIG* ]]
+  [ ! -e "$HOME/.flrig/flrig.prefs" ]
+}
+
+@test "render: a bad XX_RIG_MODEL is refused with a plain message" {
+  export XX_RIG_MODEL=abc
+  run -1 template_render "$T/fldigi_def.xml.tmpl" "$HOME/.fldigi/fldigi_def.xml"
+  [[ "$output" == *XX_RIG_MODEL* ]]
+  export XX_RIG_MODEL=0
+  run -1 template_render "$T/fldigi_def.xml.tmpl" "$HOME/.fldigi/fldigi_def.xml"
+}
+
 @test "flrig: merge keeps other keys" {
   mkdir -p "$HOME/.flrig"
   printf '; FLTK preferences file format 1.0\n[.]\nmainx:50\nserial_baudrate:0\n' > "$HOME/.flrig/NONE.prefs"
@@ -258,6 +337,12 @@ X
   template_render "$T/ardop.env.tmpl" "$XX_CONFIG_DIR/ardop.env"
   grep -qx 'ARDOP_PORT=8515' "$XX_CONFIG_DIR/ardop.env"
   grep -qx 'ARDOP_CAPTURE=default' "$XX_CONFIG_DIR/ardop.env"
+}
+
+@test "ardop.env: ARDOP_CAT stays empty even with cat keying" {
+  export XX_PTT_METHOD=cat
+  template_render "$T/ardop.env.tmpl" "$XX_CONFIG_DIR/ardop.env"
+  grep -qx 'ARDOP_CAT=' "$XX_CONFIG_DIR/ardop.env"
 }
 
 @test "direwolf: fresh file has MYCALL, ADEVICE and PTT for cat" {
@@ -283,6 +368,17 @@ X
   [ "$(grep -c '^MYCALL' "$f")" = 1 ]
 }
 
+@test "direwolf: directives match case-insensitively and with leading spaces" {
+  mkdir -p "$HOME/.config/direwolf"
+  printf '  mycall N0CALL\n\tAdevice x y\n' > "$HOME/.config/direwolf/direwolf.conf"
+  template_render "$T/direwolf.conf.tmpl" "$HOME/.config/direwolf/direwolf.conf"
+  f="$HOME/.config/direwolf/direwolf.conf"
+  grep -qx 'MYCALL KD7ABC' "$f"
+  grep -qx 'ADEVICE default default' "$f"
+  [ "$(grep -ci 'mycall' "$f")" = 1 ]
+  [ "$(grep -ci 'adevice' "$f")" = 1 ]
+}
+
 @test "direwolf: switching to vox replaces the PTT line, and re-render is stable" {
   mkdir -p "$HOME/.config/direwolf"
   printf 'PTT /dev/ttyUSB9 RTS\n' > "$HOME/.config/direwolf/direwolf.conf"
@@ -302,6 +398,7 @@ X
   [ "$status" -eq 0 ]
   [ -f "$HOME/.fldigi/fldigi_def.xml" ]
   [ -f "$HOME/.flrig/NONE.prefs" ]
+  grep -qx 'xcvr_name:NONE' "$HOME/.flrig/flrig.prefs"
   [ -f "$HOME/.config/JS8Call.ini" ]
   [ -f "$HOME/.config/WSJT-X.ini" ]
   [ -f "$HOME/.config/pat/config.json" ]
@@ -386,4 +483,13 @@ X
   run -1 template_render "$T/direwolf.conf.tmpl" "$HOME/.config/direwolf/direwolf.conf"
   [[ "$output" == *XX_PTT_DEV* ]]
   [ ! -e "$HOME/.config/direwolf/direwolf.conf" ]
+}
+
+@test "render_all: cat keying without XX_RIG_NAME warns that xx-radio is needed" {
+  prep_all
+  printf 'XX_PTT_METHOD=cat\nXX_RIG_MODEL=1049\n' > "$XX_CONFIG_DIR/radio.conf"
+  run template_render_all
+  [ "$status" -eq 0 ]
+  grep -q 'WARN.*XX_RIG_NAME' "$XX_LOG_FILE"
+  grep -qx 'Rig=None' "$HOME/.config/WSJT-X.ini"
 }
