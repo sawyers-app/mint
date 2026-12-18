@@ -1,0 +1,8 @@
+#!/bin/bash
+# wineboot stub: logs argv and creates a minimal prefix. WINEBOOT_STUB_RC forces the exit code.
+printf 'wineboot %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+printf 'wineboot-env WINEPREFIX=%s WINEARCH=%s\n' "${WINEPREFIX:-}" "${WINEARCH:-}" >> "${STUB_LOG:-/dev/null}"
+[ -z "${WINEBOOT_STUB_RC:-}" ] || exit "$WINEBOOT_STUB_RC"
+mkdir -p "$WINEPREFIX/drive_c"
+: > "$WINEPREFIX/system.reg"
+exit 0

@@ -1,0 +1,32 @@
+#!/bin/bash
+# wine stub: logs argv and the wine env. Behaviour switches:
+#   WINE_STUB_FAIL_SILENT=1  fail when run with /VERYSILENT (interactive fallback then works)
+#   WINE_STUB_FAIL_ALL=1     fail every setup run
+#   WINE_STUB_NO_INSTALL=1   "succeed" without installing anything
+# A setup run installs into C:\VARA (or the /DIR= value) and creates VARA.exe / VARAFM.exe there.
+printf 'wine %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+printf 'wine-env WINEPREFIX=%s WINEARCH=%s WINEDEBUG=%s WINEDLLOVERRIDES=%s\n' \
+  "${WINEPREFIX:-}" "${WINEARCH:-}" "${WINEDEBUG:-}" "${WINEDLLOVERRIDES:-}" >> "${STUB_LOG:-/dev/null}"
+dir="VARA"
+silent=0
+for a in "$@"; do
+  case "$a" in
+    /DIR=C:\\*) dir="${a#/DIR=C:\\}" ;;
+    /VERYSILENT) silent=1 ;;
+  esac
+done
+case "${1:-}" in
+  reg|regedit) exit 0 ;;
+esac
+case "$1" in
+  *[Ss]etup*.exe|*.exe)
+    [ "${WINE_STUB_FAIL_ALL:-}" != 1 ] || exit 1
+    if [ "$silent" = 1 ] && [ "${WINE_STUB_FAIL_SILENT:-}" = 1 ]; then exit 1; fi
+    [ "${WINE_STUB_NO_INSTALL:-}" != 1 ] || exit 0
+    exe="VARA.exe"
+    [ "$dir" != "VARA FM" ] || exe="VARAFM.exe"
+    mkdir -p "$WINEPREFIX/drive_c/$dir"
+    : > "$WINEPREFIX/drive_c/$dir/$exe"
+    ;;
+esac
+exit 0
