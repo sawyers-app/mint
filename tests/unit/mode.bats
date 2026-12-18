@@ -14,6 +14,7 @@ setup() {
   export XX_UNIT_DIR="$HOME/.config/systemd/user"
   export XX_RIGCTLD_BIN="$BATS_TEST_TMPDIR/rigctld"
   printf '#!/bin/sh\n' > "$XX_RIGCTLD_BIN"; chmod +x "$XX_RIGCTLD_BIN"
+  cp "$XX_RIGCTLD_BIN" "$BATS_TEST_TMPDIR/rigctl"
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   printf '#!/bin/sh\nprintf "js8call\\n" >> "%s"\n' "$STUB_LOG" > "$BATS_TEST_TMPDIR/bin/js8call"
   chmod +x "$BATS_TEST_TMPDIR/bin/js8call"
@@ -629,7 +630,7 @@ ardopcf_stub() {
   run "$D" mode gui
   [ "$status" -eq 0 ]
   [ -e "$XX_STATE_DIR/ardop-gui" ]
-  grep -Fq -- "-G 8514 -l $XX_LOG_DIR 8515 " "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fq -- "amrron-ardop-run -G 8514 -c " "$XX_UNIT_DIR/amrron-ardop.service"
   grep -Fq 'systemctl --user try-restart amrron-ardop.service' "$STUB_LOG"
   grep -qx 'xdg-open http://localhost:8514' "$STUB_LOG"
   run "$D" mode status
@@ -675,12 +676,14 @@ ardopcf_stub() {
   "$D" mode gui
   printf 'ARDOP_PORT=8600\n' > "$XX_CONFIG_DIR/ardop.env"
   "$D" mode winlink-ardop
-  grep -Fq -- "-G 8599 -l $XX_LOG_DIR 8600 " "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fq -- "amrron-ardop-run -G 8599 -c " "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fq -- " -l $XX_LOG_DIR 8600 " "$XX_UNIT_DIR/amrron-ardop.service"
   printf 'ARDOP_PORT=8516\n' > "$XX_CONFIG_DIR/ardop.env"
   "$D" mode winlink-ardop
   run grep -Fq -- "-G 8515 " "$XX_UNIT_DIR/amrron-ardop.service"
   [ "$status" -ne 0 ]
-  grep -Fq -- "-G 8514 -l $XX_LOG_DIR 8516 " "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fq -- "amrron-ardop-run -G 8514 -c " "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fq -- " -l $XX_LOG_DIR 8516 " "$XX_UNIT_DIR/amrron-ardop.service"
 }
 
 fldigi_stub() {
@@ -873,7 +876,7 @@ fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template re
   "$D" mode winlink-ardop
   f="$XX_UNIT_DIR/amrron-ardop.service"
   run="$XX_DATA_DIR/bin/amrron-ardop-run"
-  grep -q "^ExecStart=/bin/sh $run -c .* -G 8514 -l " "$f"
+  grep -q "^ExecStart=/bin/sh $run -G 8514 -c .* -l " "$f"
   # Firewall as checked: -G is passed on.
   : > "$STUB_LOG"; sh "$run" -G 8514 -l /tmp 8515 a b
   grep -qx 'ardopcf -G 8514 -l /tmp 8515 a b' "$STUB_LOG"
@@ -930,4 +933,88 @@ fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template re
   run bash -c 'for l in brand core ui state journal identity template radio modes harden; do source "$1/lib/$l.sh"; done; xx_paths_init; log_init; mode_fldigi_reapply' _ "$REPO_ROOT"
   [ "$status" -eq 0 ]
   grep -q '<AUDIOIO>2</AUDIOIO>' "$HOME/.fldigi/fldigi_def.xml"
+}
+
+# ---- G1 round 3: the web-screen gate must see -G wherever it is in the real arguments ----
+
+# gate_args: the exact arguments the rendered ardop unit passes to amrron-ardop-run.
+gate_args() { sed -n "s|^ExecStart=/bin/sh $XX_DATA_DIR/bin/amrron-ardop-run ||p" "$XX_UNIT_DIR/amrron-ardop.service"; }
+# gate_run: run the start script with those args (word-split as systemd does; none has spaces).
+gate_run() {
+  : > "$STUB_LOG"
+  # shellcheck disable=SC2046
+  sh "$XX_DATA_DIR/bin/amrron-ardop-run" $(gate_args) 2>"$BATS_TEST_TMPDIR/gate.err"
+}
+gate_check() {  # gate_check <mode>: screen on, firewall fine -> -G first; rule file changed -> no -G at all
+  ardopcf_stub
+  fw_on
+  "$D" mode gui
+  "$D" mode "$1"
+  [ -n "$(gate_args)" ]
+  [[ " $(gate_args) " == *" -G 8514 "* ]]
+  gate_run
+  grep -q '^ardopcf -G 8514 ' "$STUB_LOG"
+  [ "$(grep -o -- '-G' "$STUB_LOG" | wc -l)" -eq 1 ]
+  touch -d '2001-01-01' "$XX_UFW_RULES_DIR/user.rules"
+  gate_run
+  grep -q '^ardopcf ' "$STUB_LOG"
+  run grep -q -- '-G' "$STUB_LOG"
+  [ "$status" -ne 0 ]
+  grep -q 'mode gui' "$BATS_TEST_TMPDIR/gate.err"
+}
+@test "web screen gate, real unit args: VOX radio" {
+  radio_conf vox
+  gate_check winlink-ardop
+}
+@test "web screen gate, real unit args: CAT-keyed radio (-c/-k/-u in the args)" {
+  radio_conf cat
+  gate_check winlink-ardop
+  grep -q -- '-c %t/amrron-ardop-cat:38400 -k 5420310A -u 5420300A' "$STUB_LOG"
+}
+@test "web screen gate, real unit args: RTS-keyed radio" {
+  radio_conf rts none "$PTT"
+  gate_check winlink-ardop
+}
+@test "web screen gate, real unit args: Tri-Mode with a CAT radio" {
+  fldigi_stub
+  tri_conf cat
+  gate_check trimode
+  grep -q 'pulse pulse$' "$STUB_LOG"
+}
+@test "web screen gate: every form ardopcf accepts is taken out when the firewall changed" {
+  radio_conf vox
+  ardopcf_stub
+  fw_on
+  "$D" mode winlink-ardop
+  run_script="$XX_DATA_DIR/bin/amrron-ardop-run"
+  touch -d '2001-01-01' "$XX_UFW_RULES_DIR/user.rules"
+  for g in '-G 8514' '-G8514' '--webgui 8514' '--webgui=8514' '--web 8514' '--we=8514'; do
+    : > "$STUB_LOG"
+    # shellcheck disable=SC2086
+    sh "$run_script" -l /tmp $g 8515 a b 2>/dev/null
+    grep -qx 'ardopcf -l /tmp 8515 a b' "$STUB_LOG"
+  done
+  # An option it cannot read (a web screen could hide in a cluster): it does not start.
+  : > "$STUB_LOG"
+  run sh "$run_script" -mG8514 8515 a b
+  [ "$status" -eq 2 ]
+  [ ! -s "$STUB_LOG" ]
+  # After "--" nothing is an option for ardopcf: passed on as it is.
+  : > "$STUB_LOG"
+  sh "$run_script" 8515 -- -G 2>/dev/null
+  grep -qx 'ardopcf 8515 -- -G' "$STUB_LOG"
+}
+@test "un-key: a missing rigctl is reported (mode start and the unit's start script), not silent" {
+  rm -f "$BATS_TEST_TMPDIR/rigctl"
+  radio_conf cat
+  ardopcf_stub
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rigctl"*"un-keyed"* ]]
+  gate_run
+  grep -q 'rigctl.*un-keyed' "$BATS_TEST_TMPDIR/gate.err"
+  printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/rigctl"; chmod +x "$BATS_TEST_TMPDIR/rigctl"
+  gate_run
+  run grep -q 'un-keyed' "$BATS_TEST_TMPDIR/gate.err"
+  [ "$status" -ne 0 ]
 }

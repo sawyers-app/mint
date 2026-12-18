@@ -261,8 +261,9 @@ _mode_ardop_args() {
       return 1
     fi
   done
-  if [ "$keyed" = 1 ]; then out="-c $_MODE_ARDOP_PTY:38400 -k $_MODE_ARDOP_KEY -u $_MODE_ARDOP_UNKEY "; fi
-  if [ "${_MODE_ARDOP_GUI:-0}" = 1 ]; then out+="-G $(_mode_ardop_gui_port "$port") "; fi
+  # -G first (amrron-ardop-run finds it anywhere, this is belt and braces).
+  if [ "${_MODE_ARDOP_GUI:-0}" = 1 ]; then out="-G $(_mode_ardop_gui_port "$port") "; fi
+  if [ "$keyed" = 1 ]; then out+="-c $_MODE_ARDOP_PTY:38400 -k $_MODE_ARDOP_KEY -u $_MODE_ARDOP_UNKEY "; fi
   printf '%s\n' "$out-l $XX_LOG_DIR $port $cap $play"
 }
 
@@ -303,35 +304,16 @@ _mode_ufw_stamp() {
 # by default (/etc/default/ufw), ufw.service running, and the rule files not changed since. A user
 # service cannot run `ufw status` (root only), so a changed rule file always means "re-check".
 _mode_write_ardop_run() {
-  local f c d r v stamp
-  f="$(_mode_ardop_run)"; c="$(_mode_ufw_conf)"; d="$(_mode_ufw_defaults)"; r="$(_mode_ufw_rules_dir)"
-  stamp="$(_mode_ufw_stamp)" || stamp="none"
-  for v in "$f" "$c" "$d" "$r"; do
+  local f v
+  f="$(_mode_ardop_run)"
+  XX_UFW_CONF_PATH="$(_mode_ufw_conf)"; XX_UFW_DEFAULTS_PATH="$(_mode_ufw_defaults)"; XX_UFW_RULES_PATH="$(_mode_ufw_rules_dir)"
+  XX_UFW_STAMP="$(_mode_ufw_stamp)"
+  # No rule files to stat: a stamp no start can match, so the screen stays off.
+  [ -n "${XX_UFW_STAMP// /}" ] || XX_UFW_STAMP=none
+  for v in "$f" "$XX_UFW_CONF_PATH" "$XX_UFW_DEFAULTS_PATH" "$XX_UFW_RULES_PATH" "$XX_RIGCTL_BIN"; do
     _mode_safe "$v" || { log_error "Path '$v' has characters that cannot go in a service file."; return 1; }
   done
-  mkdir -p "${f%/*}" || { ui_fail "Could not create ${f%/*}. Check permissions on your home folder."; return 1; }
-  cat > "$f.tmp" <<EOS || return 1
-#!/bin/sh
-# Written by $XX_PREFIX mode: starts ardopcf for the amrron-ardop service.
-# ardopcf's web screen (-G) is open to every network the computer joins, so -G is passed on
-# only while the firewall still looks as it did when $XX_PREFIX checked it. Otherwise it is
-# dropped (ARDOP still runs) until '$XX_PREFIX mode gui' checks the firewall again.
-if [ "\${1:-}" = -G ]; then
-  g="\$2"; shift 2
-  ok=1
-  grep -qx 'ENABLED=yes' '$c' 2>/dev/null || ok=0
-  grep -Eqx 'DEFAULT_INPUT_POLICY="(DROP|REJECT)"' '$d' 2>/dev/null || ok=0
-  systemctl is-active --quiet ufw.service || ok=0
-  [ "\$(stat -c %Y '$r/user.rules' '$r/user6.rules' 2>/dev/null | tr '\\n' ' ')" = '$stamp' ] || ok=0
-  if [ "\$ok" = 1 ]; then
-    set -- -G "\$g" "\$@"
-  else
-    echo "ARDOP's screen is left off: the firewall changed since $XX_PREFIX checked it. Run: $XX_PREFIX mode gui" >&2
-  fi
-fi
-exec ardopcf "\$@"
-EOS
-  mv -f "$f.tmp" "$f"
+  template_render "$(_tpl_dir)/amrron-ardop-run.sh.tmpl" "$f"
 }
 
 # _mode_validate <mode> <units…>: in a subshell, check the radio settings every unit will use
@@ -393,6 +375,10 @@ mode_check() {
         if ! command -v "${XX_SOCAT_BIN:-socat}" >/dev/null 2>&1; then
           ui_fail "socat was not found. ardopcf needs it to key the radio through rigctld. Install it with: sudo apt install socat"
           bad=1
+        fi
+        # Not fatal: ARDOP still works, but nothing un-keys the radio if ardopcf dies mid-transmit.
+        if [ ! -x "${XX_RIGCTL_BIN:-${bin%/*}/rigctl}" ]; then
+          log_warn "Hamlib's rigctl (${XX_RIGCTL_BIN:-${bin%/*}/rigctl}) is missing, so the radio cannot be un-keyed automatically if ARDOP stops while transmitting. Fix: install it with: $XX_PREFIX setup --only hamlib."
         fi ;;
       ardop)
         if [ "$m" = trimode ] && ! _mode_alsa_pulse_ok; then
