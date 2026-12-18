@@ -102,3 +102,16 @@ setup() {
   assert_failure
   [ "$(cat "$XX_STATE_DIR/state.tsv")" = "$before" ]
 }
+
+@test "state_del removes only that id's row; a missing row or file is fine" {
+  run state_del foo
+  [ "$status" -eq 0 ]
+  state_set foo 1.0 apt ok
+  state_set bar 2.0 apt ok
+  state_del foo
+  run state_get foo status
+  [ "$status" -eq 1 ]
+  [ "$(state_get bar ver)" = 2.0 ]
+  state_del nope
+  [ "$(wc -l < "$XX_STATE_DIR/state.tsv")" -eq 1 ]
+}

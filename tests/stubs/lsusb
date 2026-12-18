@@ -1,0 +1,10 @@
+#!/bin/bash
+# lsusb stub: logs argv; prints $LSUSB_STUB_OUT (one device per line).
+#   -d <vendor>:[product] keeps only matching lines and exits 1 when none match, like lsusb.
+printf 'lsusb %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+out="${LSUSB_STUB_OUT:-}"
+if [ "${1:-}" = -d ] && [ -n "${2:-}" ]; then
+  out="$(printf '%s\n' "$out" | grep "ID ${2}")" || exit 1
+fi
+[ -z "$out" ] || printf '%s\n' "$out"
+exit 0

@@ -1,0 +1,553 @@
+# shellcheck shell=bash
+# summary: install radio apps: a guided menu, Easy Install, or apps by name
+# Sourced by bin/dispatch (amrron setup); defines cmd_main.
+#
+# Flow: preflight checks → your callsign/grid (first run only) → the core apps
+# (gum first, so the menus switch from plain text to gum) → the main menu, or
+# straight to the job given by --easy / --only / --category / --remove.
+
+_setup_usage() {
+  cat <<U
+Usage: ${XX_PREFIX} setup [options]
+  (no options)          open the menu: Easy Install, pick apps, radio, hardening, status, update
+  --easy                Easy Install: the recommended apps for every kind of station
+  --only <id,id…>       install just these apps (plus anything they need)
+  --category <name>     choose apps from one category (with --yes: install all of them)
+  --remove <id,id…>     remove these apps
+  --yes                 ask no questions (VARA and radio setup are skipped; run them later)
+  --force               keep going on a system this installer is not tested on,
+                        and reinstall apps that are already installed
+Examples:
+  ${XX_PREFIX} setup                      the guided menu (start here)
+  ${XX_PREFIX} setup --only js8call,wsjtx
+U
+}
+
+_SETUP_FORCE=0
+
+_SETUP_MENU=(
+  "Easy Install (Recommended) — the usual radio apps, all at once"
+  "Pick categories — choose exactly which apps to install or remove"
+  "Set up my radio — tell the apps which radio and cable you use"
+  "Harden this system — optional firewall and privacy settings"
+  "Status / Doctor — check that everything works"
+  "Update — get the newest version of this installer and your apps"
+  "Exit"
+)
+
+# _setup_cat_name <cat>: short menu name of a category.
+_setup_cat_name() {
+  case "$1" in
+    digital) printf 'Digital modes' ;;
+    winlink) printf 'Winlink' ;;
+    packet) printf 'Packet and APRS' ;;
+    sdr) printf 'SDR receivers' ;;
+    mesh) printf 'Mesh networks' ;;
+    programming) printf 'Radio programming' ;;
+    propagation) printf 'Propagation' ;;
+    comms) printf 'Chat and calls' ;;
+    email) printf 'Email' ;;
+    security) printf 'Security' ;;
+    utilities) printf 'Utilities' ;;
+    desktop) printf 'Desktop' ;;
+    *) printf '%s' "${1^}" ;;
+  esac
+}
+
+# _setup_cat_label <cat>: "Name — description" for the category menu.
+_setup_cat_label() {
+  local d
+  d="$(cat_desc "$1")" || return 1
+  printf '%s — %s\n' "$(_setup_cat_name "$1")" "$d"
+}
+
+# _setup_app_label <id>: "Name — description". Commas become semicolons because
+# the menus use commas to separate the pre-ticked choices.
+_setup_app_label() {
+  local n d l
+  n="$(cat_get "$1" name)" || return 1
+  d="$(cat_get "$1" desc)" || return 1
+  l="$n — $d"
+  printf '%s\n' "${l//,/;}"
+}
+
+_setup_name() {
+  local n
+  n="$(cat_get "$1" name)" || n=""
+  printf '%s\n' "${n:-$1}"
+}
+
+_setup_is_core() { [ "$(cat_get "$1" core)" = yes ]; }
+
+# _setup_installed <id>: 0 when our state says it is installed.
+_setup_installed() { [ "$(state_get "$1" status 2>/dev/null)" = ok ]; }
+
+# _setup_installed_ids: every id recorded as installed.
+_setup_installed_ids() {
+  local f="$XX_STATE_DIR/state.tsv"
+  [ -f "$f" ] || return 0
+  awk -F'\t' '$4 == "ok" { print $1 }' "$f"
+}
+
+# _setup_cat_apps <cat>: the non-core apps in a category, catalog order.
+_setup_cat_apps() {
+  local id
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    _setup_is_core "$id" || printf '%s\n' "$id"
+  done < <(cat_ids_where cat "$1")
+}
+
+# _setup_cats: categories that have at least one optional app, menu order.
+_setup_cats() {
+  local c
+  for c in $CAT_VALID_CATS; do
+    [ -z "$(_setup_cat_apps "$c")" ] || printf '%s\n' "$c"
+  done
+}
+
+# _setup_list_wrapped <words…>: print words wrapped and indented.
+_setup_list_wrapped() {
+  printf '%s ' "$@" | fold -s -w 74 | sed 's/^/    /'
+  printf '\n'
+}
+
+# _setup_parse_ids <csv> <array-name>: split, de-duplicate and check app ids.
+# Unknown ids: list the valid ones, return 2.
+_setup_parse_ids() {
+  local csv="$1" id
+  local -n _out="$2"
+  local -a raw=() bad=() all=()
+  local -A seen=()
+  IFS=', ' read -r -a raw <<< "$csv"
+  _out=()
+  for id in "${raw[@]}"; do
+    [ -n "$id" ] || continue
+    [ -z "${seen[$id]:-}" ] || continue
+    seen[$id]=1
+    if cat_get "$id" name >/dev/null 2>&1; then
+      _out+=("$id")
+    else
+      bad+=("$id")
+    fi
+  done
+  if [ "${#bad[@]}" -gt 0 ]; then
+    mapfile -t all < <(cat_ids)
+    printf 'Unknown app id: %s\nThe app ids you can use are:\n' "${bad[*]}" >&2
+    _setup_list_wrapped "${all[@]}" >&2
+    return 2
+  fi
+  if [ "${#_out[@]}" -eq 0 ]; then
+    printf 'No app ids were given. Example: %s setup --only js8call,wsjtx\n' "$XX_PREFIX" >&2
+    return 2
+  fi
+}
+
+# _setup_check_cat <cat>: 0 if it is a category with apps; else list them, return 2.
+_setup_check_cat() {
+  local -a cats=()
+  mapfile -t cats < <(_setup_cats)
+  local c
+  for c in "${cats[@]}"; do
+    [ "$c" != "$1" ] || return 0
+  done
+  printf 'Unknown category: %s\nThe categories are:\n' "$1" >&2
+  _setup_list_wrapped "${cats[@]}" >&2
+  return 2
+}
+
+# _setup_core_pending: core apps not yet installed at the catalog version, gum first.
+_setup_core_pending() {
+  local id ver
+  local -a core=() out=()
+  mapfile -t core < <(cat_ids_where core yes)
+  for id in "${core[@]}"; do
+    [ -n "$id" ] || continue
+    ver="$(_runner_ver "$id")" || ver=float
+    ! state_is_current "$id" "$ver" || continue
+    if [ "$id" = gum ]; then out=(gum "${out[@]}"); else out+=("$id"); fi
+  done
+  [ "${#out[@]}" -eq 0 ] || printf '%s\n' "${out[@]}"
+}
+
+# _setup_run <ids…>: install the pending core apps plus <ids> in one run (core first).
+# Returns run_install's code (0 ok, 3 something failed).
+_setup_run() {
+  local id rc=0
+  local -a core=() all=()
+  mapfile -t core < <(_setup_core_pending)
+  all=("${core[@]}" "$@")
+  [ "${#all[@]}" -gt 0 ] || return 0
+  if [ "$_SETUP_FORCE" = 1 ]; then
+    # --force: forget the recorded result so the runner installs them again.
+    for id in "$@"; do state_del "$id" || return 1; done
+  fi
+  run_install "${all[@]}" || rc=$?
+  # gum may have just been installed: forget cached command paths so the next
+  # menu finds it and switches from plain prompts to gum.
+  hash -r
+  return "$rc"
+}
+
+# _setup_next: the one thing to do after an install run.
+_setup_next() {
+  if [ -f "$XX_CONFIG_DIR/radio.conf" ]; then
+    printf "\nNext: run '%s doctor' to check that everything works.\n" "$XX_PREFIX"
+  else
+    printf "\nNext: run '%s radio' to connect your radio.\n" "$XX_PREFIX"
+  fi
+}
+
+# _setup_sub <cmd> [args]: run another amrron command; a failure is reported, not fatal.
+_setup_sub() {
+  local rc=0
+  "$XX_REPO_DIR/bin/dispatch" "$@" || rc=$?
+  [ "$rc" -eq 0 ] || ui_note "'$XX_PREFIX $*' did not finish (exit $rc). You can run it again later on its own."
+  return "$rc"
+}
+
+# --------------------------------------------------------------- identity
+
+# _setup_gps_offer: a u-blox GPS (USB vendor 1546) can fill in the grid square.
+_setup_gps_offer() {
+  command -v lsusb >/dev/null 2>&1 || return 0
+  # lsusb -d exits 1 when no such device is plugged in: that just means no offer.
+  lsusb -d 1546: >/dev/null 2>&1 || return 0
+  ui_note "A u-blox GPS receiver is plugged in. It can work out your grid square for you."
+  if ui_confirm "Read your grid square from the GPS now ($XX_PREFIX grid --gps)?"; then
+    _setup_sub grid --gps \
+      || ui_note "No problem, just type your grid square below. Try the GPS again later with: $XX_PREFIX grid --gps"
+  else
+    ui_note "You can do it later with: $XX_PREFIX grid --gps"
+  fi
+}
+
+# _setup_identity: first run only (no user.conf): ask for callsign, grid and name.
+_setup_identity() {
+  local call grid name=""
+  [ ! -f "$XX_CONFIG_DIR/user.conf" ] || return 0
+  if [ "${XX_YES:-}" = 1 ]; then
+    id_load
+    if ! call="$(id_valid_call "${XX_CALL:-}")" || ! grid="$(id_valid_grid "${XX_GRID:-}")"; then
+      ui_fail "Your callsign and grid square are not set up yet (or XX_CALL / XX_GRID is not valid)."
+      # shellcheck disable=SC2016  # the backticks are shown to the user, not run
+      printf '    Fix: run `%s user --edit` first or pass identity via `XX_CALL`/`XX_GRID`, for example:\n         XX_CALL=KD7ABC XX_GRID=CN87 %s setup --easy --yes\n' "$XX_PREFIX" "$XX_PREFIX" >&2
+      return 1
+    fi
+    if [ -n "${XX_NAME_OP:-}" ]; then name="$(id_valid_name "$XX_NAME_OP")" || name=""; fi
+    XX_CALL="$call"; XX_GRID="$grid"; XX_NAME_OP="$name"
+    id_save || return 1
+    ui_ok "Saved your callsign ($call) and grid square ($grid)."
+    return 0
+  fi
+  ui_note "First, a little about you. Your callsign, your grid square (your spot on the ham-radio map, like CN87) and your name go into every radio app's settings, so you only type them once."
+  _setup_gps_offer
+  id_load
+  if ! id_prompt; then
+    ui_fail "Nothing was saved, and nothing was installed."
+    printf "    Fix: run '%s setup' again when you have your callsign and grid square handy.\n" "$XX_PREFIX" >&2
+    return 1
+  fi
+  id_save || return 1
+  ui_ok "Saved: $XX_CALL, grid $XX_GRID. Change them any time with: $XX_PREFIX user --edit"
+}
+
+# --------------------------------------------------------------- removal
+
+# _setup_remove_check <ids…>: refuse core apps and apps another installed app needs.
+_setup_remove_check() {
+  local id other dep refused=0
+  local -A going=()
+  local -a inst=()
+  for id in "$@"; do going[$id]=1; done
+  mapfile -t inst < <(_setup_installed_ids)
+  for id in "$@"; do
+    if _setup_is_core "$id"; then
+      ui_fail "$(_setup_name "$id") is part of the basic setup and can't be removed."
+      refused=1
+      continue
+    fi
+    for other in "${inst[@]}"; do
+      if [ -z "$other" ] || [ -n "${going[$other]:-}" ]; then continue; fi
+      for dep in $(cat_get "$other" deps 2>/dev/null); do
+        [ "$dep" = "$id" ] || continue
+        ui_fail "$(_setup_name "$id") is needed by $(_setup_name "$other"), so it was not removed."
+        printf '    Fix: remove both together (%s setup --remove %s,%s), or keep %s.\n' \
+          "$XX_PREFIX" "$other" "$id" "$(_setup_name "$id")" >&2
+        refused=1
+      done
+    done
+  done
+  return "$refused"
+}
+
+# _setup_keep_installed <array-name>: drop ids we did not install (with a note).
+_setup_keep_installed() {
+  local -n _ids="$1"
+  local id
+  local -a keep=()
+  for id in "${_ids[@]}"; do
+    if _setup_installed "$id"; then
+      keep+=("$id")
+    else
+      ui_skip "$(_setup_name "$id") — not installed by $XX_PREFIX, so there is nothing to remove"
+    fi
+  done
+  _ids=("${keep[@]}")
+}
+
+# _setup_remove <ids…>: remove apps we installed. rc 0 ok, 1 refused, 3 a removal failed.
+_setup_remove() {
+  local id name rc=0
+  _setup_remove_check "$@" || return 1
+  log_mark_latest
+  for id in "$@"; do
+    name="$(_setup_name "$id")"
+    if ! _setup_installed "$id"; then
+      ui_skip "$name — not installed by $XX_PREFIX, so there is nothing to remove"
+      continue
+    fi
+    if ui_spin "Removing $name…" run_logged method_remove "$id"; then
+      state_del "$id" || rc=3
+      ui_ok "$name — removed"
+    else
+      ui_fail "$name — could not be removed. See what went wrong with: $XX_PREFIX log"
+      rc=3
+    fi
+  done
+  return "$rc"
+}
+
+# _setup_confirm_remove <ids…>: list what will go and ask (no question under --yes).
+_setup_confirm_remove() {
+  local id
+  local -a names=()
+  for id in "$@"; do names+=("$(_setup_name "$id")"); done
+  printf '\nThese apps will be REMOVED from this computer:\n' >&2
+  printf '    %s\n' "${names[@]}" >&2
+  [ "${XX_YES:-}" != 1 ] || return 0
+  ui_confirm "Remove them now?"
+}
+
+# --------------------------------------------------------------- menus
+
+# _setup_easy: every easy=yes app plus core, then the VARA and radio offers.
+# Hardening is never part of it.
+_setup_easy() {
+  local rc=0
+  local -a ids=()
+  mapfile -t ids < <(cat_ids_where easy yes)
+  ui_note "Easy Install: the recommended apps for HF digital, Winlink, packet, mesh and more. It does not change your firewall or network privacy settings."
+  _setup_run "${ids[@]}" || rc=$?
+  if [ "${XX_YES:-}" = 1 ]; then
+    ui_skip "VARA skipped: it needs a file you download yourself. When you have it, run: $XX_PREFIX vara"
+  else
+    printf '\n'
+    ui_note "VARA HF is a fast modem for Winlink. Its author doesn't allow sharing it, so you download the zip yourself from https://rosmodem.wordpress.com/ and this installer sets it up."
+    if ui_confirm "Set up VARA now? (Only if you already downloaded the VARA zip.)"; then
+      _setup_sub vara || rc=3
+    else
+      ui_note "No problem. Run '$XX_PREFIX vara' whenever you have the VARA zip."
+    fi
+    if ui_confirm "Set up your radio now ($XX_PREFIX radio)? You pick your radio and how it is plugged in."; then
+      _setup_sub radio || rc=3
+    fi
+  fi
+  _setup_next
+  return "$rc"
+}
+
+# _setup_multi <out-array> <prompt> <pre-csv> <opts…>: ui_multi into an array.
+# rc 1 = cancelled (Esc / q); other non-zero = a real menu error.
+_setup_multi() {
+  local -n _sel="$1"
+  local out rc=0
+  shift
+  out="$(ui_multi "$@")" || rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
+  _sel=()
+  [ -z "$out" ] || mapfile -t _sel <<< "$out"
+}
+
+# _setup_pick [cat]: choose categories (or use the one given), then toggle apps in
+# each. Ticked + not installed → install; unticked + installed → remove (after a
+# confirm). Esc anywhere returns to the main menu with nothing changed.
+_setup_pick() {
+  local c id l rc=0 rrc=0
+  local -a cats=() labels=() sel=() apps=() alabels=() pre=() add=() del=()
+  local -A want=()
+  if [ $# -gt 0 ]; then
+    cats=("$1")
+  else
+    mapfile -t cats < <(_setup_cats)
+    for c in "${cats[@]}"; do labels+=("$(_setup_cat_label "$c")"); done
+    _setup_multi sel "Which kinds of programs do you want? (You choose the exact apps next.)" "" "${labels[@]}" || rc=$?
+    case "$rc" in 0) ;; 1) return 0 ;; *) return "$rc" ;; esac
+    local -a chosen=()
+    for l in "${sel[@]}"; do
+      for c in "${!labels[@]}"; do
+        [ "${labels[c]}" != "$l" ] || chosen+=("${cats[c]}")
+      done
+    done
+    cats=("${chosen[@]}")
+    if [ "${#cats[@]}" -eq 0 ]; then
+      ui_note "Nothing was picked, so nothing changed."
+      return 0
+    fi
+  fi
+
+  for c in "${cats[@]}"; do
+    mapfile -t apps < <(_setup_cat_apps "$c")
+    alabels=(); pre=()
+    for id in "${apps[@]}"; do
+      l="$(_setup_app_label "$id")"
+      alabels+=("$l")
+      ! _setup_installed "$id" || pre+=("$l")
+    done
+    _setup_multi sel "$(_setup_cat_name "$c"): tick the apps you want. Apps you already have are ticked; untick one to remove it." \
+      "$(IFS=,; printf '%s' "${pre[*]}")" "${alabels[@]}" || rc=$?
+    case "$rc" in 0) ;; 1) return 0 ;; *) return "$rc" ;; esac
+    want=()
+    for l in "${sel[@]}"; do want[$l]=1; done
+    for id in "${!apps[@]}"; do
+      if [ -n "${want[${alabels[id]}]:-}" ]; then
+        _setup_installed "${apps[id]}" || add+=("${apps[id]}")
+      elif _setup_installed "${apps[id]}"; then
+        del+=("${apps[id]}")
+      fi
+    done
+  done
+
+  if [ "${#add[@]}" -eq 0 ] && [ "${#del[@]}" -eq 0 ]; then
+    ui_note "No changes: everything you ticked is already installed."
+    return 0
+  fi
+  if [ "${#add[@]}" -gt 0 ]; then
+    _setup_run "${add[@]}" || rrc=$?
+  fi
+  if [ "${#del[@]}" -gt 0 ]; then
+    if _setup_confirm_remove "${del[@]}"; then
+      _setup_remove "${del[@]}" || rrc=$?
+    else
+      ui_note "Kept them. Nothing was removed."
+    fi
+  fi
+  [ "${#add[@]}" -eq 0 ] || _setup_next
+  return "$rrc"
+}
+
+# _setup_menu: the main menu. Esc / q here leaves setup (exit 0).
+_setup_menu() {
+  local choice rc
+  while :; do
+    printf '\n'
+    rc=0
+    choice="$(ui_choose "What would you like to do?" "${_SETUP_MENU[@]}")" || rc=$?
+    case "$rc" in 0) ;; 1) return 0 ;; *) return "$rc" ;; esac
+    rc=0
+    case "$choice" in
+      "Easy Install"*) _setup_easy || rc=$? ;;
+      "Pick categories"*) _setup_pick || rc=$? ;;
+      "Set up my radio"*) _setup_sub radio || rc=$? ;;
+      "Harden this system"*) harden_menu || rc=$? ;;
+      "Status / Doctor"*) _setup_sub doctor || rc=$? ;;
+      "Update"*)
+        if _setup_sub update; then
+          ui_note "If a new version was installed, start '$XX_PREFIX setup' again to use it."
+          return 0
+        fi ;;
+      Exit) return 0 ;;
+    esac
+    [ "$rc" -eq 0 ] || ui_note "That step did not finish cleanly (see above). You can try it again from this menu."
+  done
+}
+
+# --------------------------------------------------------------- main
+
+cmd_main() {
+  local action="" arg="" force="" rc=0 a
+  local -a ids=()
+  _SETUP_FORCE=0
+  while [ $# -gt 0 ]; do
+    a=""
+    case "$1" in
+      --easy) a=easy ;;
+      --only|--category|--remove)
+        if [ $# -lt 2 ] || [ -z "$2" ]; then
+          a=js8call
+          [ "$1" != --category ] || a=digital
+          printf '%s needs a value, for example: %s setup %s %s\n' "$1" "$XX_PREFIX" "$1" "$a" >&2
+          return 2
+        fi
+        a="${1#--}"; arg="$2"; shift ;;
+      --yes) export XX_YES=1 ;;
+      --force) _SETUP_FORCE=1; force=--force ;;
+      -h|--help) _setup_usage; return 0 ;;
+      *) printf 'Unknown option: %s\n\n' "$1" >&2; _setup_usage >&2; return 2 ;;
+    esac
+    if [ -n "$a" ]; then
+      if [ -n "$action" ] && [ "$action" != "$a" ]; then
+        printf 'Choose just one of --easy, --only, --category or --remove.\n' >&2
+        return 2
+      fi
+      action="$a"
+    fi
+    shift
+  done
+
+  if [ -z "$(cat_ids)" ]; then
+    printf 'The app catalog could not be loaded, so there is nothing to install. Re-run the install command from the project page to repair this copy of %s.\n' "$XX_NAME" >&2
+    return 1
+  fi
+  case "$action" in
+    only|remove) _setup_parse_ids "$arg" ids || return 2 ;;
+    category) _setup_check_cat "$arg" || return 2 ;;
+    '')
+      if [ "${XX_YES:-}" = 1 ]; then
+        printf 'With --yes, also say what to do: --easy, --only <apps>, --category <name> or --remove <apps>.\nExample: %s setup --easy --yes\n' "$XX_PREFIX" >&2
+        return 2
+      fi ;;
+  esac
+  if [ "$action" = remove ]; then
+    _setup_keep_installed ids
+    [ "${#ids[@]}" -gt 0 ] || return 0
+    _setup_remove_check "${ids[@]}" || return 1
+  fi
+
+  log_mark_latest
+  ui_header "$XX_DISPLAY_NAME station setup"
+  if ! preflight_run ${force:+"$force"}; then
+    printf "Fix the problems above, then run '%s setup' again.\n" "$XX_PREFIX" >&2
+    return 1
+  fi
+
+  if [ "$action" = remove ]; then
+    _setup_confirm_remove "${ids[@]}" || { ui_note "Nothing was removed."; return 0; }
+    _setup_remove "${ids[@]}"
+    return
+  fi
+
+  _setup_identity || return 1
+
+  case "$action" in
+    easy) _setup_easy || rc=$? ;;
+    only)
+      _setup_run "${ids[@]}" || rc=$?
+      _setup_next ;;
+    category)
+      if [ "${XX_YES:-}" = 1 ]; then
+        mapfile -t ids < <(_setup_cat_apps "$arg")
+        _setup_run "${ids[@]}" || rc=$?
+        _setup_next
+      else
+        _setup_run || rc=$?
+        _setup_pick "$arg" || rc=$?
+      fi ;;
+    '')
+      _setup_run || rc=$?
+      [ "$rc" -eq 0 ] || ui_note "Some basic apps did not install (see above). You can retry them from the menu with Easy Install."
+      rc=0
+      _setup_menu || rc=$? ;;
+  esac
+  return "$rc"
+}

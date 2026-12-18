@@ -70,3 +70,15 @@ state_is_current() {
   have="$(state_get "$id" ver)" || return 1
   [ "$have" = "$ver" ]
 }
+
+# state_del <id>: forget the id's row (after an app is removed). No row is fine.
+state_del() {
+  local id="${1:-}" f tmp
+  [ -n "$id" ] || { log_error "state_del: no app id given."; return 2; }
+  f="$(_state_file)"
+  [ -f "$f" ] || return 0
+  tmp="$f.tmp.$$"
+  XX_S_ID="$id" awk -F'\t' '$1 != ENVIRON["XX_S_ID"]' "$f" > "$tmp" \
+    || { rm -f "$tmp"; log_error "Could not update the state file. Check free disk space and retry."; return 1; }
+  mv -f "$tmp" "$f" || { rm -f "$tmp"; log_error "Could not update the state file. Check free disk space and retry."; return 1; }
+}
