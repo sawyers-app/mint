@@ -887,22 +887,24 @@ _m_html_escape() {
   printf '%s\n' "$s"
 }
 
-# _m_bm_fields <id>: sets _M_BMURL and _M_BMNAME (HTML-escaped); fails on an empty url.
+# _m_bm_fields <id>: sets _M_BMURL and _M_BMNAME (raw); fails on an empty url.
 _m_bm_fields() {
-  local raw name
+  local raw
   raw="$(cat_get "$1" url)" || return 1
   if [ -z "$raw" ]; then
     method_fail unsupported "The bookmark '$1' has no url in the catalog. Report this."
     return 1
   fi
-  name="$(_m_name "$1")" || return 1
-  _M_BMURL="$(_m_html_escape "$raw")"
-  _M_BMNAME="$(_m_html_escape "$name")"
+  _M_BMURL="$raw"
+  _M_BMNAME="$(_m_name "$1")" || return 1
 }
 
-m_bookmark_install() {
-  local id="$1" f tmp note
-  _m_bm_fields "$id" || return 1
+# _m_bm_add <url> <name>: add one bookmark to bookmarks.html (once per url).
+# Also used by catalog overrides that add several bookmarks (amrron-library).
+_m_bm_add() {
+  local url name f tmp note
+  url="$(_m_html_escape "$1")"
+  name="$(_m_html_escape "$2")"
   f="$(_m_bm_file)"
   mkdir -p "$(dirname "$f")" || { method_fail disk_full "Could not create $(dirname "$f"). Check free disk space and retry."; return 1; }
   if [ ! -f "$f" ]; then
@@ -911,9 +913,9 @@ m_bookmark_install() {
       '<TITLE>Bookmarks</TITLE>' '<H1>Bookmarks</H1>' '<DL><p>' '</DL><p>' > "$f" \
       || { method_fail disk_full "Could not write $f. Check free disk space and retry."; return 1; }
   fi
-  if ! grep -qF "HREF=\"$_M_BMURL\"" "$f"; then
+  if ! grep -qF "HREF=\"$url\"" "$f"; then
     tmp="$f.tmp.$$"
-    if ! { XX_BM_LINE="    <DT><A HREF=\"$_M_BMURL\">$_M_BMNAME</A>" awk '
+    if ! { XX_BM_LINE="    <DT><A HREF=\"$url\">$name</A>" awk '
         /^<\/DL><p>$/ && !done { print ENVIRON["XX_BM_LINE"]; done = 1 } { print }' "$f" > "$tmp" \
         && mv -f "$tmp" "$f"; }; then
       rm -f "$tmp"
@@ -931,25 +933,40 @@ m_bookmark_install() {
   fi
 }
 
-m_bookmark_check() {
+# _m_bm_has <url>: 0 when bookmarks.html has that url.
+_m_bm_has() {
   local f
-  _m_bm_fields "$1" || return 1
   f="$(_m_bm_file)"
-  [ -f "$f" ] && grep -qF "HREF=\"$_M_BMURL\"" "$f"
+  [ -f "$f" ] && grep -qF "HREF=\"$(_m_html_escape "$1")\"" "$f"
 }
 
-m_bookmark_remove() {
+# _m_bm_del <url>: remove that url's bookmark (nothing else).
+_m_bm_del() {
   local f tmp
-  _m_bm_fields "$1" || return 1
   f="$(_m_bm_file)"
   [ -f "$f" ] || return 0
   tmp="$f.tmp.$$"
-  if ! { XX_BM_URL="HREF=\"$_M_BMURL\"" awk 'index($0, ENVIRON["XX_BM_URL"]) == 0' "$f" > "$tmp" \
+  if ! { XX_BM_URL="HREF=\"$(_m_html_escape "$1")\"" awk 'index($0, ENVIRON["XX_BM_URL"]) == 0' "$f" > "$tmp" \
       && mv -f "$tmp" "$f"; }; then
     rm -f "$tmp"
     method_fail unknown "Could not update $f. Remove the bookmark by hand."
     return 1
   fi
+}
+
+m_bookmark_install() {
+  _m_bm_fields "$1" || return 1
+  _m_bm_add "$_M_BMURL" "$_M_BMNAME"
+}
+
+m_bookmark_check() {
+  _m_bm_fields "$1" || return 1
+  _m_bm_has "$_M_BMURL"
+}
+
+m_bookmark_remove() {
+  _m_bm_fields "$1" || return 1
+  _m_bm_del "$_M_BMURL"
 }
 
 # --- config ---------------------------------------------------------------

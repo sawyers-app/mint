@@ -20,7 +20,7 @@ if [ $# -eq 0 ]; then
 fi
 
 # Same order as bin/dispatch.
-for lib in brand core ui state journal download catalog methods preflight runner identity; do
+for lib in brand core ui state journal download catalog methods preflight runner identity template; do
   # shellcheck source=/dev/null
   source "$root/lib/$lib.sh"
 done

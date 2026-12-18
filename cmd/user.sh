@@ -4,10 +4,11 @@
 
 _user_usage() {
   cat <<U
-Usage: ${XX_PREFIX} user [--edit | --set-winlink-password]
+Usage: ${XX_PREFIX} user [--edit | --set-winlink-password | --set-amrronnet]
   (no options)             show your callsign, grid and name
   --edit                   change them
   --set-winlink-password   store your Winlink password
+  --set-amrronnet          store AmRRONNet's Reticulum network name and passphrase
 U
 }
 
@@ -44,6 +45,14 @@ cmd_main() {
         ui_fail "Your Winlink password is saved, but Pat's settings could not be updated with it (see the message above). Fix that, then run: $XX_PREFIX user --set-winlink-password"
         return 1
       fi
+      ;;
+    --set-amrronnet)
+      # reticulum_set_amrronnet lives with the Reticulum app in the catalog (apps.sh).
+      if ! declare -F reticulum_set_amrronnet >/dev/null; then
+        ui_fail "The app list (apps.sh) is missing, so AmRRONNet cannot be set. Re-run the installer to restore it."
+        return 1
+      fi
+      reticulum_set_amrronnet
       ;;
     -h|--help) _user_usage ;;
     *)

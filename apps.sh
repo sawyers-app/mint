@@ -117,9 +117,9 @@ app fldigi \
 # source: https://www.w1hkj.org/files/flrig/
 app flrig \
   name="flrig" cat=digital platform=hf-digital easy=yes deps="hamlib" \
-  method=source ver=2.0.12 bin=flrig \
+  method=source ver=2.0.13 bin=flrig \
   url="https://www.w1hkj.org/files/flrig/flrig-{ver}.tar.gz" \
-  sha256=c16dc007b68e7be5dab363381085d0bc5c8842906116ecd9e16ee75c9d5accbf \
+  sha256=9b4dea178bed3eba2e87664f799394af5464cdd21aaabe6e484ceaa9c1c10518 \
   build_deps="build-essential pkg-config libfltk1.3-dev libpng-dev libjpeg-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev libxrender-dev libx11-dev libfontconfig1-dev libudev-dev libusb-1.0-0-dev gettext" \
   build='export PKG_CONFIG_PATH=/opt/hamlib-4.7.2/lib/pkgconfig LDFLAGS=-Wl,-rpath,/opt/hamlib-4.7.2/lib && ./configure --prefix=$PREFIX && make -j$(nproc) && make install DESTDIR=$DESTDIR' \
   desc="Controls your radio's frequency, mode and power from the computer, and works with fldigi." \
@@ -162,6 +162,13 @@ app amrron-forms \
   desc="AmRRON's STATREP, SITREP and SPOTREP report forms for flmsg." \
   note="Downloaded from amrron.com when you install; not stored in this project."
 
+# source: https://amrron.com/communications-resources/
+app amrron-library \
+  name="AmRRON reference library" cat=digital platform=none easy=yes \
+  method=config \
+  desc="Browser bookmarks to AmRRON's forms, white papers, net schedule, AmCON level and a grid-square map." \
+  note="Links only: the pages stay on amrron.com (and arrl.org for the map), so you always read the current version."
+
 # source: https://gitlab.com/amrron/flmsg-viewer
 app flmsgviewer \
   name="FLMsg Viewer" cat=digital platform=hf-data easy=yes \
@@ -176,7 +183,8 @@ app js8call \
   method=deb ver=2.3.1 pkg=js8call bin=js8call \
   url="https://github.com/js8call/js8call/releases/download/v{ver}/js8call_{ver}_amd64.deb" \
   sha256=5ff3622e52867a4c3e4683aa438c0fa430191b5ec7baafe3e4d923ce2257eecd \
-  desc="Keyboard-to-keyboard messaging over HF that works in weak signals."
+  desc="Keyboard-to-keyboard messaging over HF that works in weak signals." \
+  note="The author asks every JS8Call user to join the JS8Call group at https://groups.io/g/js8call, where news, updates and help are posted."
 
 # source: https://github.com/JS8Call-improved/JS8Call-improved/releases/tag/v3.0.3
 app js8call-improved \
@@ -218,10 +226,10 @@ app mercury \
   method=source ver=1.9.28 bin=mercury \
   url="https://github.com/Rhizomatica/mercury/archive/refs/tags/v{ver}.tar.gz" \
   sha256=f8632866368221e71f73f43433c0cbd08bc214ff3f402c39255a6d4d80276880 \
-  build_deps="build-essential pkg-config libasound2-dev libpulse-dev make" \
-  build='export PKG_CONFIG_PATH=/opt/hamlib-4.7.2/lib/pkgconfig LDFLAGS=-Wl,-rpath,/opt/hamlib-4.7.2/lib && make -j$(nproc) && make install prefix=$PREFIX DESTDIR=$DESTDIR' \
+  build_deps="build-essential pkg-config libasound2-dev libpulse-dev make golang-go libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev" \
+  build='export PKG_CONFIG_PATH=/opt/hamlib-4.7.2/lib/pkgconfig LDFLAGS=-Wl,-rpath,/opt/hamlib-4.7.2/lib && make -j$(nproc) && make install prefix=$PREFIX DESTDIR=$DESTDIR && { ( export GOTOOLCHAIN=go1.26.9 GOFLAGS=-modcacherw GOPATH="$PWD/.go" GOCACHE="$PWD/.gocache" && make fyne-ui && install -D -m 755 mercury-ui $DESTDIR$PREFIX/bin/mercury-ui ) || echo "amrron: the Mercury window could not be built (see above); the modem itself is installed." >&2; }' \
   desc="Open-source HF data modem with error correction, used by the HERMES emergency network." \
-  note="New and still changing quickly; both stations need the same version."
+  note="New and still changing quickly; both stations need the same version. Also tries to build Mercury's window (Mercury Modem in the menu); if that part fails, the modem is still installed and runs as: mercury. Your settings go in ~/.config/mercury/mercury.ini, created once from Mercury's example: set your sound card and PTT there or in the window. If you also run VARA, give one of them other ports. The build downloads the Go 1.26.9 compiler and Mercury's window libraries, each checked by Go against its published checksum."
 
 # source: https://github.com/RFnexus/modem73/releases/tag/v2.5.0
 app modem73 \
@@ -249,6 +257,15 @@ app ragtime \
   sha256=6bb219de54a0ad376b64a318e7c3fe04ea34bdf757cf31c26595d9d6d6728f69 \
   desc="Chat and file-transfer program that runs over Data2G." \
   note="Beta software."
+
+# source: https://github.com/drowe67/freedv-gui/releases/tag/v2.4.1
+app freedv \
+  name="FreeDV" cat=digital platform=hf-digital easy=no \
+  method=appimage ver=2.4.1 \
+  url="https://github.com/drowe67/freedv-gui/releases/download/v{ver}/FreeDV-{ver}-x86_64.AppImage" \
+  sha256=469a9ffeefb700996676f815255837ae25a0134b3409280f16b23bc7ef3d7356 \
+  desc="Digital voice for HF: clear, noise-free speech through your sound card and radio." \
+  note="Pick your radio interface's sound card in FreeDV's Audio settings. For rig control, choose Hamlib 'NET rigctl' at 127.0.0.1:4532 while a mode with rigctld is running."
 
 # --- Winlink and packet ------------------------------------------------------
 
@@ -332,6 +349,32 @@ app yaac \
   desc="APRS client with maps (written in Java)." \
   note="The author's download has no version number; the version shown is its release date."
 
+# source: https://packages.ubuntu.com/noble/ax25-tools
+app ax25 \
+  name="AX.25 tools" cat=packet platform=packet easy=no \
+  method=apt pkg="ax25-tools ax25-apps" bin=axcall \
+  desc="Linux's own packet-radio tools: kissattach links a TNC (or Dire Wolf) to the system, axcall connects to a packet station." \
+  note="For experienced packet users; Dire Wolf and QtTermTCP work without them."
+
+# source: https://packages.ubuntu.com/noble/minicom
+app minicom \
+  name="minicom" cat=packet platform=packet easy=no \
+  method=apt pkg=minicom bin=minicom \
+  desc="Text terminal for a serial port: talk to a hardware TNC, a GPS or a radio's serial menu." \
+  note="Runs in a terminal window. Start it with: minicom -s"
+
+# source: https://packages.ubuntu.com/noble/gtkterm
+app gtkterm \
+  name="GtkTerm" cat=packet platform=packet easy=no \
+  method=apt pkg=gtkterm bin=gtkterm \
+  desc="Simple windowed serial-port terminal, for hardware TNCs and other serial devices."
+
+# source: https://packages.ubuntu.com/noble/putty
+app putty \
+  name="PuTTY" cat=packet platform=packet easy=no \
+  method=apt pkg=putty bin=putty \
+  desc="Terminal for serial ports, SSH and telnet: reach a packet node, a TNC or another computer."
+
 # --- SDR ----------------------------------------------------------------------
 
 # source: https://github.com/AlexandreRouma/SDRPlusPlus/releases/tag/nightly
@@ -345,12 +388,12 @@ app sdrpp \
 
 # --- Radio programming --------------------------------------------------------
 
-# source: https://chirpmyradio.com/projects/chirp/wiki/ChirpOnLinux
+# source: https://flathub.org/apps/com.chirpmyradio.chirp
 app chirp \
   name="CHIRP" cat=programming platform=none easy=yes \
-  method=apt pkg=chirp bin=chirp \
+  method=flatpak pkg=com.chirpmyradio.chirp \
   desc="Program channels and settings into hundreds of handheld and mobile radios." \
-  note="Linux Mint's package: its radio list dates from February 2024, so newer radios may be missing. For the newest radios, download the official CHIRP-next AppImage by hand from https://chirpmyradio.com/projects/chirp/wiki/ChirpOnLinux (the site blocks automated downloads, so the installer cannot fetch it)."
+  note="The newest CHIRP (CHIRP-next) from Flathub, so new radios are supported and Update Manager keeps it current. It needs the 'dialout' group to reach your radio's cable: run 'amrron radio' once (it adds you), then log out and back in."
 
 # source: https://github.com/hmatuschek/qdmr
 app qdmr \
@@ -358,14 +401,6 @@ app qdmr \
   method=apt pkg=qdmr bin=qdmr \
   desc="Program DMR digital radios (Anytone, TYT, Radioddity and others)." \
   note="Linux Mint's version is 0.11; a newer flatpak bundle exists and will be offered later."
-
-# source: https://chirpmyradio.com/projects/chirp/wiki/ChirpOnLinux
-app chirp-next \
-  name="CHIRP-next (newest radios)" cat=programming platform=none easy=no \
-  method=manual \
-  hint="Download the official CHIRP-next AppImage in your web browser from https://chirpmyradio.com/projects/chirp/wiki/ChirpOnLinux (the site blocks automated downloads, so this installer cannot fetch it). Then make it runnable: right-click the file > Properties > Permissions > allow running as a program." \
-  desc="The newest CHIRP, with support for radios the Linux Mint package does not know yet." \
-  note="You download this one yourself. The CHIRP entry above installs Linux Mint's older package, which is fine for most radios."
 
 # --- Propagation --------------------------------------------------------------
 
@@ -467,6 +502,39 @@ app libreoffice \
   method=apt pkg=libreoffice bin=libreoffice \
   desc="Word processor, spreadsheet and presentations, for logs, forms and nets." \
   note="Already part of most Linux Mint installs; this makes sure it is there."
+
+# source: https://packages.ubuntu.com/noble/screen
+app screen \
+  name="screen" cat=utilities platform=none easy=no \
+  method=apt pkg=screen bin=screen \
+  desc="Keeps terminal programs running after you close the window or lose an SSH link."
+
+# source: https://packages.ubuntu.com/noble/vim
+app vim \
+  name="Vim" cat=utilities platform=none easy=no \
+  method=apt pkg=vim bin=vim \
+  desc="Powerful text editor that runs in a terminal." \
+  note="For beginners, Linux Mint's own Text Editor (xed) is easier."
+
+# source: https://packages.ubuntu.com/noble/filezilla
+app filezilla \
+  name="FileZilla" cat=utilities platform=none easy=no \
+  method=apt pkg=filezilla bin=filezilla \
+  desc="Copy files to and from other computers and servers (FTP and SFTP)."
+
+# source: https://packages.ubuntu.com/noble/speedtest-cli
+app speedtest \
+  name="speedtest-cli" cat=utilities platform=none easy=no \
+  method=apt pkg=speedtest-cli bin=speedtest-cli \
+  desc="Measures your internet speed from a terminal." \
+  note="Type: speedtest-cli. It uses Ookla's servers, which sometimes refuse this older client; try again later if it does."
+
+# source: https://packages.ubuntu.com/noble/onboard
+app onboard \
+  name="On-screen keyboard (Onboard)" cat=utilities platform=none easy=no \
+  method=apt pkg=onboard bin=onboard \
+  desc="A keyboard on the screen, for touch-screen laptops and tablets in the field." \
+  note="Linux Mint usually has it already; this makes sure it is there. Turn it on in Accessibility settings."
 
 # source: https://www.winehq.org/ (Ubuntu noble packages; winetricks from github.com/Winetricks/winetricks tag 20260125)
 app wine \
@@ -601,6 +669,15 @@ app gtkhash \
   method=apt pkg=gtkhash bin=gtkhash \
   desc="Check a downloaded file's checksum to see that it was not changed or damaged."
 
+# source: https://amrron.com/2023/05/21/authenticate-files-using-pgp-gpg-signed-certificates/
+app amrron-keys \
+  name="AmRRON PGP key" cat=security platform=none easy=yes \
+  method=config ver=20230525 \
+  url="https://amrron.com/wp-content/uploads/2023/02/AmRRON_Actual_ECC_PUBLIC.asc" \
+  sha256=37c75a81d95de957315e319e5123c4eca033bb6a9ba7517e8c6900c147c2e233 \
+  desc="Adds AmRRON Actual's public key to your keyring, so you can check that signed AmRRON traffic is genuine, even off-grid." \
+  note="Downloaded from amrron.com and checked against the key's full fingerprint before it is added. Kleopatra and GPA see it. AmRRON's regional keys are not published on amrron.com, so they are not added."
+
 # source: https://github.com/norsehorse-dev/PGPonyDesktop/releases/tag/v3.1.1
 app pgpony \
   name="PGPony" cat=security platform=none easy=yes \
@@ -612,11 +689,12 @@ app pgpony \
 
 # source: https://paranoiaworks.com/download/
 app pfte \
-  name="PFTE (Paranoia File and Text Encryption)" cat=security platform=none easy=no \
-  method=manual \
-  hint="Download the Linux .deb of PFTE in your web browser from the official site https://paranoiaworks.com/download/ (it is free but may not be re-distributed, so this installer cannot fetch it). Then install it with: sudo apt install ./<the file you downloaded>.deb" \
+  name="PFTE (Paranoia File and Text Encryption)" cat=security platform=none easy=yes \
+  method=deb ver=17.3.43 pkg=pfte \
+  url="https://paranoiaworks.com/download/pfte_{ver}-1_amd64.deb" \
+  sha256=f6f95e8e9e97c28fffed1254226aa5dd91b745e91e2e4b05ba9c41190624ef47 \
   desc="Encrypt files and text with a password, for sending secure messages over radio." \
-  note="You download this one yourself, from its authors."
+  note="Downloaded from Paranoia Works (its authors) when you install; not stored in this project. Large download (about 50 MB). Open it from the menu: Paranoia File and Text Encryption."
 
 # source: https://packages.ubuntu.com/noble/wireshark
 app wireshark \
@@ -813,6 +891,55 @@ _apps_install_bin() {
     || { method_fail dependency "Could not install $name into $(_apps_tgt)/bin. Check that sudo works ('sudo -v') and retry."; return 1; }
 }
 
+# _apps_unit_dir: where systemd user units go (the same folder the modes use).
+_apps_unit_dir() { printf '%s\n' "${XX_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}"; }
+
+# _apps_units_write <unit>...: render config/templates/systemd/<unit>.tmpl into the user
+# unit folder (the caller sets the template's {{XX_...}} values first).
+_apps_units_write() {
+  local u
+  for u in "$@"; do
+    template_render "$(_tpl_dir)/systemd/$u.tmpl" "$(_apps_unit_dir)/$u" \
+      || { method_fail unknown "Could not write the service file $(_apps_unit_dir)/$u. Read the message above, check free disk space, and retry."; return 1; }
+  done
+}
+
+# _apps_session_ok: 0 when a systemd user manager answers (a desktop login, not sudo/ssh).
+_apps_session_ok() {
+  local out
+  [ -n "${XDG_RUNTIME_DIR:-}" ] || return 1
+  if out="$(systemctl --user is-system-running 2>&1)"; then return 0; fi
+  case "$out" in degraded|starting|initializing) return 0 ;; esac
+  return 1
+}
+
+# _apps_units_enable <unit>...: switch user units on now and at every login. Without a
+# desktop session (or if systemd refuses) the files stay in place and a note says how
+# to switch them on; that never fails the app.
+_apps_units_enable() {
+  local how="systemctl --user enable --now $*"
+  if _apps_session_ok && run_logged systemctl --user daemon-reload && run_logged systemctl --user enable --now "$@"; then
+    return 0
+  fi
+  log_warn "Could not switch on $* now."
+  ui_note "To switch on $* (once, from your desktop session), run: $how"
+}
+
+# _apps_units_remove <unit>...: switch our user units off and delete their files.
+_apps_units_remove() {
+  local u dir
+  dir="$(_apps_unit_dir)"
+  for u in "$@"; do
+    [ -e "$dir/$u" ] || continue
+    if _apps_session_ok; then
+      run_logged systemctl --user disable --now "$u" || log_warn "Could not switch off $u; it stops at your next login."
+    fi
+    rm -f "$dir/$u" || { method_fail unknown "Could not delete $dir/$u. Delete it by hand."; return 1; }
+  done
+  if _apps_session_ok; then run_logged systemctl --user daemon-reload || log_warn "systemctl --user daemon-reload failed; it is redone at your next login."; fi
+  return 0
+}
+
 # === Hamlib ===
 # Generic source method; nothing to override.
 
@@ -928,12 +1055,29 @@ commstat::remove() { _apps_user_remove commstat commstat; }
 
 # === CommStat One ===
 # Adapted from AmRRON's setup scripts (GPL-3.0). One pinned commit, own venv.
+# The author's traffic.db3 is full of his own 2023 traffic and settings. On a FIRST
+# install it is emptied (AmRRON ships a cleaned copy instead; we clean it here), keeping
+# one welcome line in the marquee table, which CommStat One needs to start. A database
+# you already have is never touched.
 _COMMSTATONE_COMMIT=f068dbc4f05a062a92a5e72927e6daf4ede58f20
 
+_commstatone_clean_db() {
+  local db="$1" now t sql=""
+  now="$(date -u '+%Y-%m-%d %H:%M:%S')"
+  for t in StatRep_Data bulletins_Data checkins_Data heard_Data members_Data responder_Data Settings_Data NETS marquees_Data; do
+    sql+="DELETE FROM $t;"$'\n'
+  done
+  sql+="INSERT INTO marquees_Data (idnum,callsign,groupname,date,color,message) VALUES ('0000','AMRRON','AMRRON','$now','1','Welcome to CommStat One');"$'\n'
+  sql+="VACUUM;"$'\n'
+  printf '%s' "$sql" | run_logged sqlite3 "$db" \
+    || { method_fail unknown "Could not empty the old sample traffic in $db. Delete that file and run 'amrron setup --only commstatone' again; details are in the log (latest.log)."; return 1; }
+}
+
 commstatone::install() {
-  local tmp dir
+  local tmp dir first=0
   dir="$(_apps_data_dir)/apps/commstatone"
-  _m_apt_ensure git python3-pyqt5 python3-pyqt5.qtwebengine || return 1
+  [ -e "$dir/traffic.db3" ] || first=1
+  _m_apt_ensure git python3-pyqt5 python3-pyqt5.qtwebengine sqlite3 || return 1
   tmp="$(mktemp -d "$XX_CACHE_DIR/commstatone.XXXXXX")" || { method_fail disk_full "Could not create a temporary folder in $XX_CACHE_DIR. Check free disk space."; return 1; }
   if ! _apps_git_pin "$(cat_get commstatone url)" "$_COMMSTATONE_COMMIT" "$tmp/src"; then
     rm -rf "$tmp"
@@ -946,6 +1090,7 @@ commstatone::install() {
     return 1
   fi
   rm -rf "$tmp"
+  [ "$first" = 0 ] || _commstatone_clean_db "$dir/traffic.db3" || return 1
   _apps_venv commstatone --system-site-packages || return 1
   _apps_pip_locked commstatone || return 1
   if ! { _apps_write_launcher commstatone "$dir" "$(_apps_data_dir)/venvs/commstatone/bin/python" commstat.py \
@@ -975,8 +1120,10 @@ pat::check() { m_deb_check pat && command -v pat >/dev/null 2>&1; }
 
 # === ardopcf ===
 # One program file, installed into /usr/local/bin (journaled, so it can be undone).
+# socat and libasound2-plugins are for the mode that keys the radio through rigctld
+# (lib/modes.sh): socat bridges ardopcf's CAT port to rigctld; the ALSA plugins route sound.
 ardopcf::install() {
-  _m_apt_ensure libasound2t64 || return 1
+  _m_apt_ensure libasound2t64 socat libasound2-plugins || return 1
   _m_fetch ardopcf || return 1
   _apps_install_bin ardopcf "$_M_FILE" ardopcf
 }
@@ -992,6 +1139,9 @@ ardopcf::remove() {
 # === findardop ===
 # Two small scripts by KM4ACK, each pinned to a gist commit and checked by SHA-256.
 # getardoplist is findardop's helper; findardop calls it from /usr/local/bin.
+# findvara/getvaralist are the same scripts with every "ardop" changed to "vara"
+# (exactly as AmRRON's setup script makes them, GPL-3.0), so they list VARA gateways
+# in ~/Documents/vara-list. A nightly user timer refreshes both lists.
 _GETARDOPLIST_URL="https://gist.githubusercontent.com/km4ack/2b5db90724cab67ed50cbf48ed223efd/raw/efe402285290b46c700d9d29e285c0686b79314f/getardoplist"
 _GETARDOPLIST_SHA=c31cb6e71d1922ec7a080d61c3e01109d4e19be3ffc456202c152f5b4cd55ea8
 
@@ -1004,17 +1154,50 @@ findardop::install() {
     return 1
   fi
   _apps_install_bin findardop "$_M_FILE" findardop || return 1
-  _apps_install_bin findardop "$helper" getardoplist
+  _apps_install_bin findardop "$helper" getardoplist || return 1
+  _findardop_vara "$_M_FILE" findvara || return 1
+  _findardop_vara "$helper" getvaralist
 }
 
-findardop::check() { [ -x "$(_apps_bin_path findardop)" ] && [ -x "$(_apps_bin_path getardoplist)" ]; }
-
-findardop::remove() {
-  if ! { journal_file_uninstall install "$(_apps_bin_path findardop)" \
-      && journal_file_uninstall install "$(_apps_bin_path getardoplist)"; }; then
-    method_fail unknown "Could not remove findardop from $(_apps_tgt)/bin. Check that sudo works ('sudo -v') and retry."
+# _findardop_vara <pinned script> <name>: install the VARA copy of a checked script.
+_findardop_vara() {
+  local tmp
+  tmp="$(mktemp "$XX_CACHE_DIR/$2.XXXXXX")" || { method_fail disk_full "Could not create a temporary file in $XX_CACHE_DIR. Check free disk space."; return 1; }
+  if ! sed 's/ardop/vara/g' "$1" > "$tmp"; then
+    rm -f "$tmp"
+    method_fail disk_full "Could not make $2 from $(basename "$1"). Check free disk space and retry."
     return 1
   fi
+  _apps_install_bin findardop "$tmp" "$2" || { rm -f "$tmp"; return 1; }
+  rm -f "$tmp"
+}
+
+_FINDARDOP_BINS=(findardop getardoplist findvara getvaralist)
+_FINDARDOP_UNITS=(amrron-gatewaylist.service amrron-gatewaylist.timer)
+
+findardop::check() {
+  local b
+  for b in "${_FINDARDOP_BINS[@]}"; do [ -x "$(_apps_bin_path "$b")" ] || return 1; done
+}
+
+# Setup: the nightly refresh (23:30, like KM4ACK's suggested cron line). Needs the
+# internet and a configured Pat at that time; otherwise that night's run does nothing.
+findardop::configure() {
+  # shellcheck disable=SC2034  # read by template_render (indirect expansion)
+  XX_GETARDOPLIST_BIN="$(_apps_bin_path getardoplist)"
+  # shellcheck disable=SC2034
+  XX_GETVARALIST_BIN="$(_apps_bin_path getvaralist)"
+  _apps_units_write "${_FINDARDOP_UNITS[@]}" || return 1
+  _apps_units_enable amrron-gatewaylist.timer
+}
+
+findardop::remove() {
+  local b
+  _apps_units_remove "${_FINDARDOP_UNITS[@]}" || return 1
+  for b in "${_FINDARDOP_BINS[@]}"; do
+    journal_file_uninstall install "$(_apps_bin_path "$b")" \
+      || { method_fail unknown "Could not remove $b from $(_apps_tgt)/bin. Check that sudo works ('sudo -v') and retry."; return 1; }
+  done
 }
 
 # === ARIM / gARIM / vARIM ===
@@ -1039,8 +1222,39 @@ qttermtcp::remove() {
     || { method_fail unknown "Could not remove $(_apps_bin_path QtTermTCP). Check that sudo works ('sudo -v') and retry."; return 1; }
 }
 
-# === Mercury / Modem 73 ===
-# Generic methods; nothing to override.
+# === Mercury ===
+# Generic source build (which also builds the Fyne window, mercury-ui). After install:
+# a menu entry for the window, and ~/.config/mercury/mercury.ini made once from the
+# example Mercury installs (never overwritten: you edit it for your sound card and PTT).
+# Adapted from AmRRON's setup script (GPL-3.0).
+mercury::configure() {
+  local ver ex ini="${XDG_CONFIG_HOME:-$HOME/.config}/mercury/mercury.ini"
+  ver="$(_m_ver mercury)" || return 1
+  ex="$(_m_opt_dir)/mercury-$ver/share/doc/mercury/mercury.ini.example"
+  if [ -x "$(_apps_bin_path mercury-ui)" ]; then
+    _apps_write_desktop mercury "Mercury Modem" "HF data modem (Mercury)" "$(_apps_bin_path mercury-ui)" \
+      || { method_fail disk_full "Could not write the Mercury menu entry. Check free disk space and retry."; return 1; }
+  else
+    rm -f "$HOME/.local/share/applications/mercury.desktop"
+    ui_note "Mercury: the modem is installed (run it with: mercury), but its window could not be built, so there is no menu entry. The reason is in the log (latest.log); to try again run: $XX_PREFIX setup --only mercury"
+  fi
+  [ ! -e "$ini" ] || return 0
+  if [ ! -f "$ex" ]; then
+    ui_note "Mercury: no example settings file was found at $ex. Open Mercury Modem from the menu and set your sound card and PTT there; it saves them to $ini."
+    return 0
+  fi
+  { mkdir -p "$(dirname "$ini")" && cp "$ex" "$ini"; } \
+    || { method_fail disk_full "Could not create $ini. Check free disk space, then copy $ex to $ini yourself."; return 1; }
+  ui_note "Mercury: your settings file is $ini. Set your sound card and PTT in it, or in Mercury Modem (menu). If you also run VARA, give one of them other ports."
+}
+
+mercury::remove() {
+  m_source_remove mercury || return 1
+  rm -f "$HOME/.local/share/applications/mercury.desktop"
+}
+
+# === Modem 73 ===
+# Generic deb method; nothing to override.
 
 # === Data2G ===
 # Generic appimage method; nothing to override.
@@ -1116,8 +1330,42 @@ yaac::remove() {
   ui_note "Removed the YAAC launcher but kept $(_apps_data_dir)/apps/yaac. Delete it yourself if you don't need it."
 }
 
-# === SDR++ / CHIRP / qdmr ===
+# === SDR++ / qdmr ===
 # Generic methods; nothing to override.
+
+# === CHIRP ===
+# The Flathub CHIRP (CHIRP-next) replaced Linux Mint's old apt package. If an earlier
+# run of this installer added the apt package, it is left installed (it may hold your
+# habits and menu entry) and you are told how to remove it; it is dropped from our
+# record so removing CHIRP later takes only the Flatpak.
+_chirp_forget_apt() {
+  local f
+  _CHIRP_HAD_APT=0
+  f="$(_m_pkgs_file chirp)"
+  if [ -s "$f" ] && grep -qxF chirp "$f"; then
+    if ! { grep -vxF chirp "$f" > "$f.tmp" || [ ! -s "$f.tmp" ]; } || ! mv -f "$f.tmp" "$f"; then
+      rm -f "$f.tmp"
+      method_fail unknown "Could not update $f. Check free disk space and retry."
+      return 1
+    fi
+    [ -s "$f" ] || rm -f "$f"
+    _CHIRP_HAD_APT=1
+    if _m_pkg_installed chirp; then
+      ui_note "CHIRP now comes from Flathub (the newest version). The older Linux Mint CHIRP this installer added earlier is still installed, so you may see CHIRP twice in the menu. Remove the old one with: sudo apt remove chirp"
+    fi
+  fi
+}
+
+chirp::install() { _chirp_forget_apt || return 1; m_flatpak_install chirp; }
+
+# Also run on remove: someone who upgraded amrron and removes CHIRP without reinstalling
+# it still has only the old apt line in the record.
+chirp::remove() {
+  _chirp_forget_apt || return 1
+  # Only the old apt package was ours (now explained): no Flatpak of ours to remove.
+  if [ "$_CHIRP_HAD_APT" = 1 ] && [ ! -s "$(_m_pkgs_file chirp)" ]; then return 0; fi
+  m_flatpak_remove chirp
+}
 
 # === VOACAP (voacapl) ===
 # After install, create your personal ~/itshfbc data folder (once; it is never
@@ -1128,8 +1376,182 @@ voacapl::configure() {
     || { method_fail dependency "voacapl installed, but 'makeitshfbc' (which creates ~/itshfbc) failed. Run 'makeitshfbc' yourself and check the log (latest.log)."; return 1; }
 }
 
-# === PythonProp / Reticulum / NomadNet ===
+# === PythonProp / NomadNet ===
 # Generic methods; nothing to override.
+
+# === Reticulum ===
+# Setup step, adapted from AmRRON's setup script (GPL-3.0):
+#   - ~/.reticulum/config is created if missing (local AutoInterface). An existing
+#     config is kept; only interface blocks it lacks are added.
+#   - AmRRONNet (AmRRON's Reticulum hub) is added only when you have stored its network
+#     name and passphrase with 'amrron user --set-amrronnet'. Those two values are
+#     AmRRON's to hand out, so they are never written into this project; the hub
+#     address is the one in AmRRON's public setup script.
+#   - The ratspeak.org community hubs Ruby and Emerald are added switched OFF (they
+#     connect over the internet); change their interface_enabled to true to use them.
+#   - rnsd runs as the user service amrron-rnsd, so every Reticulum app shares one
+#     instance. An rnsd.service made by AmRRON's own script is left alone.
+_RNS_AMRRONNET_HOST=31.220.30.74
+_RNS_AMRRONNET_PORT=4242
+
+_rns_cfg() { printf '%s/.reticulum/config\n' "$HOME"; }
+
+# _rns_has_block <cfg> <name>: 0 when the config has a [[name]] interface.
+_rns_has_block() {
+  XX_RNS_N="$2" awk '{ l = $0; gsub(/^[ \t]+|[ \t]+$/, "", l) } l == "[[" ENVIRON["XX_RNS_N"] "]]" { f = 1 } END { exit !f }' "$1"
+}
+
+# _rns_block <name>: print one interface block (AmRRONNet reads the stored secrets).
+_rns_block() {
+  case "$1" in
+    AmRRONNet)
+      printf '\n  [[AmRRONNet]]\n    type = TCPClientInterface\n    interface_enabled = true\n    target_host = %s\n    target_port = %s\n    network_name = %s\n    passphrase = %s\n' \
+        "$_RNS_AMRRONNET_HOST" "$_RNS_AMRRONNET_PORT" "$(secret_get amrronnet_name)" "$(secret_get amrronnet_pass)" ;;
+    Ruby)
+      printf '\n  # ratspeak.org community hub (over the internet). To use it, change interface_enabled below to true.\n  [[Ruby]]\n    type = TCPClientInterface\n    interface_enabled = false\n    target_host = 1.ratspeak.org\n    target_port = 4141\n' ;;
+    Emerald)
+      printf '\n  # ratspeak.org community hub (over the internet). To use it, change interface_enabled below to true.\n  [[Emerald]]\n    type = TCPClientInterface\n    interface_enabled = false\n    target_host = 2.ratspeak.org\n    target_port = 4242\n' ;;
+  esac
+}
+
+# _rns_edit <cfg> <awk program> [awk -v args]: rewrite the config atomically (mode 600:
+# it may hold the AmRRONNet passphrase).
+_rns_edit() {
+  local cfg="$1" prog="$2" tmp
+  shift 2
+  tmp="$(umask 077; mktemp "$cfg.XXXXXX")" || { method_fail disk_full "Could not create a temporary file next to $cfg. Check free disk space."; return 1; }
+  if ! { awk "$@" "$prog" "$cfg" > "$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$cfg"; }; then
+    rm -f "$tmp"
+    method_fail disk_full "Could not update $cfg. Check free disk space and permissions on ~/.reticulum."
+    return 1
+  fi
+}
+
+# _rns_add_block <cfg> <name>: insert the block right after the [interfaces] line
+# (added at the end when the file has none), like AmRRON's script does.
+_rns_add_block() {
+  local cfg="$1" blk
+  blk="$(_rns_block "$2")" || return 1
+  if ! grep -q '^\[interfaces\][[:space:]]*$' "$cfg"; then
+    printf '\n[interfaces]\n' >> "$cfg" || { method_fail disk_full "Could not update $cfg. Check free disk space."; return 1; }
+  fi
+  XX_RNS_BLK="$blk" _rns_edit "$cfg" '
+    /^\[interfaces\][[:space:]]*$/ && !done { print; print ENVIRON["XX_RNS_BLK"]; done = 1; next } { print }'
+}
+
+# _rns_drop_block <cfg> <name>: remove the [[name]] block (up to the next [ or [[ line).
+# Blank and comment lines met while skipping are held back: if another [ or [[ line
+# follows, they belong to it and are printed before it.
+_rns_drop_block() {
+  XX_RNS_N="$2" _rns_edit "$1" '
+    { l = $0; gsub(/^[ \t]+|[ \t]+$/, "", l) }
+    l == "[[" ENVIRON["XX_RNS_N"] "]]" { skip = 1; held = ""; next }
+    skip && (l == "" || l ~ /^#/) { held = held $0 "\n"; next }
+    skip && l ~ /^\[/ { skip = 0; printf "%s", held; held = "" }
+    skip { held = ""; next }
+    { print }
+    END { if (skip) printf "%s", held }'
+}
+
+# _rns_have_amrronnet: 0 when both AmRRONNet secrets are stored.
+_rns_have_amrronnet() { secret_get amrronnet_name >/dev/null 2>&1 && secret_get amrronnet_pass >/dev/null 2>&1; }
+
+# reticulum_write_config: create or complete ~/.reticulum/config (see the banner above).
+reticulum_write_config() {
+  local cfg b
+  cfg="$(_rns_cfg)"
+  if [ ! -f "$cfg" ]; then
+    if ! { mkdir -p "$(dirname "$cfg")" && (umask 077; printf '%s\n' \
+        '# Reticulum settings, first written by amrron. Edit freely: amrron only ever adds' \
+        '# interface blocks that are missing, it never changes the ones you have.' \
+        '[reticulum]' '  enable_transport = No' '  share_instance = Yes' '  shared_instance_port = 37428' \
+        '  instance_name = default' '' '[logging]' '  loglevel = 4' '' '[interfaces]' '' \
+        '  [[Default Interface]]' '    type = AutoInterface' '    interface_enabled = true' > "$cfg"); }; then
+      method_fail disk_full "Could not create $cfg. Check free disk space and permissions on your home folder."
+      return 1
+    fi
+  fi
+  for b in Emerald Ruby; do
+    _rns_has_block "$cfg" "$b" || _rns_add_block "$cfg" "$b" || return 1
+  done
+  if _rns_have_amrronnet; then
+    _rns_has_block "$cfg" AmRRONNet || _rns_add_block "$cfg" AmRRONNet || return 1
+  elif ! _rns_has_block "$cfg" AmRRONNet; then
+    ui_note "Reticulum: to join AmRRONNet (AmRRON's Reticulum hub), get its network name and passphrase from AmRRON, then run: $XX_PREFIX user --set-amrronnet"
+  fi
+}
+
+reticulum::configure() {
+  local dir
+  reticulum_write_config || return 1
+  dir="$(_apps_unit_dir)"
+  if [ -e "$dir/rnsd.service" ] || [ -e /etc/systemd/system/rnsd.service ]; then
+    ui_note "Reticulum: an rnsd.service from another setup script already runs rnsd, so it was left as it is and amrron-rnsd was not added."
+    return 0
+  fi
+  # pipx puts rnsd in ~/.local/bin unless PIPX_BIN_DIR says otherwise (AmRRON's script
+  # looks it up the same way).
+  # shellcheck disable=SC2034  # read by template_render (indirect expansion)
+  XX_RNSD_BIN="$(command -v rnsd)" || XX_RNSD_BIN=""
+  if [ -z "$XX_RNSD_BIN" ] && [ -x "$HOME/.local/bin/rnsd" ]; then XX_RNSD_BIN="$HOME/.local/bin/rnsd"; fi
+  if [ -z "$XX_RNSD_BIN" ]; then
+    XX_RNSD_BIN="$HOME/.local/bin/rnsd"
+    ui_note "Reticulum: rnsd was not found on your PATH, so the amrron-rnsd service expects it at $XX_RNSD_BIN. If it lives elsewhere, run: $XX_PREFIX setup --only reticulum"
+  fi
+  _apps_units_write amrron-rnsd.service || return 1
+  _apps_units_enable amrron-rnsd.service
+}
+
+reticulum::remove() {
+  _apps_units_remove amrron-rnsd.service || return 1
+  m_pipx_remove reticulum || return 1
+  [ ! -f "$(_rns_cfg)" ] || ui_note "Removed Reticulum, but kept your settings in $(_rns_cfg). Delete ~/.reticulum yourself if you don't need it."
+}
+
+# reticulum_set_amrronnet: ask (hidden input) for AmRRONNet's network name and
+# passphrase, store them with secret_set, and rewrite the AmRRONNet block. Enter skips.
+# Used by 'amrron user --set-amrronnet'.
+reticulum_set_amrronnet() {
+  local name pass err rc=0 v re='^[A-Za-z0-9._@+:/!%^&*()=?~ -]+$'
+  ui_note "AmRRONNet is AmRRON's Reticulum hub. Its network name and passphrase come from AmRRON (ask your AmRRON contact or see amrron.com); they are stored only on this computer, readable by you alone."
+  name="$(ui_input "AmRRONNet network name (hidden; press Enter to skip)" --password)" || name=""
+  if [ -z "$name" ]; then
+    ui_note "Skipped. Nothing was changed."
+    return 0
+  fi
+  pass="$(ui_input "AmRRONNet passphrase (hidden)" --password)" || pass=""
+  if [ -z "$pass" ]; then
+    ui_note "Skipped: no passphrase was typed, so nothing was saved."
+    return 0
+  fi
+  for v in "$name" "$pass"; do
+    if ! [[ "$v" =~ $re ]] || [[ "$v" == " "* || "$v" == *" " ]]; then
+      ui_fail "That value has a character Reticulum's settings file cannot hold (such as # , ' \" [ ]) or starts or ends with a space. Fix: type it exactly as AmRRON gave it; if it really has such a character, ask AmRRON."
+      return 1
+    fi
+  done
+  err="$(printf '%s\n' "$name" | XX_UI=plain secret_set amrronnet_name 2>&1 >/dev/null)" || rc=$?
+  [ "$rc" -ne 0 ] || err="$(printf '%s\n' "$pass" | XX_UI=plain secret_set amrronnet_pass 2>&1 >/dev/null)" || rc=$?
+  pass=""
+  if [ "$rc" -ne 0 ]; then
+    ui_fail "Could not save the AmRRONNet details (${err##*Error: }). Fix that, then run: $XX_PREFIX user --set-amrronnet"
+    return 1
+  fi
+  ui_ok "Saved the AmRRONNet network name and passphrase."
+  if [ -f "$(_rns_cfg)" ]; then
+    if ! { _rns_drop_block "$(_rns_cfg)" AmRRONNet && reticulum_write_config; }; then
+      ui_fail "Saved, but $(_rns_cfg) could not be updated (see the message above). Fix that, then run: $XX_PREFIX user --set-amrronnet"
+      return 1
+    fi
+    ui_ok "Added AmRRONNet to $(_rns_cfg)."
+    if _apps_session_ok && [ -e "$(_apps_unit_dir)/amrron-rnsd.service" ]; then
+      run_logged systemctl --user try-restart amrron-rnsd.service \
+        || ui_note "Restart Reticulum to use it: systemctl --user restart amrron-rnsd"
+    fi
+  else
+    ui_note "Reticulum is not set up yet; AmRRONNet is added when you install it: $XX_PREFIX setup --only reticulum"
+  fi
+}
 
 # === MeshChatX ===
 # MeshChatX converts old MeshChat data on first run, so copy it aside first.
@@ -1443,9 +1865,62 @@ uad-ng::remove() {
   rm -f "$HOME/.local/bin/uad-ng" "$HOME/.local/share/applications/uad-ng.desktop"
 }
 
+# === AmRRON reference library ===
+# Browser bookmarks to AmRRON's own pages (never copies of their PDFs), listed in
+# config/bookmarks-amrron.txt as Name|https address.
+_amrron_library_each() { # <function> : call it with url and name for every line
+  local f="$XX_REPO_DIR/config/bookmarks-amrron.txt" line name url
+  [ -f "$f" ] || { method_fail unsupported "The bookmark list $f is missing. Re-run the installer to restore it."; return 1; }
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    name="${line%%|*}"; url="${line#*|}"
+    [[ "$url" == https://* ]] || { log_warn "Skipped the bookmark line '$line' in $f (not an https address)."; continue; }
+    "$1" "$url" "$name" || return 1
+  done < "$f"
+}
+
+amrron-library::install() { _amrron_library_each _m_bm_add; }
+amrron-library::check() { _amrron_library_each _m_bm_has; }
+amrron-library::remove() { _amrron_library_each _m_bm_del; }
+
+# === AmRRON PGP key ===
+# AmRRON Actual (ECC), from amrron.com, pinned by SHA-256 AND by its full fingerprint
+# (computed from the downloaded key). Imported into your own GnuPG keyring (~/.gnupg),
+# which GPA and the Kleopatra Flatpak both use. Removing deletes it only if we added it.
+_AMRRON_KEY_FPR=77F888F3524F00C75FF9F91A8D518D7A50612239
+
+amrron-keys::install() {
+  local fprs
+  _m_fetch amrron-keys || return 1
+  fprs="$(_m_key_primary_fprs "$_M_FILE")" \
+    || { method_fail dependency "Could not read the AmRRON key file (is gnupg installed? try 'sudo apt install gnupg'). Details are in the log (latest.log)."; return 1; }
+  if [ "$fprs" != "$_AMRRON_KEY_FPR" ]; then
+    method_fail checksum "The AmRRON key from amrron.com is not the one we checked (fingerprint $_AMRRON_KEY_FPR), so it was not added. AmRRON may have changed its key: check amrron.com, and report this."
+    return 1
+  fi
+  if run_logged gpg --batch --list-keys "$_AMRRON_KEY_FPR"; then return 0; fi
+  run_logged gpg --batch --import "$_M_FILE" \
+    || { method_fail dependency "Could not add the AmRRON key to your keyring. Retry; details are in the log (latest.log)."; return 1; }
+  _m_pkgs_record amrron-keys "$_AMRRON_KEY_FPR"
+}
+
+amrron-keys::check() { run_logged gpg --batch --list-keys "$_AMRRON_KEY_FPR"; }
+
+amrron-keys::remove() {
+  local f
+  f="$(_m_pkgs_file amrron-keys)"
+  if [ ! -s "$f" ] || ! grep -qxF "$_AMRRON_KEY_FPR" "$f"; then
+    ui_note "The AmRRON key was already in your keyring before this installer, so it was left there."
+    return 0
+  fi
+  run_logged gpg --batch --yes --delete-keys "$_AMRRON_KEY_FPR" \
+    || { method_fail dependency "Could not delete the AmRRON key. Run: gpg --delete-keys $_AMRRON_KEY_FPR"; return 1; }
+  rm -f "$f" || log_warn "Could not delete $f; it is only a list and can be deleted by hand."
+}
+
 # === Everything else in the comms, security, utilities and desktop groups ===
 # Signal, Lynis (apt-repo), Session, SimpleX, LocalSend, PGPony, balenaEtcher, gum
 # (deb), ADAMANT, Tuta, Vicinae (AppImage), nmail (tarball), KeePassXC, Kleopatra
 # (flatpak), Thunderbird, GPA, GtkHash, Fail2ban, UFW, LibreOffice, audio tools,
-# ADB, jq (apt), Black Mail (bookmark), PFTE, CHIRP-next (manual): the generic
-# methods do everything; nothing to override.
+# ADB, jq, screen, Vim, FileZilla, speedtest-cli, Onboard (apt), Black Mail (bookmark),
+# PFTE (deb): the generic methods do everything; nothing to override.

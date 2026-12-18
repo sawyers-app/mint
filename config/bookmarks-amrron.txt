@@ -1,0 +1,10 @@
+# AmRRON reference library: browser bookmarks added by the amrron-library app.
+# One per line: Name|https address. Links only; never copy AmRRON's PDFs into this project.
+AmRRON Forms (comms and intel forms, flmsg forms)|https://amrron.com/amrron-forms/
+AmRRON Communications Resources (guides and how-tos)|https://amrron.com/communications-resources/
+AmRRON Digital Communications|https://amrron.com/communications-resources/digital-communications/
+AmRRON White Papers|https://amrron.com/tag/white-paper/
+AmRRON Regional and National Nets (schedule)|https://amrron.com/nets-regional-national/amrron-regionalnational-nets/
+AmCON level (AmRRON Communications Condition)|https://amrron.com/net-resourcestools/amcon-amrron-communications-condition-level-page/
+AmRRON PGP signatures (how to check signed traffic)|https://amrron.com/2023/05/21/authenticate-files-using-pgp-gpg-signed-certificates/
+Grid square map (ARRL)|https://www.arrl.org/grid-squares
