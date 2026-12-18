@@ -1,0 +1,8 @@
+# Apps whose install is smoke-tested in the container but whose runtime behaviour
+# cannot be fully checked there. Format: <id> | <reason>
+# Every app below DID install and pass its check; the gap is only what the check cannot see.
+fldigi, flrig, flmsg, flamp, flmsgviewer, commstat, commstatone, yaac, js8call, js8call-improved, wsjtx, sdrpp, garim, varim, arim, data2g, ragtime, meshchatx, qdmr, chirp, pythonprop | GUI programs: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+ardopcf, direwolf, mercury, modem73, pat | Need a sound card or radio to do anything; install and installed-check only.
+qttermtcp | 32-bit program: installed and its i386 Qt libraries resolved, but it was not started (no display).
+gps | gpsd/chrony services are not started in the container (no GPS device, no systemd).
+chirp | Installed from Linux Mint's apt package. The newer AppImage from archive.chirpmyradio.com could not be used: the site answers scripted downloads with a Cloudflare challenge (HTTP 403), so no checksum could be verified.

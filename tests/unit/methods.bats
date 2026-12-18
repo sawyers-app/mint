@@ -416,6 +416,30 @@ source_cat() {
   method_check hello
 }
 
+@test "source build refreshes the library cache with sudo ldconfig after stowing" {
+  source_cat
+  method_install hello
+  grep -qx 'sudo ldconfig' "$STUB_LOG"
+  # ldconfig must come after the stow call
+  stow_line="$(grep -n 'stow -d' "$STUB_LOG" | head -n 1 | cut -d: -f1)"
+  ld_line="$(grep -n '^sudo ldconfig' "$STUB_LOG" | head -n 1 | cut -d: -f1)"
+  [ "$ld_line" -gt "$stow_line" ]
+}
+
+@test "source build: a failing ldconfig is class build" {
+  source_cat
+  LDCONFIG_STUB_RC=1 run method_install hello
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = build ]
+}
+
+@test "source build: ldconfig is not run when the stow fails" {
+  source_cat
+  STOW_STUB_RC=1 run method_install hello
+  run grep -c 'ldconfig' "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
 @test "source build runs as the user, not through sudo" {
   source_cat '/usr/bin/id -u > "$HOME/build-uid"; mkdir -p "$DESTDIR$PREFIX"'
   method_install hello

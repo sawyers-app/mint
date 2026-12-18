@@ -624,6 +624,11 @@ m_source_install() {
     return 1
   fi
   rm -rf "$tmp"
+  # Libraries stowed into /usr/local/lib are only found once the linker cache is refreshed.
+  if ! run_logged sudo ldconfig; then
+    method_fail build "$(_m_name "$id") was installed, but 'sudo ldconfig' (which makes its libraries findable) failed. Run 'sudo ldconfig' yourself, then retry."
+    return 1
+  fi
 }
 
 # _m_source_deploy <staged-tree>: copy to the opt dir and stow it (journaled).
