@@ -1,0 +1,16 @@
+# Packages that match the telephony NAME guard in lib/android.sh (and_build_plan) but are
+# not part of calling, SIMs or emergency alerts, so the debloat step may remove them.
+# Only packages listed here, each with its reason, pass the guard. Reviewed against the
+# pinned UAD-NG list (commit 31e3dea4546c). Anything not listed stays on the phone.
+com.cnn.mobile.android.phone               # CNN news app ("phone" is part of its name)
+com.cnn.mobile.android.phone.edgepanel     # CNN edge panel (Samsung)
+com.duokan.phone.remotecontroller          # Xiaomi TV remote app
+com.duokan.phone.remotecontroller.peel.plugin  # Peel plugin for that remote
+com.eamobile.sims3_carrier                 # The Sims 3 game ("sims" matches "ims")
+com.youku.phone                            # Youku video app
+com.sony.tvsideview.phone                  # Sony TV remote app
+com.sec.yosemite.phone                     # Samsung WatchON (discontinued TV guide)
+com.motorola.vzw.phone.extensions          # Verizon wallpapers on Moto, not the dialer
+com.google.android.apps.hangoutsdialer     # Hangouts VoIP dialer, discontinued; not the phone app
+com.sec.imslogger                          # IMS debug logger, logging only (has a known security flaw)
+com.samsung.slsi.telephony.silentlogging   # hidden network logging, not in the call path

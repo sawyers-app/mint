@@ -9,7 +9,7 @@ setup() {
   export XX_UI=plain
   export XX_REPO_DIR="$REPO_ROOT"
   export XX_ANDROID_WAIT=0
-  export XX_ANDROID_UAD_SHA256=2b38abb23d758565285cf6afbddd764f8bca4ad4396288ad1ecc02270401b4e2
+  export XX_ANDROID_UAD_SHA256=7b71ca8c2089f67f3d13ef1da4d3c90d97be4862bb2406eecf33aa262e671ad0
   export XX_ANDROID_OBTAINIUM_SHA256=391de658663d796bd91429207f95d38b4f2e997d847e85df89de346173d1b937
   export DPKG_STUB_INSTALLED="adb android-sdk-platform-tools-common qrencode"
   P="$BATS_TEST_TMPDIR/phone"
@@ -17,6 +17,12 @@ setup() {
   ST="$(sdir STUB0001)"
   FILES="$BATS_TEST_TMPDIR/Android"
   mkdir -p "$FILES"
+  # The stub apksigner prints a 5a5a… certificate: pin that here; tests of the real pins unset these.
+  export XX_ANDROID_ATAK_CERT=5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+  export XX_ANDROID_PLUGIN_CERT=$XX_ANDROID_ATAK_CERT
+  # An empty plugin list unless a test writes one (the real list would download seven APKs).
+  export XX_ANDROID_PLUGINS="$BATS_TEST_TMPDIR/plugins.tsv"
+  : > "$XX_ANDROID_PLUGINS"
 }
 
 android() { "$REPO_ROOT/bin/dispatch" android "$@"; }
@@ -68,7 +74,7 @@ snapshot() { run -0 android --step snapshot; }
 @test "summary line 2 starts with a capital letter and help lists the options" {
   sed -n 2p "$REPO_ROOT/cmd/android.sh" | grep -Eq '^# summary: [A-Z]'
   run -0 android --help
-  for o in --step --serial --restore --dry-run --force-model --presets --files --include-secrets --status; do
+  for o in --step --serial --restore --dry-run --presets --files --include-secrets --status; do
     [[ "$output" == *"$o"* ]]
   done
 }
@@ -286,21 +292,36 @@ snapshot() { run -0 android --step snapshot; }
 
 # --- debloat ----------------------------------------------------------------------
 
-@test "debloat: unknown phone model is refused with a clear message; rest of the guide unaffected" {
+@test "debloat: an untested model gets the generic profile: plain warning, no model lists" {
   unknown_phone
   snapshot
-  run -1 android --step debloat --dry-run
-  [[ "$output" == *"Pixel 9"* ]]
-  [[ "$output" == *"--force-model"* ]]
-  run -1 grep -q 'pm uninstall' "$STUB_LOG"
+  run -0 android --step debloat --dry-run
+  [[ "$output" == *"This phone model hasn't been tested with amrron. The same safety checks apply and everything can be restored with 'amrron android --restore --all'."* ]]
+  inplan com.motorola.bloat.rec
+  run -1 inplan com.huub.tiger
 }
 
-@test "debloat: --force-model lets an unknown phone through (UAD-NG lists only)" {
+@test "debloat: an untested model needs one extra yes; a no there removes nothing" {
   unknown_phone
-  snapshot
-  run -0 android --step debloat --dry-run --force-model
-  [[ "$output" == *"com.motorola.bloat.rec"* ]]
-  [[ "$output" != *"com.huub.tiger"* ]]
+  ready
+  run -0 android --step debloat < <(printf 'y\nn\n')
+  run -1 grep -q 'pm uninstall -k' "$STUB_LOG"
+  run -0 android --step debloat < <(printf 'y\ny\n')
+  grep -q 'pm uninstall -k' "$STUB_LOG"
+}
+
+@test "debloat: a tested model gets its own lists and no untested warning or extra question" {
+  moto_phone
+  ready
+  run -0 android --step debloat < <(printf 'y\n')
+  [[ "$output" != *"hasn't been tested"* ]]
+  grep -q '^com.huub.tiger'$'\t''AmRRON list' "$ST/removed.tsv"
+}
+
+@test "--force-model is gone: every phone gets the full flow" {
+  run -2 android --force-model
+  run -0 android --help
+  [[ "$output" != *"--force-model"* ]]
 }
 
 @test "debloat --dry-run: exact plan = UAD Recommended+Advanced + AmRRON list, minus protected; nothing removed" {
@@ -458,14 +479,12 @@ snapshot() { run -0 android --step snapshot; }
   moto_phone
   printf 'x' > "$FILES/ATAK-CIV-5.4.0-civ-release.apk"
   mkdir -p "$FILES/ATAK Plugins" "$FILES/KML" "$FILES/Map Sources"
-  printf 'x' > "$FILES/ATAK Plugins/plugin one.apk"
   printf 'x' > "$FILES/KML/Roundabouts (ID).kml"
   printf 'x' > "$FILES/KML/States.zip"
   printf 'x' > "$FILES/Map Sources/esri.xml"
   printf 'ATAK-CIV-5.4.0-civ-release.apk\tcom.atakmap.app.civ\n' > "$P/apkmap"
   run -0 android --step atak --files "$FILES" < /dev/null
   grep -q 'install -r .*ATAK-CIV-5.4.0-civ-release.apk' "$STUB_LOG"
-  grep -q 'install -r .*plugin one.apk' "$STUB_LOG"
   grep -qx '/sdcard/atak/overlays/Roundabouts (ID).kml' "$P/pushed"
   grep -qx '/sdcard/atak/imagery/mobile/mapsources/esri.xml' "$P/pushed"
   grep -qx '/sdcard/Download/amrron-atak/States.zip' "$P/pushed"
@@ -568,34 +587,6 @@ atak_on_phone() {  # <versionName>
   printf '%s\n' "$1" > "$P/atakver"
 }
 
-@test "atak: ATAK 5.6 and a yes -> pinned UV-CORE plugin downloaded from GitHub and installed" {
-  atak_on_phone 5.6.0.12
-  export XX_ANDROID_UVCORE_SHA256="$(sha256sum "$REPO_ROOT/tests/fixtures/uvpro-tpc-3.0.2-5.6.0.apk" | cut -d' ' -f1)"
-  run -0 android --step atak --files "$FILES" < <(printf 'y\n')
-  grep -q 'curl .*https://github.com/atakmaps/TAK-UV-CORE/releases/download/v3.0.2/uvpro-tpc-3.0.2-5.6.0.apk' "$STUB_LOG"
-  grep -q 'install -r .*uvpro-tpc-3.0.2-5.6.0.apk' "$STUB_LOG"
-}
-
-@test "atak: UV-CORE answer no -> nothing downloaded" {
-  atak_on_phone 5.6.0.12
-  run -0 android --step atak --files "$FILES" < <(printf 'n\n')
-  run -1 grep -q 'TAK-UV-CORE' "$STUB_LOG"
-}
-
-@test "atak: ATAK that is not 5.6 -> UV-CORE is not offered, and the note says why" {
-  atak_on_phone 5.4.0.21
-  run -0 android --step atak --files "$FILES" < <(printf 'y\n')
-  [[ "$output" == *"5.6"* ]]
-  run -1 grep -q 'TAK-UV-CORE' "$STUB_LOG"
-}
-
-@test "atak: UV-CORE checksum mismatch -> plugin not installed, step reports it" {
-  atak_on_phone 5.6.0.12
-  export XX_ANDROID_UVCORE_SHA256=0000000000000000000000000000000000000000000000000000000000000000
-  run -1 android --step atak --files "$FILES" < <(printf 'y\n')
-  run -1 grep -q 'install -r .*uvpro' "$STUB_LOG"
-}
-
 @test "atak: report forms in 'ATAK Forms' go to ATAK's report templates folder" {
   atak_on_phone 5.4.0.21
   mkdir -p "$FILES/ATAK Forms"
@@ -692,13 +683,13 @@ atak_apk() {
   run -1 inplan com.google.android.dialer
 }
 
-@test "C1: the dialer is read live: a different dialer app is protected, the stock one goes" {
+@test "C1: the dialer is read live: a different dialer app is protected (the stock one is kept by its name)" {
   moto_phone
   printf 'com.other.home\n' > "$P/dialer"
   ready
   run -0 android --step debloat --dry-run
   run -1 inplan com.other.home
-  inplan com.google.android.dialer
+  run -1 inplan com.google.android.dialer
 }
 
 @test "C1: the dialer cannot be read -> debloat stops, nothing removed" {
@@ -825,19 +816,6 @@ atak_apk() {
   [[ "$output" == *"--step dpc"* ]]
 }
 
-@test "I6: every plugin APK is signature-checked and its certificate recorded; a bad one is not installed" {
-  atak_on_phone 5.4.0.21
-  mkdir -p "$FILES/ATAK Plugins"
-  printf 'x' > "$FILES/ATAK Plugins/good.apk"
-  run -0 android --step atak --files "$FILES" < /dev/null
-  grep -q 'apksigner verify --print-certs .*good.apk' "$STUB_LOG"
-  grep -q 'good.apk' "$ST/plugin-certs.txt"
-  export APKSIGNER_STUB_RC=1
-  : > "$STUB_LOG"
-  run -1 android --step atak --files "$FILES" < /dev/null
-  run -1 grep -q 'install -r .*good.apk' "$STUB_LOG"
-}
-
 @test "I6: a pinned ATAK certificate that does not match refuses the APK" {
   atak_apk
   export XX_ANDROID_ATAK_CERT=1111111111111111111111111111111111111111111111111111111111111111
@@ -857,7 +835,9 @@ atak_apk() {
 @test "M2: the Play services warning shows only when Play services or the Play Store are in the plan" {
   unknown_phone
   ready
-  run -0 android --step debloat --dry-run --force-model
+  printf '%s\n' com.google.android.gms com.android.vending > "$BATS_TEST_TMPDIR/g"
+  grep -vxFf "$BATS_TEST_TMPDIR/g" "$P/packages" > "$P/p2"; mv "$P/p2" "$P/packages"
+  run -0 android --step debloat --dry-run
   [[ "$output" != *"Play services"* ]]
 }
 
@@ -879,4 +859,282 @@ atak_apk() {
   [[ "$output" == *"reset"* ]]
   [ ! -s "$ST/removed.tsv" ]
   ls -d "$ST".old-* >/dev/null
+}
+
+# --- re-review fixes ------------------------------------------------------------------
+
+bulk() { local i; for i in $(seq -w 1 30); do printf 'com.motorola.bulk.p%s\n' "$i"; done; }
+
+@test "NEW-1: more than one batch (30+ apps): every batch runs, not just the first" {
+  moto_phone
+  bulk >> "$P/packages"; bulk >> "$P/system"
+  ready
+  run -0 android --step debloat < <(printf 'y\n')
+  for p in $(bulk); do
+    run -1 grep -qx "$p" "$P/packages"
+    grep -q "^$p"$'\t' "$ST/removed.tsv"
+  done
+  grep -qx debloat "$ST/steps"
+}
+
+@test "NEW-1: two non-system apps: both APKs are saved before removal" {
+  moto_phone
+  printf '%s\n' com.user.preload com.user.preload2 >> "$P/packages"
+  ready
+  run -0 android --step debloat < <(printf 'y\n')
+  [ -f "$ST/apks/com.user.preload/base.apk" ]
+  [ -f "$ST/apks/com.user.preload2/base.apk" ]
+  [[ "$output" != *"cannot be undone"* ]]
+}
+
+@test "C1: carrier services and the other IMS pieces the re-review named are never removed" {
+  moto_phone
+  printf '%s\n' com.motorola.carrierconfig >> "$P/packages"
+  ready
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.motorola.carrierconfig
+  for p in com.motorola.carrierconfig com.samsung.advp.imssettings com.samsung.ims.smk \
+      com.shannon.qualifiednetworksservice vendor.qti.imsdatachannel vendor.qti.iwlan com.mediatek.gba \
+      com.android.carrierconfig.overlay.common com.android.phone.auto_generated_characteristics_rro \
+      com.android.providers.telephony.auto_generated_characteristics_rro com.android.phone.overlay.motcommon \
+      com.android.stk; do
+    grep -q "^$p[[:space:]]" "$REPO_ROOT/config/android/protected.list"
+  done
+}
+
+@test "C1: name guard: a telephony-looking package is kept unless the allow-list names it" {
+  moto_phone
+  printf '%s\n' com.vendor.telephony.thing com.cnn.mobile.android.phone >> "$P/packages"
+  ready
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.vendor.telephony.thing
+  inplan com.cnn.mobile.android.phone
+}
+
+@test "C1: every allow-list entry gives a reason" {
+  while IFS= read -r l; do
+    case "$l" in ''|'#'*) continue ;; esac
+    [[ "$l" =~ ^[A-Za-z0-9._]+[[:space:]]+#\ .+ ]]
+  done < "$REPO_ROOT/config/android/telephony-allow.list"
+}
+
+@test "C1: an empty or not-installed dialer answer refuses" {
+  moto_phone
+  ready
+  : > "$P/dialer"
+  run -1 android --step debloat --dry-run
+  [[ "$output" == *"dialer"* ]]
+  printf 'com.not.on.phone\n' > "$P/dialer"
+  run -1 android --step debloat --dry-run
+  [[ "$output" == *"dialer"* ]]
+}
+
+@test "C1: with Play services in the plan, the screen says 911 loses the phone's GPS location" {
+  moto_phone
+  ready
+  run -0 android --step debloat --dry-run
+  [[ "$output" == *"Emergency Location Service"* ]]
+}
+
+@test "I2: re-running debloat after a lost phone keeps the lost batch restorable" {
+  moto_phone
+  ready
+  export ADB_STUB_BATCH_DIE_AFTER=1 ADB_STUB_GO_OFFLINE=1
+  run -1 android --step debloat < <(printf 'y\n')
+  [ -s "$ST/inflight.tsv" ]
+  first="$(head -n 1 "$P/removed")"
+  rm -f "$P/offline"; unset ADB_STUB_BATCH_DIE_AFTER ADB_STUB_GO_OFFLINE
+  run -0 android --step debloat < <(printf 'y\n')
+  grep -q "^$first"$'\t' "$ST/removed.tsv"
+  run -0 android --restore --all
+  grep -qx "$first" "$P/packages"
+}
+
+@test "I3: an old saved APK folder is emptied before saving again" {
+  moto_phone
+  printf 'com.user.preload\n' >> "$P/packages"
+  ready
+  mkdir -p "$ST/apks/com.user.preload"; printf 'old' > "$ST/apks/com.user.preload/split_old.apk"
+  run -0 android --step debloat < <(printf 'y\n')
+  [ ! -e "$ST/apks/com.user.preload/split_old.apk" ]
+  [ -f "$ST/apks/com.user.preload/base.apk" ]
+}
+
+@test "I3: the APK folder cannot be written -> stops, nothing removed" {
+  moto_phone
+  printf 'com.user.preload\n' >> "$P/packages"
+  ready
+  printf 'x' > "$ST/apks"
+  run -1 android --step debloat < <(printf 'y\ny\n')
+  run -1 grep -q 'pm uninstall -k' "$STUB_LOG"
+}
+
+# --- pinned ATAK-CIV certificate and the pinned plugin list ------------------------------
+
+UVFIX=7b93e8254a0a187a2626f16e84aab70e06a22657371afa713c8a34cb4142022d
+UVURL=https://github.com/atakmaps/TAK-UV-CORE/releases/download/v3.0.2/uvpro-tpc-3.0.2-5.6.0.apk
+
+# plugin_row <name> <file> <url> <sha256> <package>: add a row (built for ATAK 5.6.0).
+plugin_row() { printf '%s\t%s\t%s\t%s\t%s\t5.6.0\n' "$@" >> "$XX_ANDROID_PLUGINS"; }
+
+# local_plugin <file> <package>: a plugin APK in "ATAK Plugins", pinned by its sha256.
+local_plugin() {
+  mkdir -p "$FILES/ATAK Plugins"
+  printf 'plugin %s\n' "$1" > "$FILES/ATAK Plugins/$1"
+  plugin_row "${1%%.apk}" "$1" "https://github.com/example/$1" "$(sha256sum "$FILES/ATAK Plugins/$1" | cut -d' ' -f1)" "$2"
+  printf '%s\t%s\n' "$1" "$2" >> "$P/apkmap"
+}
+
+@test "ATAK pin: the default is the ATAK Development Group certificate; another one is refused" {
+  grep -q '94cf4bac08acfd8a90ddfce88f5772215ae0639833d5dd8bfe3fd6819c8961da' "$REPO_ROOT/lib/android.sh"
+  grep -q 'c0e15e42bcaf34ba09eb57ec687a587502a2d44f' "$REPO_ROOT/lib/android.sh"
+  atak_apk
+  unset XX_ANDROID_ATAK_CERT
+  run -1 android --step atak --files "$FILES" < /dev/null
+  [[ "$output" == *"does not match"* ]]
+  run -1 grep -q 'install -r .*ATAK-CIV' "$STUB_LOG"
+}
+
+@test "plugins: the shipped list pins all seven plugins (https, sha256, package, ATAK 5.6.0) and their signer" {
+  grep -q 'f24a38057275fcecf67be975ab803d12f75dc23581bef69cba9eb03a15bb8c17' "$REPO_ROOT/lib/android.sh"
+  t="$REPO_ROOT/config/android/atak-plugins.tsv"
+  [ "$(grep -vc '^#' "$t")" -eq 7 ]
+  for p in com.atakmap.android.tfr.plugin com.atakmap.android.quicksearch.plugin com.atakmap.android.ghostmaps.plugin \
+      com.atakmap.android.illum.plugin com.atakmap.android.blast.plugin com.atakmap.android.haztak.plugin com.uvpro.plugin; do
+    grep -v '^#' "$t" | awk -F'\t' -v p="$p" '$5 == p && $3 ~ /^https:\/\/github\.com\// && $4 ~ /^[0-9a-f]{64}$/ && $6 == "5.6.0" { f = 1 } END { exit !f }'
+  done
+}
+
+@test "plugins: a local plugin that matches its pins is installed and its certificate recorded" {
+  atak_on_phone 5.6.0.18
+  local_plugin ATAK-Plugin-TFR-1.1--5.6.0-civ-release.apk com.atakmap.android.tfr.plugin
+  run -0 android --step atak --files "$FILES" < /dev/null
+  grep -q 'install -r .*ATAK-Plugin-TFR-1.1--5.6.0-civ-release.apk' "$STUB_LOG"
+  run -1 grep -q 'curl .*example' "$STUB_LOG"
+  grep -q 'ATAK-Plugin-TFR' "$ST/plugin-certs.txt"
+  grep -qx com.atakmap.android.tfr.plugin "$P/packages"
+}
+
+@test "plugins: a plugin missing locally is downloaded from its release URL and checked" {
+  atak_on_phone 5.6.0.18
+  plugin_row TAK-UV-CORE uvpro-tpc-3.0.2-5.6.0.apk "$UVURL" "$UVFIX" com.uvpro.plugin
+  printf 'uvpro-tpc-3.0.2-5.6.0.apk\tcom.uvpro.plugin\n' >> "$P/apkmap"
+  run -0 android --step atak --files "$FILES" < /dev/null
+  grep -q "curl .*$UVURL" "$STUB_LOG"
+  grep -q 'install -r .*uvpro-tpc-3.0.2-5.6.0.apk' "$STUB_LOG"
+}
+
+@test "plugins: a local file that does not match its sha256 is not installed" {
+  atak_on_phone 5.6.0.18
+  local_plugin ATAK-Plugin-Blast-1.2--5.6.0-civ-release.apk com.atakmap.android.blast.plugin
+  printf 'tampered\n' >> "$FILES/ATAK Plugins/ATAK-Plugin-Blast-1.2--5.6.0-civ-release.apk"
+  run -1 android --step atak --files "$FILES" < /dev/null
+  run -1 grep -q 'install -r .*Blast' "$STUB_LOG"
+}
+
+@test "plugins: a different signing certificate is refused" {
+  atak_on_phone 5.6.0.18
+  local_plugin ATAK-Plugin-Illum-1.1.1--5.6.0-civ-release.apk com.atakmap.android.illum.plugin
+  export XX_ANDROID_PLUGIN_CERT=1111111111111111111111111111111111111111111111111111111111111111
+  run -1 android --step atak --files "$FILES" < /dev/null
+  [[ "$output" == *"does not match"* ]]
+  run -1 grep -q 'install -r .*Illum' "$STUB_LOG"
+}
+
+@test "plugins: an ATAK other than 5.6.0 -> plugins skipped with a note saying why" {
+  atak_on_phone 5.7.0.3
+  local_plugin ATAK-Plugin-HazTak-1.0--5.6.0-civ-release.apk com.atakmap.android.haztak.plugin
+  run -0 android --step atak --files "$FILES" < /dev/null
+  [[ "$output" == *"5.6.0"* ]]
+  [[ "$output" == *"5.7.0.3"* ]]
+  run -1 grep -q 'install -r .*HazTak' "$STUB_LOG"
+}
+
+@test "plugins: an APK in 'ATAK Plugins' that is not on the pinned list is not installed" {
+  atak_on_phone 5.6.0.18
+  mkdir -p "$FILES/ATAK Plugins"
+  printf 'x' > "$FILES/ATAK Plugins/random.apk"
+  run -0 android --step atak --files "$FILES" < /dev/null
+  [[ "$output" == *"random.apk"* ]]
+  run -1 grep -q 'install -r .*random.apk' "$STUB_LOG"
+}
+
+@test "finish: the checklist says ATAK updates through Aurora and a 5.7 update breaks the plugins" {
+  moto_phone
+  run -0 android --step finish < <(printf 'n\n')
+  [[ "$output" == *"Aurora"* ]]
+  [[ "$output" == *"5.7"* ]]
+}
+
+# --- everything Google goes (maintainer's decision), except what Android needs ----------
+
+@test "google: every installed com.google.* app, GSF and the Play Store are in the plan" {
+  moto_phone
+  printf '%s\n' com.google.android.youtube com.google.android.apps.photos com.google.android.gsf >> "$P/packages"
+  ready
+  run -0 android --step debloat --dry-run
+  for p in com.google.android.youtube com.google.android.apps.photos com.google.android.gsf com.google.android.gms com.android.vending; do
+    inplan "$p"
+  done
+  grep -q '^com.google.android.youtube'$'\t''Google' "$ST/plan.tsv"
+}
+
+@test "google: system modules, the live WebView, IMS and the active dialer stay" {
+  moto_phone
+  printf '%s\n' com.google.android.permissioncontroller com.google.android.ext.services com.google.android.webview \
+    com.google.android.ims com.google.android.foo.mod com.google.android.modulemetadata >> "$P/packages"
+  printf 'com.google.android.foo.mod\n' > "$P/apexpkgs"
+  ready
+  run -0 android --step debloat --dry-run
+  for p in com.google.android.permissioncontroller com.google.android.ext.services com.google.android.webview \
+      com.google.android.ims com.google.android.dialer com.google.android.foo.mod com.google.android.modulemetadata; do
+    run -1 inplan "$p"
+  done
+}
+
+@test "google: the module list cannot be read -> debloat refuses" {
+  moto_phone
+  ready
+  export ADB_STUB_FAIL_CMD='*packages -f*'
+  run -1 android --step debloat --dry-run
+  [[ "$output" == *"Fix:"* ]]
+}
+
+@test "google: Gboard stays while it is the keyboard, goes once another keyboard is the default" {
+  moto_phone
+  ready
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.google.android.inputmethod.latin
+  printf 'helium314.keyboard\n' >> "$P/packages"
+  sed -i 's|default_input_method=.*|default_input_method=helium314.keyboard/.LatinIME|' "$P/settings"
+  printf '%s\n' helium314.keyboard/.LatinIME com.google.android.inputmethod.latin/.LatinIME > "$P/imes"
+  run -0 android --step debloat --dry-run
+  inplan com.google.android.inputmethod.latin
+  run -1 inplan helium314.keyboard
+}
+
+@test "google: the plan screen spells out what removing Play services means" {
+  moto_phone
+  ready
+  run -0 android --step debloat --dry-run
+  [[ "$output" == *"Removing Google Play services: no Google account, no Play Store, no push notifications for apps that rely on Google; 911 still connects but won't send your GPS location (Emergency Location Service). Aurora Store, F-Droid and ATAK keep working."* ]]
+}
+
+@test "reset: untested phones get brand steps (Pixel) or the maker's recovery steps" {
+  run -0 android --step reset < <(printf '7\n')
+  [[ "$output" == *"Fastboot"* ]]
+  run -0 android --step reset < <(printf '8\n')
+  [[ "$output" == *"recovery steps"* ]]
+  [[ "$output" != *"Samsung only opens recovery"* ]]
+}
+
+@test "google: the default SMS app (texts to 911) stays even when it is Google Messages" {
+  moto_phone
+  printf 'com.google.android.apps.messaging\n' >> "$P/packages"
+  printf 'com.google.android.apps.messaging\n' > "$P/sms"
+  ready
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.google.android.apps.messaging
+  export ADB_STUB_FAIL_CMD='*role.SMS*'
+  run -1 android --step debloat --dry-run
 }

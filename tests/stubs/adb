@@ -16,8 +16,10 @@
 #   homes      every package that answers HOME (default: home)
 #   imes       enabled keyboards, "pkg/class" lines for `ime list -s` (default: the default keyboard)
 #   dialer     the DIALER role holder and system dialer
+#   sms        the SMS role holder (default: none)
 #   webview    the current WebView package (default com.google.android.webview)
 #   apkmap     "<apk basename><TAB><package>" lines: which package `adb install` adds
+#   apexpkgs   packages `pm list packages -f` shows inside /apex/ (system modules)
 #   atakver    versionName `dumpsys package com.atakmap.app.civ` reports
 # Env: ADB_STUB_FAIL_PKGS (space list): pm uninstall -k fails for them.
 #      ADB_STUB_FAIL_CMD=<glob>: an `adb shell` whose command line matches fails (exit 255).
@@ -42,10 +44,11 @@ del() { grep -vxF -- "$2" "$P/$1" > "$P/$1.tmp"; mv "$P/$1.tmp" "$P/$1"; }
 setting() { sed -n "s/^$1 $2=//p" "$P/settings" | head -n 1; }
 
 list_packages() {
-  local flag="" filter="" src="$P/packages" p
+  local flag="" filter="" src="$P/packages" p paths=0
   while [ $# -gt 0 ]; do
     case "$1" in
       -s|-d|-e|-3) flag="$1" ;;
+      -f) paths=1 ;;
       --user) shift ;;
       -*) ;;
       *) filter="$1" ;;
@@ -60,7 +63,12 @@ list_packages() {
       -d) has disabled "$p" || continue ;;
       -e) has disabled "$p" && continue ;;
     esac
-    case "$p" in *"$filter"*) printf 'package:%s\n' "$p" ;; esac
+    case "$p" in *"$filter"*) ;; *) continue ;; esac
+    if [ "$paths" = 1 ]; then
+      # apexpkgs: packages that live inside an APEX (Android system modules)
+      if [ -f "$P/apexpkgs" ] && has apexpkgs "$p"; then printf 'package:/apex/com.android.mod/priv-app/%s/%s.apk=%s\n' "$p" "$p" "$p"
+      else printf 'package:/system/app/%s/%s.apk=%s\n' "$p" "$p" "$p"; fi
+    else printf 'package:%s\n' "$p"; fi
   done < "$src"
 }
 
@@ -108,6 +116,7 @@ one() {  # one shell command, as a word list
         *VIEW*) [ -f "$P/browser" ] && printf 'priority=0 preferredOrder=0 match=0x208000 specificIndex=-1 isDefault=true\n%s/.Browser\n' "$(cat "$P/browser")" ;;
       esac
       [ -f "$P/home" ] || [ -f "$P/browser" ] || echo "No activity found" ;;
+    "cmd role get-role-holders --user 0 android.app.role.SMS") [ ! -f "$P/sms" ] || cat "$P/sms" ;;
     "cmd role get-role-holders --user 0 android.app.role.DIALER"|"telecom get-system-dialer")
       [ ! -f "$P/dialer" ] || cat "$P/dialer" ;;
     "dumpsys webviewupdate")
@@ -157,6 +166,9 @@ case "$cmd" in
     mkdir -p "$P/fs$(dirname "$2")" && cp "$1" "$P/fs$2"
     echo "$1: 1 file pushed, 0 skipped." ;;
   shell)
+    # Real `adb shell` forwards this computer's stdin to the phone (that is what -n is for):
+    # drain it the same way, so a caller that forgets </dev/null loses its input here too.
+    [ -t 0 ] || cat > /dev/null
     [ ! -f "$P/offline" ] || { echo "error: device offline" >&2; exit 255; }
     # shellcheck disable=SC2053  # the pattern is a glob on purpose
     if [ -n "${ADB_STUB_FAIL_CMD:-}" ] && [[ "$*" == $ADB_STUB_FAIL_CMD ]]; then

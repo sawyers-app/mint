@@ -1,0 +1,11 @@
+# ATAK plugins `amrron android --step atak` installs. Tab-separated:
+# name	file in "ATAK Plugins"	release asset URL (used when the file is missing)	sha256	package	ATAK version it is built for (plugin-api com.atakmap.app@5.6.0.CIV)
+# All are signed with TAK's shared plugin key (AND_PLUGIN_CERT in lib/android.sh). Checked 2026-12-18.
+# TFR, Illum, Blast and HAZ declare no license: they are downloaded from their releases, never re-hosted.
+TFR-TAK	ATAK-Plugin-TFR-1.1--5.6.0-civ-release.apk	https://github.com/s2underground/TFR-TAK/releases/download/v1.1/ATAK-Plugin-TFR-1.1--5.6.0-civ-release.apk	f377fb26fdbe216e74fbaa5d89823587fe31b41cea867ddcbced24d8d10380e0	com.atakmap.android.tfr.plugin	5.6.0
+QuickSearch-TAK	ATAK-Plugin-QuickSearch-1.0--5.6.0-civ-release.apk	https://github.com/s2underground/QuickSearch-TAK/releases/download/v1.0/ATAK-Plugin-QuickSearch-1.0--5.6.0-civ-release.apk	a9b19c07ed07610c86f4e6a33e566196be118e5eb4dec36a6f1c77a1445f14de	com.atakmap.android.quicksearch.plugin	5.6.0
+GhostMaps-TAK	ATAK-Plugin-GhostMaps-1.0--5.6.0-civ-release.apk	https://github.com/s2underground/GhostMaps-TAK/releases/download/v1.0/ATAK-Plugin-GhostMaps-1.0--5.6.0-civ-release.apk	132e5aa0f2618948fe8413b6abb0c028bf8bfff4733ccff9eae71f90561bd6d4	com.atakmap.android.ghostmaps.plugin	5.6.0
+Illum-TAK	ATAK-Plugin-Illum-1.1.1--5.6.0-civ-release.apk	https://github.com/s2underground/Illum-TAK/releases/download/v1.1.1/ATAK-Plugin-Illum-1.1.1--5.6.0-civ-release.apk	07c001eb5c96cff259c527ff8061f5d5f44ace19c3a4746878e7b3639b389569	com.atakmap.android.illum.plugin	5.6.0
+Blast-TAK	ATAK-Plugin-Blast-1.2--5.6.0-civ-release.apk	https://github.com/s2underground/Blast-TAK/releases/download/v1.2/ATAK-Plugin-Blast-1.2--5.6.0-civ-release.apk	6b61c08fb10f0d946c29e3fd077ebbc5748a0a3bedd04c255410a82409558d5f	com.atakmap.android.blast.plugin	5.6.0
+HAZ-TAK	ATAK-Plugin-HazTak-1.0--5.6.0-civ-release.apk	https://github.com/s2underground/HAZ-TAK/releases/download/v1.0/ATAK-Plugin-HazTak-1.0--5.6.0-civ-release.apk	4aa90975963859791c70e2619de8a05f99c54de94e31351de3b263858ec700cb	com.atakmap.android.haztak.plugin	5.6.0
+TAK-UV-CORE	uvpro-tpc-3.0.2-5.6.0.apk	https://github.com/atakmaps/TAK-UV-CORE/releases/download/v3.0.2/uvpro-tpc-3.0.2-5.6.0.apk	d6a677f780aa4f62b5541b8ce3e7a80fc8246d426fdf40c8d3ab9f6241491b64	com.uvpro.plugin	5.6.0

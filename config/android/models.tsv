@@ -1,6 +1,7 @@
-# Phones `amrron android` knows. Read by lib/android.sh; lines starting with # are ignored.
+# Tested phone profiles for `amrron android`. Any other Android phone works too, with the
+# generic profile (UAD-NG Recommended + Advanced, everything Google, the same protections). Read by lib/android.sh; lines starting with # are ignored.
 # Columns (tab-separated):
-#   key      short id, used in file names and --force-model messages
+#   key      short id, used with --model
 #   brand    moto | samsung   (picks the reset and developer-options walkthrough)
 #   match    extended regex, case-insensitive, tested against each of the phone's
 #            ro.product.model, ro.boot.hardware.sku and ro.product.vendor.model values

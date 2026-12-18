@@ -4,6 +4,12 @@
 # Also protected automatically, on top of this list:
 #   - every enabled keyboard and every app that can be the home screen, read from the phone,
 #   - the phone (dialer) app and the system dialer, read from the phone (emergency calls),
+#   - the default text messaging app, read from the phone (texts to 911),
+#   - every package inside an APEX (Android system modules: `pm list packages -f` path /apex/),
+#   - Google-named parts of Android itself (AND_GOOGLE_SYSTEM in lib/android.sh: module APKs
+#     such as ext.services, modulemetadata, adservices, networkstack, permissioncontroller,
+#     documentsui, captiveportallogin, tethering, and *.resources / *.overlay / *.rro pieces),
+#   - Gboard while it is the default keyboard (it goes once another keyboard is the default),
 #   - the WebView the phone uses right now (some builds use Chrome),
 #   - anything UAD-NG says a package that stays on the phone needs,
 #   - every app installed after the starting state was saved (Obtainium, HeliBoard, ATAK...),
@@ -68,6 +74,21 @@ com.shannon.imsservice                     # IMS on Samsung Exynos/Shannon modem
 com.sec.ims.android                        # Samsung IMS
 com.sec.imsservice                         # Samsung IMS service
 com.samsung.commonimsservice               # Samsung common IMS service
+com.motorola.carrierconfig                 # Moto Carrier Services: "Needed for IMS, WiFi Calling" (UAD-NG: Advanced)
+com.samsung.advp.imssettings               # Samsung VoLTE settings (UAD-NG: "Needed for VoLTE")
+com.samsung.ims.smk                        # Samsung SimMobilityKit: VoLTE calling, IMS
+com.shannon.qualifiednetworksservice       # Exynos/Shannon: "Needed for RCS, IMS" (US A16 5G)
+vendor.qti.imsdatachannel                  # Qualcomm: "Needed for IMS"
+vendor.qti.iwlan                           # Qualcomm IWLAN: VoWiFi, 911 over Wi-Fi with no cell signal
+com.mediatek.gba                           # MediaTek IMS bootstrapping (GBA)
+com.android.carrierconfig.overlay.common   # overlay on carrierconfig (its neededBy is empty upstream)
+com.android.phone.auto_generated_characteristics_rro              # phone app config overlay
+com.android.providers.telephony.auto_generated_characteristics_rro  # telephony provider config overlay
+com.android.phone.overlay.motcommon        # Moto overlay on the phone app
+com.android.stk                            # SIM toolkit: some prepaid (Straight Talk) SIMs provision through it
+# Belt and braces: any other candidate whose NAME looks like telephony (ims, telephony,
+# carrierconfig, emergency, iwlan, dialer, cellbroadcast, euicc, ...) is also kept, unless
+# telephony-allow.list names it. See and_build_plan in lib/android.sh.
 
 # --- Setup and provisioning (the Straight Talk activation bypass) ---
 # The bypass finishes setup through Android's own QR provisioning. These packages run that

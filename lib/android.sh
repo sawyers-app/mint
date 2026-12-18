@@ -10,7 +10,8 @@
 #   build.txt model.txt   build fingerprint and model at the starting state
 #   packages-before.txt   packages for user 0 at the starting state (never overwritten)
 #   system-before.txt disabled-before.txt
-#   plan.tsv              the last debloat plan: package<TAB>reason
+#   plan.tsv              the last debloat plan: package<TAB>reason<TAB>system|user
+#   apks/<package>/       saved APKs of non-system apps in the plan (restore reinstalls them)
 #   inflight.tsv          the batch being removed right now (an interrupted run leaves it)
 #   removed.tsv           package<TAB>reason<TAB>was-disabled(0|1)<TAB>epoch: what undo restores
 #   keep.txt              packages brought back by name: later debloat runs leave them alone
@@ -38,17 +39,21 @@ AND_OBTAINIUM_PKG=dev.imranr.obtainium
 AND_TESTDPC_PKG=com.afwsamples.testdpc
 AND_TESTDPC_QR='{"android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME":"com.afwsamples.testdpc/com.afwsamples.testdpc.DeviceAdminReceiver","android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM":"gJD2YwtOiWJHkSMkkIfLRlj-quNqG1fb6v100QmzM9w=","android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION":"https://testdpc-latest-apk.appspot.com"}'
 AND_ATAK_PKG=com.atakmap.app.civ
-# TAK's published ATAK-CIV signing-certificate SHA-256. TAK publishes none that could be
-# found (2026-12), so it is empty: the certificate is shown and recorded, not matched.
-# Set XX_ANDROID_ATAK_CERT to pin one you trust.
-AND_ATAK_CERT=${XX_ANDROID_ATAK_CERT:-}
-# UV-CORE (github.com/atakmaps/TAK-UV-CORE): the ATAK plugin for the BTECH UV-PRO radio that
-# AmRRON uses. Optional; built for ATAK-CIV 5.6 only. Release APK pinned by tag and sha256.
-AND_UVCORE_VER=3.0.2
-AND_UVCORE_URL="https://github.com/atakmaps/TAK-UV-CORE/releases/download/v$AND_UVCORE_VER/uvpro-tpc-$AND_UVCORE_VER-5.6.0.apk"
-AND_UVCORE_SHA256="${XX_ANDROID_UVCORE_SHA256:-d6a677f780aa4f62b5541b8ce3e7a80fc8246d426fdf40c8d3ab9f6241491b64}"
-AND_UVCORE_PKG=com.uvpro.plugin
-AND_UVCORE_ATAK=5.6
+# ATAK-CIV signing certificate (SHA-256), signer "O=ATAK Development Group". Taken from the
+# 5.6.0.18 APK AmRRON distributes. Its SHA-1, c0e15e42bcaf34ba09eb57ec687a587502a2d44f, is
+# the signer fingerprint Exodus Privacy reports for the Google Play ATAK-CIV builds
+# (reports.exodus-privacy.eu.org/en/reports/488748/ and /420554/): the same key as Play,
+# which is also why Aurora Store can update it. A different certificate is refused.
+AND_ATAK_CERT=${XX_ANDROID_ATAK_CERT:-94cf4bac08acfd8a90ddfce88f5772215ae0639833d5dd8bfe3fd6819c8961da}
+# ATAK plugins: config/android/atak-plugins.tsv pins each one (release URL, sha256, package,
+# the ATAK version it is built for). Every one is signed with TAK's shared third-party key,
+# "CN=TAK Product Center ATAK Untrusted Plugin Release, O=TAK": certificate SHA-256 below.
+AND_PLUGIN_CERT=${XX_ANDROID_PLUGIN_CERT:-f24a38057275fcecf67be975ab803d12f75dc23581bef69cba9eb03a15bb8c17}
+AND_PLUGINS_TSV=${XX_ANDROID_PLUGINS:-}
+# Names that look like calling, SIM or emergency-alert parts (see and_build_plan).
+AND_TEL_GUARD='ims|telephony|carrierconfig|emergency|iwlan|qualifiednetworks|\.stk|simapp|simtoolkit|cellbroadcast|dialer|incallui|\.phone($|\.)|\.server\.telecom|euicc'
+# Google-named parts of Android itself (module APKs, their overlays and resources): kept.
+AND_GOOGLE_SYSTEM='^com\.google\.(mainline\.|android\.(overlay\.modules|.*\.module$|.*\.resources$|.*\.rro|.*\.overlay$|.*modulemetadata$|ext\.|.*networkstack|.*captiveportallogin$|.*tethering|.*permissioncontroller$|.*packageinstaller$|.*documentsui$|.*adservices|.*sdksandbox|.*ondevicepersonalization|.*federatedcompute|.*rkpdapp$|.*healthconnect|.*safetycenter|.*appsearch|.*configinfrastructure|.*uwb|.*bluetooth$|.*media\.swcodec|.*providers\.media|.*mediaprovider|.*os\.statsd|.*sdkext|.*wifi\.|.*hotspot2|.*virtualmachine|.*art$|.*apex))'
 AND_BATCH=25
 
 AND_SERIAL=""
@@ -171,7 +176,7 @@ and_connect() {
 # Every value in the line has been checked (package names, fixed paths) by the caller.
 and_sh() {
   local out rc=0
-  out="$(adb -s "$AND_SERIAL" shell "$1" 2>&1)" || rc=$?
+  out="$(adb -s "$AND_SERIAL" shell "$1" < /dev/null 2>&1)" || rc=$?
   _log_write CMD "adb -s $AND_SERIAL shell $1 (exit $rc)"
   [ -z "$out" ] || printf '%s\n' "${out//$'\r'/}"
   return "$rc"
@@ -225,11 +230,23 @@ and_ime_pkg() {
 # rc 1 (and no output to trust) when the phone could not be asked.
 
 # and_ime_pkgs: the default keyboard and every enabled keyboard.
+# Gboard is the exception: it is protected only while it is the default keyboard (the
+# maintainer's "everything Google goes" once a replacement keyboard is active).
 and_ime_pkgs() {
-  local out
-  and_ime_pkg || return 1
+  local out def
+  def="$(and_ime_pkg)" || return 1
+  printf '%s\n' "$def"
   out="$(and_sh "ime list -s")" || return 1
-  printf '%s\n' "$out" | awk -F/ 'NF >= 2 { print $1 }'
+  printf '%s\n' "$out" | awk -F/ -v d="$def" 'NF >= 2 && !($1 == "com.google.android.inputmethod.latin" && d != $1) { print $1 }'
+}
+
+# and_module_pkgs: packages that live inside an APEX (Android system modules, updated by
+# Google Play system updates). `pm list packages -f` shows their path under /apex/.
+and_module_pkgs() {
+  local out
+  out="$(and_sh "pm list packages -f --user 0")" || return 1
+  printf '%s\n' "$out" | grep -q '^package:' || return 1
+  printf '%s\n' "$out" | sed -n 's|^package:/apex/.*=\([A-Za-z0-9_.]*\)$|\1|p'
 }
 
 # and_home_pkgs: the default home screen and every app that can be the home screen.
@@ -244,11 +261,25 @@ and_home_pkgs() {
 
 # and_dialer_pkgs: the phone app (DIALER role holder) and the system dialer. Telecom uses
 # them to show emergency calls.
+# rc 1 unless at least one valid package that is installed comes back.
 and_dialer_pkgs() {
-  local a b
+  local a b inst found
   a="$(and_sh "cmd role get-role-holders --user 0 android.app.role.DIALER")" || return 1
   b="$(and_sh "telecom get-system-dialer")" || return 1
-  printf '%s\n%s\n' "$a" "$b" | tr -s ';, ' '\n' | grep -E '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$' || [ $? -eq 1 ]
+  inst="$(and_pkgs)" || return 1
+  # telecom answers "ComponentInfo{pkg/cls}" on some builds: take what is before the "/".
+  found="$(printf '%s\n%s\n' "$a" "$b" | tr -s ';, {}' '\n' | sed 's|/.*||' \
+    | grep -xE '[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+' | sort -u | grep -xFf <(printf '%s\n' "$inst"))" || return 1
+  [ -n "$found" ] || return 1
+  printf '%s\n' "$found"
+}
+
+# and_sms_pkgs: the default SMS app (texts to 911 go through it). None set is allowed;
+# rc 1 only when the phone could not be asked.
+and_sms_pkgs() {
+  local out
+  out="$(and_sh "cmd role get-role-holders --user 0 android.app.role.SMS")" || return 1
+  printf '%s\n' "$out" | tr -s ';, ' '\n' | grep -xE '[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+' || [ $? -eq 1 ]
 }
 
 # and_webview_pkg: the WebView package in use (can be Chrome on some builds).
@@ -328,7 +359,7 @@ and_uad_levels() {
 # telling the user) if any of it could not be read. Nothing is removed on a bad read.
 _and_live_protect() {
   local out="$1" what fn
-  for fn in and_ime_pkgs:keyboard and_home_pkgs:"home screen" and_dialer_pkgs:"phone (dialer) app" and_webview_pkg:"WebView"; do
+  for fn in and_ime_pkgs:keyboard and_home_pkgs:"home screen" and_dialer_pkgs:"phone (dialer) app" and_sms_pkgs:"text messaging app" and_webview_pkg:"WebView" and_module_pkgs:"system modules"; do
     what="${fn#*:}"; fn="${fn%%:*}"
     if ! "$fn" >> "$out"; then
       and_fail "Could not read which $what the phone uses, so nothing was removed (removing it could break the phone)." \
@@ -373,7 +404,14 @@ and_build_plan() {
         _and_list_file "$conf/$l.list" | awk -v r="$l" '{ print $1 "\t" (r == "galaxy-store" ? "Galaxy Store" : "AmRRON list") }'
       done
     fi
+    # Everything Google (the maintainer's decision, every phone): the protections above
+    # and the guards below keep what Android itself needs.
+    grep -E '^(com\.google\.|com\.android\.vending$)' "$tmp/installed" | awk '{ print $1 "\tGoogle" }' || [ $? -eq 1 ]
   } > "$tmp/candidates"
+  # Name guard (belt and braces for emergency calling): a candidate whose name looks like
+  # telephony stays unless telephony-allow.list names it.
+  cut -f1 "$tmp/candidates" | grep -E "$AND_GOOGLE_SYSTEM" >> "$tmp/protected" || [ $? -eq 1 ]
+  cut -f1 "$tmp/candidates" | grep -E "$AND_TEL_GUARD" | grep -vxFf <(_and_list_file "$conf/telephony-allow.list" | awk '{ print $1 }') >> "$tmp/protected" || [ $? -eq 1 ]
   # Choose, then drop (until nothing changes) every candidate UAD-NG says is needed by a
   # package that stays on the phone.
   if ! awk -F'\t' -v P="$tmp/protected" -v I="$tmp/installed" -v L="$levels" -v S="$tmp/system" \
@@ -434,12 +472,17 @@ and_backup_user_apps() {
     and_valid_pkg "$pkg" || continue
     d="$AND_DIR/apks/$pkg"
     ok=1
-    if mkdir -p "$d" && out="$(and_sh "pm path $pkg")"; then
+    # Start empty: old split APKs from an earlier version would break install-multiple.
+    if ! rm -rf "$d" || ! mkdir -p "$d"; then
+      log_error "Could not write $d."
+      return 1
+    fi
+    if out="$(and_sh "pm path $pkg")"; then
       while IFS= read -r path; do
         path="${path#package:}"
         [ -n "$path" ] || continue
         if [[ ! "$path" =~ ^/[A-Za-z0-9._~/=+-]+\.apk$ ]]; then ok=0; break; fi
-        adb -s "$AND_SERIAL" pull "$path" "$d/" >> "$XX_LOG_FILE" 2>&1 || { ok=0; break; }
+        adb -s "$AND_SERIAL" pull "$path" "$d/" < /dev/null >> "$XX_LOG_FILE" 2>&1 || { ok=0; break; }
       done <<< "$out"
       compgen -G "$d/*.apk" >/dev/null || ok=0
     else
@@ -465,6 +508,20 @@ and_apply_plan() {
   local pkg reason n=0 total ok=0 failed=0
   total="$(grep -c . "$plan" || [ $? -eq 1 ])"
   touch "$removed" || { log_error "Could not write $removed. Check free disk space."; return 1; }
+  # A run that lost the phone left its batch in inflight.tsv: record what of it is really
+  # gone before the next batch overwrites the file, so --restore --all still covers it.
+  if [ -s "$inflight" ]; then
+    local before_now
+    before_now="$(and_pkgs)" || { log_error "Could not read the phone's app list to settle the interrupted batch."; return 1; }
+    local row
+    while IFS= read -r row; do
+      pkg="${row%%$'\t'*}"
+      and_valid_pkg "$pkg" || continue
+      printf '%s\n' "$before_now" | grep -qxF -- "$pkg" && continue
+      printf '%s\n' "$row" >> "$removed" || return 1
+    done < "$inflight"
+    rm -f "$inflight" || return 1
+  fi
   AND_FAILED_PKGS=""
   _and_run_batch() {
     local cmd="" out p was i line cur shrc=0 now
@@ -525,7 +582,7 @@ _and_reinstall_saved() {
   [ -d "$d" ] || return 1
   mapfile -t apks < <(find "$d" -maxdepth 1 -type f -name '*.apk' | sort)
   [ "${#apks[@]}" -gt 0 ] || return 1
-  out="$(adb -s "$AND_SERIAL" install-multiple -r "${apks[@]}" 2>&1)" || { log_info "install-multiple: $out"; return 1; }
+  out="$(adb -s "$AND_SERIAL" install-multiple -r "${apks[@]}" < /dev/null 2>&1)" || { log_info "install-multiple: $out"; return 1; }
   [[ "$out" == *Success* ]]
 }
 

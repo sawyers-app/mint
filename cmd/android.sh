@@ -23,12 +23,12 @@ Usage: ${XX_PREFIX} android [options]
   (no options)             guided setup; continues where this phone left off
   --step <name>            run one step again: ${AND_STEPS// /, }
   --serial <serial>        which phone, when more than one is plugged in
-  --model <key>            which phone the reset/USB instructions are for: $(and_model_rows | cut -f1 | tr '\n' ' ')
+  --model <key>            a tested phone profile: $(and_model_rows | cut -f1 | tr '\n' ' ')
+                           (any other Android phone works too, with the generic profile)
   --files <folder>         folder with the ATAK-CIV APK, "ATAK Plugins", KML, "Map Sources",
                            "ATAK Forms" and obtainium-presets.json (default: $(_android_default_files))
   --presets <file>         the Obtainium preset list to import (an Obtainium export)
   --dry-run                debloat: show exactly what would be removed, remove nothing
-  --force-model            debloat a phone that is not on the supported list (at your own risk)
   --include-secrets        also put your Winlink password on the phone's station card
   --restore --all          bring back every app this command removed from the phone
   --restore <package>...   bring back only those apps
@@ -49,7 +49,7 @@ _android_pause() {
 }
 
 _android_brand() {
-  if [ -n "${AND_MODEL:-}" ]; then and_model_field "$AND_MODEL" brand; else printf 'unknown\n'; fi
+  if [ -n "${AND_MODEL:-}" ]; then and_model_field "$AND_MODEL" brand; else printf '%s\n' "${AND_BRAND:-unknown}"; fi
 }
 
 # _android_pick_model: ask which phone (for the walkthrough text); sets AND_MODEL or leaves it empty.
@@ -58,7 +58,14 @@ _android_pick_model() {
   local -a keys=() names=()
   local key name pick i
   while IFS=$'\t' read -r key _ _ _ name; do keys+=("$key"); names+=("$name"); done < <(and_model_rows)
-  pick="$(ui_choose "Which phone are you setting up?" "${names[@]}" "Another phone")" || return 0
+  pick="$(ui_choose "Which phone are you setting up? (the first ones are tested; any Android phone works)" \
+    "${names[@]}" "Another Samsung" "Another Motorola" "A Google Pixel" "Another phone")" || return 0
+  case "$pick" in
+    "Another Samsung") AND_BRAND=samsung ;;
+    "Another Motorola") AND_BRAND=moto ;;
+    "A Google Pixel") AND_BRAND=pixel ;;
+    "Another phone") AND_BRAND=unknown ;;
+  esac
   for i in "${!names[@]}"; do
     [ "${names[$i]}" != "$pick" ] || AND_MODEL="${keys[$i]}"
   done
@@ -102,7 +109,10 @@ _step_reset() {
   case "$(_android_brand)" in
     samsung) _android_reset_samsung ;;
     moto) _android_reset_moto ;;
-    *) _android_reset_moto; _android_reset_samsung ;;
+    pixel) _android_reset_pixel ;;
+    *) printf '%s\n' "Other phones:" \
+         "  Easiest: Settings > System > Reset options > Erase all data (factory reset)." \
+         "  Or search for your phone maker's recovery steps (its model name plus 'factory reset recovery mode')." ;;
   esac
   ui_note "The phone restarts at the Welcome screen. Stop there; the next step shows the QR code."
 }
@@ -115,6 +125,16 @@ _android_reset_moto() {
     "  4. When you see a robot and 'No command': hold Power and tap Volume Up once." \
     "  5. Use the volume buttons to pick 'Wipe data/factory reset', press Power, and confirm." \
     "  6. When it says 'Data wipe complete', pick 'Reboot system now'."
+}
+
+_android_reset_pixel() {
+  printf '%s\n' "Google Pixel:" \
+    "  1. Power the phone off." \
+    "  2. Hold Volume Down and Power together until Fastboot Mode shows." \
+    "  3. Press Volume Down until it says Recovery mode, then press Power." \
+    "  4. When you see 'No command': hold Power and tap Volume Up once." \
+    "  5. Pick 'Wipe data/factory reset', press Power, and confirm." \
+    "  6. Pick 'Reboot system now'."
 }
 
 _android_reset_samsung() {
@@ -298,7 +318,7 @@ _step_obtainium() {
       "Check this computer's internet connection, then run: ${XX_PREFIX} android --step obtainium"
     return 1
   fi
-  out="$(adb -s "$AND_SERIAL" install -r "$apk" 2>&1)" || rc=$?
+  out="$(adb -s "$AND_SERIAL" install -r "$apk" < /dev/null 2>&1)" || rc=$?
   _log_write CMD "adb -s $AND_SERIAL install -r $apk (exit $rc)"
   if [ "$rc" -ne 0 ] || [[ "$out" != *Success* ]] || ! and_has_pkg "$AND_OBTAINIUM_PKG"; then
     log_info "adb install said: $out"
@@ -312,7 +332,7 @@ _step_obtainium() {
         "In Obtainium on a phone that has your apps: Import/Export > Obtainium export. Save that file as $presets and run: ${XX_PREFIX} android --step obtainium"
       return 1
     fi
-    adb -s "$AND_SERIAL" push "$presets" /sdcard/Download/obtainium-presets.json >> "$XX_LOG_FILE" 2>&1 || {
+    adb -s "$AND_SERIAL" push "$presets" /sdcard/Download/obtainium-presets.json < /dev/null >> "$XX_LOG_FILE" 2>&1 || {
       and_fail "Could not copy the preset list to the phone." "Unlock the phone and run: ${XX_PREFIX} android --step obtainium"
       return 1
     }
@@ -375,7 +395,7 @@ _step_defaults() {
 
 _step_debloat() {
   ui_header "Step 9 of 12: Remove the bloat"
-  local model="" name prov setup users n reason pkg last="" st=0 lost
+  local model="" name prov setup users n reason pkg last="" st=0 lost untested=0
   [ -s "$AND_DIR/packages-before.txt" ] || {
     and_fail "The starting state has not been saved yet, so there would be no record to undo from." "Run: ${XX_PREFIX} android --step snapshot"
     return 1
@@ -385,17 +405,14 @@ _step_debloat() {
       "Run: ${XX_PREFIX} android --step defaults   then: ${XX_PREFIX} android --step debloat   (--dry-run shows the list at any time)"
     return 1
   fi
+  # Tested models add their own lists; any other phone gets the generic profile (UAD-NG
+  # Recommended + Advanced and everything Google), with the same protections.
   if model="$(and_model_detect)"; then
-    ui_ok "Phone: $(and_model_field "$model" name)"
+    ui_ok "Phone: $(and_model_field "$model" name) (tested)"
   else
-    model=""
+    model=""; untested=1
     name="$(and_getprop ro.product.model)" || name="unknown"
-    if [ "${AND_FORCE_MODEL:-0}" != 1 ]; then
-      and_fail "This phone ($name) is not one the removal lists were made for: $(and_model_rows | cut -f5 | paste -sd ';' | sed 's/;/; /g'). Nothing was removed. Every other step still works on it." \
-        "Remove apps by hand with UAD-NG (${XX_PREFIX} setup --only uad-ng). Or, accepting the risk that the phone misbehaves, run: ${XX_PREFIX} android --step debloat --force-model"
-      return 1
-    fi
-    log_warn "This phone ($name) is not on the supported list; --force-model: using only UAD-NG's Recommended and Advanced lists."
+    ui_note "Phone: ${name:-unknown} (not a tested model: generic profile)"
   fi
   prov="$(and_setting global device_provisioned)" || prov=""
   setup="$(and_setting secure user_setup_complete)" || setup=""
@@ -436,8 +453,13 @@ _step_debloat() {
     printf '    %s\n' "$pkg"
   done < "$AND_DIR/plan.tsv"
   printf 'Kept on purpose (needed to keep the phone working, emergency calling, your keyboards, home screen and phone app, and apps you added): %s\n' "${AND_PLAN_KEPT:-0}"
-  if cut -f1 "$AND_DIR/plan.tsv" | grep -qxE 'com\.google\.android\.gms|com\.android\.vending'; then
-    ui_note "Google Play services or the Play Store are on the list (AmRRON's choice): Google sign-in, Google push messages and apps that need Google stop working. Obtainium, F-Droid and Aurora Store replace the store."
+  if cut -f1 "$AND_DIR/plan.tsv" | grep -qx 'com\.google\.android\.gms'; then
+    ui_note "Removing Google Play services: no Google account, no Play Store, no push notifications for apps that rely on Google; 911 still connects but won't send your GPS location (Emergency Location Service). Aurora Store, F-Droid and ATAK keep working."
+  elif cut -f1 "$AND_DIR/plan.tsv" | grep -qx 'com\.android\.vending'; then
+    ui_note "Removing the Google Play Store: Aurora Store, F-Droid and Obtainium replace it."
+  fi
+  if [ "$untested" = 1 ]; then
+    ui_note "This phone model hasn't been tested with amrron. The same safety checks apply and everything can be restored with '${XX_PREFIX} android --restore --all'."
   fi
   ui_note "The list is saved in $AND_DIR/plan.tsv"
   if [ "${AND_DRY_RUN:-0}" = 1 ]; then
@@ -448,11 +470,19 @@ _step_debloat() {
     ui_skip "Nothing was removed. Run '${XX_PREFIX} android --step debloat' when you are ready."
     return 0
   fi
+  if [ "$untested" = 1 ] && ! ui_confirm "This model hasn't been tested. Remove them anyway (undo: ${XX_PREFIX} android --restore --all)?"; then
+    ui_skip "Nothing was removed. Run '${XX_PREFIX} android --step debloat' when you are ready."
+    return 0
+  fi
   log_mark_latest
   # Apps that are not part of the system image are deleted for good by removal: save their
   # APKs first so --restore can reinstall them.
   if awk -F'\t' '$3 == "user"' "$AND_DIR/plan.tsv" | grep -q .; then
-    lost="$(and_backup_user_apps)" || lost=""
+    lost="$(and_backup_user_apps)" || {
+      and_fail "Could not save the install files of the non-system apps in $AND_DIR/apks, so nothing was removed." \
+        "Check free disk space and permissions on $AND_DIR, then run: ${XX_PREFIX} android --step debloat"
+      return 1
+    }
     if [ -n "$lost" ]; then
       ui_note "These apps are not part of the phone's system and their install files could not be saved, so removing them cannot be undone (only reinstalled from a store):"
       printf '%s\n' "$lost" | sed 's/^/    /'
@@ -482,7 +512,7 @@ _step_debloat() {
 # _android_install_apk <file> <label>: adb install -r; rc 0 on Success.
 _android_install_apk() {
   local out rc=0
-  out="$(adb -s "$AND_SERIAL" install -r "$1" 2>&1)" || rc=$?
+  out="$(adb -s "$AND_SERIAL" install -r "$1" < /dev/null 2>&1)" || rc=$?
   _log_write CMD "adb -s $AND_SERIAL install -r $1 (exit $rc): ${out//$'\n'/ }"
   if [ "$rc" -eq 0 ] && [[ "$out" == *Success* ]]; then
     ui_ok "Installed $2"
@@ -495,7 +525,7 @@ _android_install_apk() {
 # _android_push <file> <phone folder>: copy one file; rc 0 on success.
 _android_push() {
   local dest="$2/${1##*/}"
-  if adb -s "$AND_SERIAL" push "$1" "$dest" >> "$XX_LOG_FILE" 2>&1; then
+  if adb -s "$AND_SERIAL" push "$1" "$dest" < /dev/null >> "$XX_LOG_FILE" 2>&1; then
     ui_ok "Copied ${1##*/} to ${dest#/sdcard/}"
     return 0
   fi
@@ -534,7 +564,7 @@ _android_apk_cert() {
 }
 
 # _android_atak_signature <apk>: check the ATAK APK's signature and record its signing
-# certificate in $AND_DIR/atak-cert.txt. When AND_ATAK_CERT is set (a value TAK publishes),
+# certificate in $AND_DIR/atak-cert.txt. AND_ATAK_CERT is the pinned certificate (see lib):
 # a different certificate is refused. Google Play (and Aurora Store) can only update the
 # app later if Play's ATAK-CIV is signed with the same certificate.
 _android_atak_signature() {
@@ -546,47 +576,73 @@ _android_atak_signature() {
     return 1
   fi
   if [ -n "$want" ] && [ "${AND_CERT,,}" != "$want" ]; then
-    and_fail "${apk##*/} is signed with certificate $AND_CERT, which does not match TAK's published ATAK-CIV certificate ($want). It was not installed." \
+    and_fail "${apk##*/} is signed with certificate $AND_CERT, which does not match the pinned ATAK-CIV certificate ($want, ATAK Development Group, the Google Play key). It was not installed." \
       "Download ATAK-CIV again from tak.gov, put it in $AND_FILES, then run: ${XX_PREFIX} android --step atak"
     return 1
   fi
   ui_ok "Signature checked. Signing certificate SHA-256: $AND_CERT"
   if [ -z "$want" ]; then
-    ui_note "TAK does not publish this fingerprint, so it cannot be matched automatically. It is recorded in $AND_DIR/atak-cert.txt: compare it with the one from a copy you trust."
+    ui_note "No ATAK certificate is pinned, so it cannot be matched automatically. It is recorded in $AND_DIR/atak-cert.txt: compare it with the one from a copy you trust."
   fi
   ui_note "Google Play or Aurora Store can update this ATAK only if their ATAK-CIV carries the same certificate."
 }
 
-# _android_uvcore: offer the UV-CORE plugin (BTECH UV-PRO radio) when ATAK is 5.6.x.
-_android_uvcore() {
-  local ver apk rc=0
+# _android_plugins: install the pinned ATAK plugins (config/android/atak-plugins.tsv). Each
+# comes from "ATAK Plugins" in the files folder, or else from its GitHub release, and must
+# match its sha256, TAK's plugin signing certificate and package. Plugins built for another
+# ATAK version than the phone's are skipped with a note. rc 1 when one was refused or failed.
+_android_plugins() {
+  local tsv="${AND_PLUGINS_TSV:-$(and_conf_dir)/atak-plugins.tsv}" dir="$AND_FILES/ATAK Plugins"
+  local ver name file url sha pkg atak apk got rc=0 st f known=" "
   ver="$(and_sh "dumpsys package $AND_ATAK_PKG" | sed -n 's/^[[:space:]]*versionName=//p' | head -n 1)" || ver=""
-  case "$ver" in
-    "$AND_UVCORE_ATAK"|"$AND_UVCORE_ATAK".*) ;;
-    *) ui_note "UV-CORE (the ATAK plugin for the BTECH UV-PRO radio that AmRRON uses) works only with ATAK-CIV $AND_UVCORE_ATAK; this phone has ATAK ${ver:-of an unknown version}, so it was not offered."
-       return 0 ;;
-  esac
-  local st=0
-  and_has_pkg "$AND_UVCORE_PKG" || st=$?
-  if [ "$st" -eq 0 ]; then
-    ui_ok "UV-CORE (BTECH UV-PRO plugin) is already on the phone."
-    return 0
-  fi
-  [ "$st" -eq 1 ] || { ui_fail "Could not read the phone's app list; UV-CORE was not offered."; return 1; }
-  ui_confirm "Install UV-CORE $AND_UVCORE_VER, the ATAK plugin for the BTECH UV-PRO radio (from github.com/atakmaps/TAK-UV-CORE)?" --default-yes || return 0
-  apk="$(dl_fetch "$AND_UVCORE_URL" "$AND_UVCORE_SHA256")" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    ui_fail "UV-CORE could not be downloaded and checked (see above), so it was not installed."
-    return 1
-  fi
-  _android_need_apksigner "the UV-CORE plugin" || return 1
-  if ! _android_apk_cert "$apk" "$AND_DIR/plugin-certs.txt"; then
-    ui_fail "UV-CORE failed its signature check, so it was not installed."
-    return 1
-  fi
-  ui_note "UV-CORE signing certificate SHA-256 $AND_CERT (recorded in $AND_DIR/plugin-certs.txt)"
-  _android_install_apk "$apk" "UV-CORE $AND_UVCORE_VER (BTECH UV-PRO plugin)" || return 1
-  ui_note "In ATAK: Settings > Tool Preferences > Plugins, load UV-CORE; then Tools > UV-PRO to pair the radio."
+  [ -f "$tsv" ] || { log_error "The plugin list $tsv is missing."; return 1; }
+  while IFS=$'\t' read -r name file url sha pkg atak; do
+    known+="$file "
+    if ! and_valid_pkg "$pkg" || [[ ! "$sha" =~ ^[0-9a-f]{64}$ ]] || [[ "$url" != https://github.com/* ]] || [[ "$file" == */* ]]; then
+      ui_fail "The plugin list has a bad row for $name; it was skipped."
+      rc=1; continue
+    fi
+    case "$ver" in
+      "$atak"|"$atak".*) ;;
+      *) ui_note "$name is built for ATAK-CIV $atak; this phone has ATAK ${ver:-of an unknown version}, so it was skipped. Install a $name build made for that ATAK."
+         continue ;;
+    esac
+    st=0; and_has_pkg "$pkg" || st=$?
+    if [ "$st" -eq 0 ]; then ui_ok "$name is already on the phone."; continue; fi
+    if [ "$st" -ne 1 ]; then ui_fail "Could not read the phone's app list; $name was not installed."; rc=1; continue; fi
+    if [ -f "$dir/$file" ]; then
+      apk="$dir/$file"
+      got="$(sha256sum "$apk" | cut -d' ' -f1)" || got=""
+      if [ "$got" != "$sha" ]; then
+        ui_fail "$file does not match its pinned checksum (it may be damaged or a different build), so $name was not installed."
+        rc=1; continue
+      fi
+    else
+      apk="$(dl_fetch "$url" "$sha" "$file")" || {
+        ui_fail "$name could not be downloaded and checked (see above), so it was not installed."
+        rc=1; continue
+      }
+    fi
+    _android_need_apksigner "the ATAK plugins" || return 1
+    if ! _android_apk_cert "$apk" "$AND_DIR/plugin-certs.txt"; then
+      ui_fail "$name failed its signature check (damaged or altered), so it was not installed."
+      rc=1; continue
+    fi
+    if [ "${AND_CERT,,}" != "${AND_PLUGIN_CERT,,}" ]; then
+      ui_fail "$name is signed with certificate $AND_CERT, which does not match TAK's plugin certificate ($AND_PLUGIN_CERT). It was not installed."
+      rc=1; continue
+    fi
+    if ! _android_install_apk "$apk" "$name"; then rc=1; continue; fi
+    st=0; and_has_pkg "$pkg" || st=$?
+    if [ "$st" -ne 0 ]; then ui_fail "$name did not show up on the phone as $pkg."; rc=1; continue; fi
+  done < <(awk '!/^#/ && NF' "$tsv")
+  for f in "$dir"/*.apk; do
+    [ -f "$f" ] || continue
+    [[ "$known" == *" ${f##*/} "* ]] && continue
+    ui_note "${f##*/} is not on the pinned plugin list ($tsv), so it was not installed. Install it by hand in ATAK if you trust it."
+  done
+  ui_note "In ATAK: Settings > Tool Preferences > Plugins, load each plugin (UV-CORE: then Tools > UV-PRO to pair the radio)."
+  return "$rc"
 }
 
 # rc 3: the ATAK APK is missing (the guided run carries on; --step atak fails).
@@ -623,18 +679,7 @@ _step_atak() {
   # ATAK keeps its files in /sdcard/atak and needs "All files access" on Android 11 and newer.
   and_sh "appops set --uid $AND_ATAK_PKG MANAGE_EXTERNAL_STORAGE allow" >/dev/null \
     || ui_note "Open ATAK once and allow 'All files access' when it asks; it needs it to read its maps and layers."
-  for f in "$AND_FILES/ATAK Plugins"/*.apk; do
-    [ -f "$f" ] || continue
-    _android_need_apksigner "the ATAK plugins" || return 1
-    if ! _android_apk_cert "$f" "$AND_DIR/plugin-certs.txt"; then
-      ui_fail "Plugin ${f##*/} failed its signature check (damaged or altered), so it was not installed."
-      rc=1
-      continue
-    fi
-    ui_note "Plugin ${f##*/}: signing certificate SHA-256 $AND_CERT (recorded in $AND_DIR/plugin-certs.txt)"
-    _android_install_apk "$f" "plugin ${f##*/}" || rc=1
-  done
-  _android_uvcore || rc=1
+  _android_plugins || rc=1
   and_sh "mkdir -p $overlays $maps $other $forms" >/dev/null || {
     and_fail "Could not create ATAK's folders on the phone." "Unlock the phone and run: ${XX_PREFIX} android --step atak"
     return 1
@@ -743,7 +788,9 @@ _step_finish() {
     "  [ ] Download offline maps in CoMaps while you still have internet." \
     "  [ ] Pair the radio over Bluetooth and test your radio apps with Wi-Fi OFF." \
     "      Only one app can use the radio's Bluetooth TNC at a time: disconnect one before using another." \
-    "  [ ] Keep apps updated through Obtainium." \
+    "  [ ] Keep apps updated through Obtainium. ATAK-CIV updates through Aurora Store (same signing key as Google Play)." \
+    "      The ATAK plugins are built for ATAK 5.6.0: an update to 5.7 breaks them until new plugin builds exist." \
+    "      Consider turning off auto-update for ATAK in Aurora Store (open ATAK there > menu > exclude from updates)." \
     "  [ ] The record of removed apps is $AND_DIR/removed.tsv" \
     "      (undo: ${XX_PREFIX} android --restore --all)." \
     "  [ ] Turn USB debugging off when you no longer need this computer to manage the phone."
@@ -829,7 +876,7 @@ _android_guided() {
 cmd_main() {
   local step="" restore=0 status=0 rc=0
   local -a restore_pkgs=()
-  AND_WANT_SERIAL=""; AND_MODEL=""; AND_FORCE_MODEL=0; AND_DRY_RUN=0; AND_SECRETS=0
+  AND_WANT_SERIAL=""; AND_MODEL=""; AND_BRAND=""; AND_DRY_RUN=0; AND_SECRETS=0
   AND_PRESETS=""; AND_FILES="$(_android_default_files)"
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -848,7 +895,6 @@ cmd_main() {
         esac
         shift ;;
       --dry-run) AND_DRY_RUN=1 ;;
-      --force-model) AND_FORCE_MODEL=1 ;;
       --include-secrets) AND_SECRETS=1 ;;
       --status) status=1 ;;
       --restore) restore=1 ;;
