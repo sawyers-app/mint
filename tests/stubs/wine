@@ -1,30 +1,50 @@
 #!/bin/bash
 # wine stub: logs argv and the wine env. Behaviour switches:
-#   WINE_STUB_FAIL_SILENT=1  fail when run with /VERYSILENT (interactive fallback then works)
+#   WINE_STUB_FAIL_SILENT=1  fail when run with /VERYSILENT or /S (interactive fallback then works)
 #   WINE_STUB_FAIL_ALL=1     fail every setup run
 #   WINE_STUB_NO_INSTALL=1   "succeed" without installing anything
+#   WINE_STUB_LOG_FAIL=1     an Inno /LOG= file is written without the success line
 # A setup run installs into C:\VARA (or the /DIR= value) and creates VARA.exe / VARAFM.exe there.
+# A setup whose name contains "varac" creates C:\VarAC\VarAC.exe; one containing "winlink"
+# creates "C:\RMS Express\RMS Express.exe". /LOG=C:\<name> writes an Inno-style log.
 printf 'wine %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 printf 'wine-env WINEPREFIX=%s WINEARCH=%s WINEDEBUG=%s WINEDLLOVERRIDES=%s\n' \
   "${WINEPREFIX:-}" "${WINEARCH:-}" "${WINEDEBUG:-}" "${WINEDLLOVERRIDES:-}" >> "${STUB_LOG:-/dev/null}"
 dir="VARA"
+exe=""
 silent=0
+log=""
 for a in "$@"; do
   case "$a" in
     /DIR=C:\\*) dir="${a#/DIR=C:\\}" ;;
-    /VERYSILENT) silent=1 ;;
+    /VERYSILENT|/S) silent=1 ;;
+    /LOG=C:\\*) log="${a#/LOG=C:\\}" ;;
   esac
 done
 case "${1:-}" in
   reg|regedit) exit 0 ;;
 esac
+case "$(printf '%s' "${1##*/}" | tr '[:upper:]' '[:lower:]')" in
+  *varac*) dir="VarAC"; exe="VarAC.exe" ;;
+  *winlink*) dir="RMS Express"; exe="RMS Express.exe" ;;
+esac
 case "$1" in
   *[Ss]etup*.exe|*.exe)
     [ "${WINE_STUB_FAIL_ALL:-}" != 1 ] || exit 1
     if [ "$silent" = 1 ] && [ "${WINE_STUB_FAIL_SILENT:-}" = 1 ]; then exit 1; fi
+    if [ -n "$log" ]; then
+      mkdir -p "$WINEPREFIX/drive_c"
+      if [ "${WINE_STUB_LOG_FAIL:-}" = 1 ]; then
+        printf 'Setup started\n' > "$WINEPREFIX/drive_c/$log"
+      else
+        printf 'Setup started\nInstallation process succeeded.\n' > "$WINEPREFIX/drive_c/$log"
+      fi
+    fi
     [ "${WINE_STUB_NO_INSTALL:-}" != 1 ] || exit 0
-    exe="VARA.exe"
-    [ "$dir" != "VARA FM" ] || exe="VARAFM.exe"
+    if [ -z "$exe" ]; then
+      exe="VARA.exe"
+      [ "$dir" != "VARA FM" ] || exe="VARAFM.exe"
+    fi
     mkdir -p "$WINEPREFIX/drive_c/$dir"
     : > "$WINEPREFIX/drive_c/$dir/$exe"
     ;;

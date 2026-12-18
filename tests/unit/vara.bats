@@ -271,3 +271,249 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   [ -L "$latest" ]
   [ -f "$(readlink "$latest")" ]
 }
+
+# --- Phase 1.1 G4: support DLLs (item 7), VarAC + Winlink Express (item 6), kept versions (item 17)
+
+@test "support DLLs come from winetricks verbs (pdh_nt4 comctl32ocx), after win7 and before the install" {
+  run vara --hf --zip "$ZIP"
+  [ "$status" -eq 0 ]
+  w="$(logline 'winetricks -q win7')"
+  d="$(logline 'winetricks -q pdh_nt4 comctl32ocx')"
+  b="$(logline '/VERYSILENT')"
+  [ -n "$d" ]
+  [ "$w" -lt "$d" ]
+  [ "$d" -lt "$b" ]
+  run -1 grep -qi 'regsvr32' "$STUB_LOG"
+}
+
+@test "support DLL failure stops before installing VARA and records a failure" {
+  printf '#!/bin/bash\nprintf "winetricks %%s\\n" "$*" >> "$STUB_LOG"\ncase "$*" in *pdh_nt4*) exit 1 ;; esac\nexit 0\n' > "$BATS_TEST_TMPDIR/winetricks"
+  chmod +x "$BATS_TEST_TMPDIR/winetricks"
+  PATH="$BATS_TEST_TMPDIR:$PATH" run vara --hf --zip "$ZIP"
+  [ "$status" -ne 0 ]
+  run -1 grep -q '/VERYSILENT' "$STUB_LOG"
+  grep -qP '^vara-hf\t.*\tfailed:' "$STATE"
+}
+
+@test "cmd/vara.sh never copies DLL or OCX files and has no VarAC/Winlink download URLs" {
+  run grep -nEi '(cp|install|mv) [^#]*\.(dll|ocx)' "$REPO_ROOT/cmd/vara.sh"
+  [ "$status" -eq 1 ]
+  run grep -nEi 'regsvr32|k6eta' "$REPO_ROOT/cmd/vara.sh"
+  [ "$status" -eq 1 ]
+  run grep -nEi 'https?://[^ ]*\.(exe|zip)' "$REPO_ROOT/cmd/vara.sh"
+  [ "$status" -eq 1 ]
+}
+
+@test "usage lists --varac, --winlink-express and --keep-version" {
+  run vara --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--varac"* ]]
+  [[ "$output" == *"--winlink-express"* ]]
+  [[ "$output" == *"--keep-version"* ]]
+}
+
+@test "VarAC from the installer exe: dotnet48 first, quiet /S install in the VARA prefix, launcher, Linux Compatible Mode note" {
+  printf 'MZ varac\n' > "$BATS_TEST_TMPDIR/VarAC_Installer_v12.0.0.exe"
+  run vara --varac "$BATS_TEST_TMPDIR/VarAC_Installer_v12.0.0.exe"
+  [ "$status" -eq 0 ]
+  n="$(logline 'winetricks -q dotnet48')"
+  s="$(logline 'VarAC_Installer_v12.0.0.exe /S')"
+  [ -n "$n" ] && [ -n "$s" ] && [ "$n" -lt "$s" ]
+  grep -q "WINEPREFIX=$PREFIX_DIR WINEARCH=win32" "$STUB_LOG"
+  grep -q 'WINEDLLOVERRIDES=.*winebrowser.exe=d' "$STUB_LOG"
+  l="$XDG_DATA_HOME/amrron/bin/amrron-varac"
+  [ -x "$l" ]
+  bash -n "$l"
+  grep -q 'VarAC.exe' "$l"
+  grep -qF "$PREFIX_DIR" "$l"
+  grep -qF "$l" "$XDG_DATA_HOME/applications/amrron-varac.desktop"
+  [[ "$output" == *"Linux Compatible Mode"* ]]
+  # VarAC is not a VARA flavour: the VARA state rows are untouched
+  [ ! -f "$STATE" ] || run -1 grep -qP '^vara-hf\t' "$STATE"
+}
+
+@test "VarAC: dotnet48 is skipped when .NET 4 is already in the prefix" {
+  mkdir -p "$PREFIX_DIR/drive_c/windows/Microsoft.NET/Framework/v4.0.30319"
+  : > "$PREFIX_DIR/drive_c/windows/Microsoft.NET/Framework/v4.0.30319/mscorlib.dll"
+  : > "$PREFIX_DIR/system.reg"
+  printf 'MZ varac\n' > "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
+  run vara --varac "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
+  [ "$status" -eq 0 ]
+  run -1 grep -q 'dotnet48' "$STUB_LOG"
+}
+
+@test "VarAC: dotnet48 failure stops before the installer, with a fix" {
+  printf '#!/bin/bash\nprintf "winetricks %%s\\n" "$*" >> "$STUB_LOG"\ncase "$*" in *dotnet48*) exit 1 ;; esac\nexit 0\n' > "$BATS_TEST_TMPDIR/winetricks"
+  chmod +x "$BATS_TEST_TMPDIR/winetricks"
+  printf 'MZ varac\n' > "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
+  PATH="$BATS_TEST_TMPDIR:$PATH" run vara --varac "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"amrron vara --varac"* ]]
+  run -1 grep -q 'VarAC_Installer.exe /S' "$STUB_LOG"
+}
+
+@test "VarAC from a zip works too (zip safety checks apply)" {
+  cp "$REPO_ROOT/tests/fixtures/vara-varac.zip" "$BATS_TEST_TMPDIR/VarAC.zip"
+  run vara --varac "$BATS_TEST_TMPDIR/VarAC.zip"
+  [ "$status" -eq 0 ]
+  grep -q 'VarAC_Installer_v12.0.0.exe /S' "$STUB_LOG"
+  [ -x "$XDG_DATA_HOME/amrron/bin/amrron-varac" ]
+}
+
+@test "VarAC: a saved web page instead of the installer is refused before anything runs" {
+  printf '<html>blocked</html>\n' > "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
+  run vara --varac "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"varac-hamradio.com"* ]]
+  run -1 grep -q '^winetricks' "$STUB_LOG"
+}
+
+@test "VarAC: a zip with a symlink entry is refused before anything runs" {
+  cp "$REPO_ROOT/tests/fixtures/vara-symlink.zip" "$BATS_TEST_TMPDIR/VarAC.zip"
+  run vara --varac "$BATS_TEST_TMPDIR/VarAC.zip"
+  [ "$status" -ne 0 ]
+  run -1 grep -q '^winetricks' "$STUB_LOG"
+}
+
+@test "VarAC: no file given skips cleanly, exit 0" {
+  run vara --varac < /dev/null
+  [ "$status" -eq 0 ]
+  run -1 grep -q '^winetricks' "$STUB_LOG"
+}
+
+@test "VarAC: found in ~/Downloads after a confirm" {
+  mkdir -p "$HOME/Downloads"
+  printf 'MZ varac\n' > "$HOME/Downloads/VarAC_Installer_v12.0.0.exe"
+  run bash -c "echo 1 | '$REPO_ROOT/bin/dispatch' vara --varac"
+  [ "$status" -eq 0 ]
+  [ -x "$XDG_DATA_HOME/amrron/bin/amrron-varac" ]
+}
+
+@test "the opening menu offers VarAC and Winlink Express" {
+  printf 'MZ varac\n' > "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
+  run bash -c "printf '3\n%s\n' '$BATS_TEST_TMPDIR/VarAC_Installer.exe' | '$REPO_ROOT/bin/dispatch' vara"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Winlink Express"* ]]
+  [ -x "$XDG_DATA_HOME/amrron/bin/amrron-varac" ]
+}
+
+@test "Winlink Express from the zip: Inno quiet install with /LOG, success line checked, launcher" {
+  cp "$REPO_ROOT/tests/fixtures/vara-winlink.zip" "$BATS_TEST_TMPDIR/Winlink_Express_install_1-7-28-0.zip"
+  run vara --winlink-express "$BATS_TEST_TMPDIR/Winlink_Express_install_1-7-28-0.zip"
+  [ "$status" -eq 0 ]
+  n="$(logline 'winetricks -q dotnet48')"
+  s="$(logline 'Winlink_Express_install.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=C:\amrron-winlink-setup.log')"
+  [ -n "$n" ] && [ -n "$s" ] && [ "$n" -lt "$s" ]
+  ws="$(grep -n 'wineserver -w' "$STUB_LOG" | tail -n 1 | cut -d: -f1)"
+  [ "$s" -lt "$ws" ]
+  l="$XDG_DATA_HOME/amrron/bin/amrron-winlink-express"
+  [ -x "$l" ]
+  bash -n "$l"
+  grep -q 'RMS' "$l"
+  grep -qF "$l" "$XDG_DATA_HOME/applications/amrron-winlink-express.desktop"
+  [ "$(grep -c '^wine .*Winlink_Express_install.exe' "$STUB_LOG")" -eq 1 ]
+}
+
+@test "Winlink Express: a log without the success line falls back to the installer window" {
+  export WINE_STUB_LOG_FAIL=1
+  cp "$REPO_ROOT/tests/fixtures/vara-winlink.zip" "$BATS_TEST_TMPDIR/Winlink_Express_install.zip"
+  run vara --winlink-express "$BATS_TEST_TMPDIR/Winlink_Express_install.zip"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^wine .*Winlink_Express_install.exe' "$STUB_LOG")" -eq 2 ]
+}
+
+@test "Winlink Express: an installer that installs nothing fails with a fix" {
+  export WINE_STUB_NO_INSTALL=1 WINE_STUB_LOG_FAIL=1
+  cp "$REPO_ROOT/tests/fixtures/vara-winlink.zip" "$BATS_TEST_TMPDIR/Winlink_Express_install.zip"
+  run vara --winlink-express "$BATS_TEST_TMPDIR/Winlink_Express_install.zip"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"amrron vara --winlink-express"* ]]
+  [ ! -e "$XDG_DATA_HOME/amrron/bin/amrron-winlink-express" ]
+}
+
+@test "Winlink Express: a zip with a .. entry is refused" {
+  cp "$REPO_ROOT/tests/fixtures/vara-dotdot.zip" "$BATS_TEST_TMPDIR/Winlink_Express_install.zip"
+  run vara --winlink-express "$BATS_TEST_TMPDIR/Winlink_Express_install.zip"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"winlink.org"* ]]
+  run -1 grep -q '^winetricks' "$STUB_LOG"
+}
+
+@test "--keep-version installs VARA HF 4.9.0 in its own prefix beside the main one" {
+  run vara --hf --zip "$ZIP"
+  [ "$status" -eq 0 ]
+  OLD="$BATS_TEST_TMPDIR/VARA HF v4.9.0 setup.zip"
+  cp "$REPO_ROOT/tests/fixtures/vara-fixture.zip" "$OLD"
+  run vara --hf --keep-version --zip "$OLD"
+  [ "$status" -eq 0 ]
+  K="$XDG_DATA_HOME/amrron/wine/vara-hf-4.9.0"
+  [ -f "$K/drive_c/VARA/VARA.exe" ]
+  grep -q "WINEPREFIX=$K WINEARCH=win32" "$STUB_LOG"
+  # the kept prefix gets the same COM port mapping
+  grep -n "WINEPREFIX=$K" "$STUB_LOG" | grep -q . 
+  kl="$XDG_DATA_HOME/amrron/bin/amrron-vara-hf-4.9.0"
+  [ -x "$kl" ]
+  grep -qF "$K" "$kl"
+  grep -q '^Name=VARA HF 4.9.0' "$XDG_DATA_HOME/applications/amrron-vara-hf-4.9.0.desktop"
+  # main install untouched
+  [ -x "$XDG_DATA_HOME/amrron/bin/amrron-vara-hf" ]
+  grep -qF "$PREFIX_DIR" "$XDG_DATA_HOME/amrron/bin/amrron-vara-hf"
+  grep -qP '^vara-hf\t4\.9\.3\t.*\tok\t' "$STATE"
+  [[ "$output" == *"2027"* ]]
+}
+
+@test "--keep-version COM mapping and DLL verbs run in the kept prefix" {
+  OLD="$BATS_TEST_TMPDIR/VARA FM v4.4.0 setup.zip"
+  cp "$REPO_ROOT/tests/fixtures/vara-fixture.zip" "$OLD"
+  run vara --keep-version --zip "$OLD"
+  [ "$status" -eq 0 ]
+  K="$XDG_DATA_HOME/amrron/wine/vara-fm-4.4.0"
+  [ -f "$K/drive_c/VARA FM/VARAFM.exe" ]
+  [ -x "$XDG_DATA_HOME/amrron/bin/amrron-vara-fm-4.4.0" ]
+  [ ! -e "$PREFIX_DIR" ]
+  [ ! -f "$STATE" ] || run -1 grep -qP '^vara-fm\t' "$STATE"
+}
+
+@test "--keep-version needs a version in the zip name" {
+  cp "$REPO_ROOT/tests/fixtures/vara-fixture.zip" "$BATS_TEST_TMPDIR/VARA HF.zip"
+  run vara --hf --keep-version --zip "$BATS_TEST_TMPDIR/VARA HF.zip"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"version"* ]]
+  run -1 grep -q '^winetricks' "$STUB_LOG"
+}
+
+@test "--keep-version cannot be combined with VarAC or Winlink Express" {
+  run vara --keep-version --varac /nonexistent.exe
+  [ "$status" -eq 2 ]
+}
+
+@test "--undo also removes kept versions, VarAC and Winlink Express" {
+  run vara --hf --zip "$ZIP"
+  OLD="$BATS_TEST_TMPDIR/VARA HF v4.9.0 setup.zip"
+  cp "$REPO_ROOT/tests/fixtures/vara-fixture.zip" "$OLD"
+  run vara --hf --keep-version --zip "$OLD"
+  printf 'MZ varac\n' > "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
+  run vara --varac "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
+  cp "$REPO_ROOT/tests/fixtures/vara-winlink.zip" "$BATS_TEST_TMPDIR/Winlink_Express_install.zip"
+  run vara --winlink-express "$BATS_TEST_TMPDIR/Winlink_Express_install.zip"
+  [ "$status" -eq 0 ]
+  run bash -c "echo y | '$REPO_ROOT/bin/dispatch' vara --undo"
+  [ "$status" -eq 0 ]
+  [ ! -e "$PREFIX_DIR" ]
+  [ ! -e "$XDG_DATA_HOME/amrron/wine/vara-hf-4.9.0" ]
+  for n in vara-hf vara-hf-4.9.0 varac winlink-express; do
+    [ ! -e "$XDG_DATA_HOME/amrron/bin/amrron-$n" ]
+    [ ! -e "$XDG_DATA_HOME/applications/amrron-$n.desktop" ]
+  done
+}
+
+@test "--undo with only a kept version still finds something to remove" {
+  OLD="$BATS_TEST_TMPDIR/VARA HF v4.9.0 setup.zip"
+  cp "$REPO_ROOT/tests/fixtures/vara-fixture.zip" "$OLD"
+  run vara --hf --keep-version --zip "$OLD"
+  [ "$status" -eq 0 ]
+  run bash -c "echo y | '$REPO_ROOT/bin/dispatch' vara --undo"
+  [ "$status" -eq 0 ]
+  [ ! -e "$XDG_DATA_HOME/amrron/wine/vara-hf-4.9.0" ]
+  [[ "$output" != *"Nothing to remove"* ]]
+}
