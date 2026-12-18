@@ -305,3 +305,26 @@ setup() {
   harden_apply opensnitch
   if journal_list harden | grep -q 'ln -sf'; then false; fi
 }
+
+@test "amrron harden --help works through the dispatcher with no folders created" {
+  export XX_REPO_DIR="$REPO_ROOT"
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  ln -s "$REPO_ROOT/bin/dispatch" "$BATS_TEST_TMPDIR/bin/amrron"
+  run "$BATS_TEST_TMPDIR/bin/amrron" harden --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Usage: $XX_PREFIX harden"* ]]
+  [[ "$output" == *"--undo"* ]]
+}
+
+@test "cmd/harden.sh: summary line, cmd_main runs harden_menu / harden_undo, bad option exits 2" {
+  [ "$(sed -n 2p "$REPO_ROOT/cmd/harden.sh")" = "# summary: Turn on optional security settings (firewall, fail2ban, OpenSnitch)" ]
+  source "$REPO_ROOT/cmd/harden.sh"
+  harden_menu() { echo menu >> "$BATS_TEST_TMPDIR/calls"; }
+  harden_undo() { echo undo >> "$BATS_TEST_TMPDIR/calls"; }
+  cmd_main
+  cmd_main --undo
+  [ "$(cat "$BATS_TEST_TMPDIR/calls")" = "$(printf 'menu\nundo')" ]
+  run -2 cmd_main --bogus
+  run -2 cmd_main --undo extra
+  run -2 cmd_main extra
+}
