@@ -79,7 +79,7 @@ _tpl_expand() {
   done
   out+="$rest"
   if [ -n "$missing" ]; then
-    log_error "A config template needs a value that is not set:$missing. Run '${XX_PREFIX:-xx}-user' (name, callsign, grid) or '${XX_PREFIX:-xx}-radio', then try again."
+    log_error "A config template needs a value that is not set:$missing. Run '${XX_PREFIX:-amrron} user' (name, callsign, grid) or '${XX_PREFIX:-amrron} radio', then try again."
     return 1
   fi
   if [ -n "$badnl" ]; then
@@ -104,17 +104,17 @@ _tpl_derive() {
       i=$((i + 1))
     done
     if [ -z "$found" ]; then
-      log_error "XX_RIG_BAUD is '$XX_RIG_BAUD', which is not a standard serial speed. Use one of: $_TPL_BAUDS (edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-xx}-radio' again)."
+      log_error "XX_RIG_BAUD is '$XX_RIG_BAUD', which is not a standard serial speed. Use one of: $_TPL_BAUDS (edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-amrron} radio' again)."
       return 1
     fi
     XX_T_BAUD_IDX="$found"
   fi
   if [ -n "${XX_RIG_MODEL:-}" ] && ! [[ "$XX_RIG_MODEL" =~ ^[1-9][0-9]*$ ]]; then
-    log_error "XX_RIG_MODEL is '$XX_RIG_MODEL', but it must be a Hamlib model number such as 1049. Edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-xx}-radio' again."
+    log_error "XX_RIG_MODEL is '$XX_RIG_MODEL', but it must be a Hamlib model number such as 1049. Edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-amrron} radio' again."
     return 1
   fi
   if [ -n "${XX_FLRIG_RIG:-}" ] && ! [[ "$XX_FLRIG_RIG" =~ ^[A-Za-z0-9][A-Za-z0-9._\ -]*$ ]]; then
-    log_error "XX_FLRIG_RIG is '$XX_FLRIG_RIG', which is not a usable flrig rig name (letters, digits, . _ - and spaces only). Edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-xx}-radio' again."
+    log_error "XX_FLRIG_RIG is '$XX_FLRIG_RIG', which is not a usable flrig rig name (letters, digits, . _ - and spaces only). Edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-amrron} radio' again."
     return 1
   fi
   if [ -n "${XX_PTT_METHOD:-}" ]; then
@@ -127,7 +127,7 @@ _tpl_derive() {
       rts)
         case "${XX_PTT_DEV:-none}" in
           none|'')
-            log_error "XX_PTT_METHOD is rts but XX_PTT_DEV is not set. Set XX_PTT_DEV to the PTT serial device in ${XX_CONFIG_DIR:-~/.config}/radio.conf, or run '${XX_PREFIX:-xx}-radio' again."
+            log_error "XX_PTT_METHOD is rts but XX_PTT_DEV is not set. Set XX_PTT_DEV to the PTT serial device in ${XX_CONFIG_DIR:-~/.config}/radio.conf, or run '${XX_PREFIX:-amrron} radio' again."
             return 1 ;;
         esac
         XX_T_PTT_CAT=0; XX_T_PTT_RTS=1; XX_T_PTT_ENUM=PTT_method_RTS; XX_T_PTT_PORT="$XX_PTT_DEV"
@@ -140,7 +140,7 @@ _tpl_derive() {
         XX_T_DW_PTT_LINE="#XX-PTT not used with VOX keying"
         ;;
       *)
-        log_error "XX_PTT_METHOD is '$XX_PTT_METHOD'. Use cat, rts or vox (edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-xx}-radio' again)."
+        log_error "XX_PTT_METHOD is '$XX_PTT_METHOD'. Use cat, rts or vox (edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-amrron} radio' again)."
         return 1 ;;
     esac
     # ardopcf -c without key strings does no PTT and would grab the port rigctld holds.
@@ -432,13 +432,13 @@ _tpl_render_all() {
   local tmpl app dest st failed=0 done_n=0
   id_load
   if [ -z "${XX_CALL:-}" ] || [ -z "${XX_GRID:-}" ]; then
-    log_info "templates: nothing rendered yet, no callsign/grid saved. Run '${XX_PREFIX:-xx}-user' first."
+    log_info "templates: nothing rendered yet, no callsign/grid saved. Run '${XX_PREFIX:-amrron} user' first."
     return 0
   fi
   _tpl_load_radio
   _tpl_derive || return 1
   if [ "$XX_PTT_METHOD" = cat ] && [ -z "${XX_RIG_NAME:-}" ]; then
-    log_warn "radio.conf has no XX_RIG_NAME, so WSJT-X and JS8Call keep the rig 'None' and cannot key the radio over CAT. Run '${XX_PREFIX:-xx}-radio' again to fill it in."
+    log_warn "radio.conf has no XX_RIG_NAME, so WSJT-X and JS8Call keep the rig 'None' and cannot key the radio over CAT. Run '${XX_PREFIX:-amrron} radio' again to fill it in."
   fi
   if XX_WINLINK_PASS="$(secret_get winlink)"; then
     :
@@ -463,7 +463,7 @@ _tpl_render_all() {
     fi
   done < <(_tpl_table)
   if [ "$failed" -gt 0 ]; then
-    log_error "$failed app config file(s) could not be updated, $done_n were. Fix the problem named above, then run '${XX_PREFIX:-xx}-user' again."
+    log_error "$failed app config file(s) could not be updated, $done_n were. Fix the problem named above, then run '${XX_PREFIX:-amrron} user' again."
     return 1
   fi
 }

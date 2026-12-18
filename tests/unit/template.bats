@@ -475,7 +475,7 @@ X
   run template_render_all
   [ "$status" -eq 0 ]
   [ ! -e "$HOME/.config/pat/config.json" ]
-  grep -q 'xx-user' "$XX_LOG_FILE"
+  grep -q 'amrron user' "$XX_LOG_FILE"
 }
 
 @test "render: rts keying without a PTT device is refused with a fix" {

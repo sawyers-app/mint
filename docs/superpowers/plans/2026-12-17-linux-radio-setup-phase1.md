@@ -1,5 +1,7 @@
 # Linux Radio Setup — Phase 1 Implementation Plan
 
+> **Naming (2026-12-17):** the command is `amrron <subcommand>` (e.g. `amrron doctor`); read every `xx-<cmd>` below as `amrron <cmd>`; XX_NAME=amrron; installer checkout is ~/.local/share/amrron/src.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A public, CLI-only Bash tool that turns stock Linux Mint 22.x (amd64) into a working ham/emcomm station. It has a one-command bootstrap, a gum menu, Easy Install, guided radio and VARA setup, a set of `xx-` commands, Conky, opt-in hardening, and maintainer tooling.

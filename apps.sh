@@ -301,7 +301,7 @@ app varim \
   url="https://www.whitemesa.net/varim/pkg/varim-{ver}-bin-linux-gnu-x86_64.tar.gz" \
   sha256=6b7e4c727d46f131deda09726641010f4d1c48f764f7255822d67970b720dc15 \
   desc="ARIM-style messaging that uses the VARA modem." \
-  note="needs VARA (xx-vara)"
+  note="needs VARA (amrron vara)"
 
 # source: https://www.cantab.net/users/john.wiseman/Documents/QtTermTCP.html
 app qttermtcp \

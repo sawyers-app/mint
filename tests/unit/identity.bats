@@ -10,8 +10,8 @@ setup() {
   xx_paths_init
   log_init
   mkdir -p "$BATS_TEST_TMPDIR/bin"
+  ln -s "$REPO_ROOT/bin/dispatch" "$BATS_TEST_TMPDIR/bin/amrron"
   ln -s "$REPO_ROOT/bin/dispatch" "$BATS_TEST_TMPDIR/bin/xx-user"
-  ln -s "$REPO_ROOT/bin/dispatch" "$BATS_TEST_TMPDIR/bin/xx-bogus"
   ln -s "$REPO_ROOT/bin/dispatch" "$BATS_TEST_TMPDIR/bin/dispatch"
 }
 
@@ -149,11 +149,11 @@ mode_of() { stat -c %a "$1"; }
   run secret_set 'bad key' <<< 'x'
   [ "$status" -ne 0 ]
 }
-@test "dispatch as xx-user runs cmd/user.sh and shows identity, no secrets" {
+@test "dispatch as amrron user runs cmd/user.sh and shows identity, no secrets" {
   XX_CALL=KD7ABC XX_GRID=CN87 XX_NAME_OP=Pat
   id_save
   secret_set winlink <<< 'topsecret' >/dev/null 2>&1
-  run "$BATS_TEST_TMPDIR/bin/xx-user"
+  run "$BATS_TEST_TMPDIR/bin/amrron" user
   [ "$status" -eq 0 ]
   [[ "$output" == *"Callsign: KD7ABC"* ]]
   [[ "$output" == *"Grid: CN87"* ]]
@@ -165,34 +165,60 @@ mode_of() { stat -c %a "$1"; }
   [ "$status" -eq 0 ]
   [[ "$output" == *"Callsign:"* ]]
 }
-@test "xx-bogus prints usage listing commands and exits 2" {
-  run "$BATS_TEST_TMPDIR/bin/xx-bogus"
+@test "amrron bogus prints usage listing commands and exits 2" {
+  run "$BATS_TEST_TMPDIR/bin/amrron" bogus
   [ "$status" -eq 2 ]
-  [[ "$output" == *"xx-user"* ]]
+  [[ "$output" == *"amrron user"* ]]
 }
-@test "xx-user --edit prompts, saves, calls template_render_all if defined" {
+@test "amrron with no args prints usage with summaries, exit 2" {
+  run "$BATS_TEST_TMPDIR/bin/amrron"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"amrron user"*"show or change"* ]]
+}
+@test "amrron help / -h / --help print usage and exit 0" {
+  for a in help -h --help; do
+    run "$BATS_TEST_TMPDIR/bin/amrron" "$a"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"amrron user"*"show or change"* ]]
+  done
+}
+@test "amrron --version prints the version" {
+  run "$BATS_TEST_TMPDIR/bin/amrron" --version
+  [ "$status" -eq 0 ]
+  [ "$output" = "$XX_VERSION" ]
+}
+@test "legacy xx-user basename is no longer supported: usage, exit 2" {
+  run "$BATS_TEST_TMPDIR/bin/xx-user"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"amrron user"* ]]
+}
+@test "amrron rejects a subcommand with path characters, exit 2" {
+  run "$BATS_TEST_TMPDIR/bin/amrron" ../lib/core
+  [ "$status" -eq 2 ]
+}
+@test "amrron user --edit prompts, saves, calls template_render_all if defined" {
   cat > "$BATS_TEST_TMPDIR/tr.sh" <<'T'
 template_render_all() { echo RENDERED; }
 T
-  run bash -c "XX_UI=plain; source '$BATS_TEST_TMPDIR/tr.sh'; export -f template_render_all; printf 'kd7abc\ncn87up\nPat\n' | '$BATS_TEST_TMPDIR/bin/xx-user' --edit"
+  run bash -c "XX_UI=plain; source '$BATS_TEST_TMPDIR/tr.sh'; export -f template_render_all; printf 'kd7abc\ncn87up\nPat\n' | '$BATS_TEST_TMPDIR/bin/amrron' user --edit"
   [ "$status" -eq 0 ]
   [[ "$output" == *RENDERED* ]]
   XX_CALL="" XX_GRID="" XX_NAME_OP=""
   id_load
   [ "$XX_CALL" = KD7ABC ]; [ "$XX_GRID" = CN87up ]
 }
-@test "xx-user --edit cancelled on first run saves nothing, exits 1" {
-  run "$BATS_TEST_TMPDIR/bin/xx-user" --edit < /dev/null
+@test "amrron user --edit cancelled on first run saves nothing, exits 1" {
+  run "$BATS_TEST_TMPDIR/bin/amrron" user --edit < /dev/null
   [ "$status" -eq 1 ]
   [ ! -e "$XX_CONFIG_DIR/user.conf" ]
 }
-@test "xx-user --set-winlink-password stores the secret" {
-  run bash -c "printf 'pw123\n' | '$BATS_TEST_TMPDIR/bin/xx-user' --set-winlink-password"
+@test "amrron user --set-winlink-password stores the secret" {
+  run bash -c "printf 'pw123\n' | '$BATS_TEST_TMPDIR/bin/amrron' user --set-winlink-password"
   [ "$status" -eq 0 ]
   [ "$(secret_get winlink)" = pw123 ]
 }
 @test "dispatcher resolves its own repo through the symlink when XX_REPO_DIR is unset" {
-  run env -u XX_REPO_DIR "$BATS_TEST_TMPDIR/bin/xx-user"
+  run env -u XX_REPO_DIR "$BATS_TEST_TMPDIR/bin/amrron" user
   [ "$status" -eq 0 ]
   [[ "$output" == *"Callsign:"* ]]
 }
@@ -226,23 +252,23 @@ T
   run secret_get ''
   [ "$status" -ne 0 ]
 }
-@test "xx-user --set-winlink-password with empty value fails without Saved" {
-  run bash -c "printf '\n' | '$BATS_TEST_TMPDIR/bin/xx-user' --set-winlink-password"
+@test "amrron user --set-winlink-password with empty value fails without Saved" {
+  run bash -c "printf '\n' | '$BATS_TEST_TMPDIR/bin/amrron' user --set-winlink-password"
   [ "$status" -ne 0 ]
   [[ "$output" != *Saved* ]]
 }
-@test "xx-user --edit when saving fails exits non-zero without Saved" {
+@test "amrron user --edit when saving fails exits non-zero without Saved" {
   mkdir "$XX_CONFIG_DIR/user.conf"
-  run bash -c "printf 'kd7abc\ncn87\nPat\n' | '$BATS_TEST_TMPDIR/bin/xx-user' --edit"
+  run bash -c "printf 'kd7abc\ncn87\nPat\n' | '$BATS_TEST_TMPDIR/bin/amrron' user --edit"
   [ "$status" -ne 0 ]
   [[ "$output" != *Saved* ]]
 }
-@test "xx-user rejects unknown and extra arguments with exit 2" {
-  run "$BATS_TEST_TMPDIR/bin/xx-user" --bogus
+@test "amrron user rejects unknown and extra arguments with exit 2" {
+  run "$BATS_TEST_TMPDIR/bin/amrron" user --bogus
   [ "$status" -eq 2 ]
-  run "$BATS_TEST_TMPDIR/bin/xx-user" --edit extra
+  run "$BATS_TEST_TMPDIR/bin/amrron" user --edit extra
   [ "$status" -eq 2 ]
-  run "$BATS_TEST_TMPDIR/bin/xx-user" extra
+  run "$BATS_TEST_TMPDIR/bin/amrron" user extra
   [ "$status" -eq 2 ]
 }
 @test "dispatcher: name without the prefix is unknown, exit 2" {
@@ -256,8 +282,8 @@ T
   cp -R "$REPO_ROOT/lib" "$REPO_ROOT/bin" "$BATS_TEST_TMPDIR/repo/"
   mkdir "$BATS_TEST_TMPDIR/repo/cmd"
   echo '# nothing' > "$BATS_TEST_TMPDIR/repo/cmd/empty.sh"
-  ln -s "$BATS_TEST_TMPDIR/repo/bin/dispatch" "$BATS_TEST_TMPDIR/bin/xx-empty"
-  run env XX_REPO_DIR="$BATS_TEST_TMPDIR/repo" "$BATS_TEST_TMPDIR/bin/xx-empty"
+  ln -s "$BATS_TEST_TMPDIR/repo/bin/dispatch" "$BATS_TEST_TMPDIR/repo/amrron"
+  run env XX_REPO_DIR="$BATS_TEST_TMPDIR/repo" "$BATS_TEST_TMPDIR/repo/amrron" empty
   [ "$status" -eq 70 ]
   [[ "$output" == *"cmd_main"* ]]
 }
