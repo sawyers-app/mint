@@ -1,15 +1,29 @@
 #!/bin/bash
-# ufw stub: logs argv. `status [verbose]` prints $UFW_STUB_STATUS (active|inactive, default inactive);
-# `show added` prints $UFW_STUB_ADDED ("\n" escapes). Everything else exits 0.
+# ufw stub: logs argv. Output is English only when LC_ALL=C is in its environment,
+# otherwise a translated stand-in, so callers that forget it are caught.
+# `status [verbose]` prints $UFW_STUB_STATUS (active|inactive, default inactive).
+# `show added` prints the rule list: $UFW_STUB_ADDED ("\n" escapes) plus rules added
+# with allow/limit/deny and minus `delete`, kept in "$STUB_LOG.ufw-added".
 printf 'ufw %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+state="${STUB_LOG:-/dev/null}.ufw-added"
+if [ ! -e "$state" ]; then
+  : > "$state"
+  [ -z "${UFW_STUB_ADDED:-}" ] || printf '%b\n' "$UFW_STUB_ADDED" > "$state"
+fi
+en=1; [ "${LC_ALL:-}" = C ] || en=0
 case "$1" in
   status)
     if [ "${UFW_STUB_STATUS:-inactive}" = active ]; then
-      echo "Status: active"
-      [ "${2:-}" != verbose ] || echo "Default: ${UFW_STUB_DEFAULTS:-deny (incoming), allow (outgoing), disabled (routed)}"
+      if [ $en = 1 ]; then echo "Status: active"; else echo "Estado: activo"; fi
+      [ "${2:-}" != verbose ] || { if [ $en = 1 ]; then echo "Default: ${UFW_STUB_DEFAULTS:-deny (incoming), allow (outgoing), disabled (routed)}"; else echo "Predeterminado: denegar (entrantes)"; fi; }
     else
-      echo "Status: inactive"
+      if [ $en = 1 ]; then echo "Status: inactive"; else echo "Estado: inactivo"; fi
     fi ;;
-  show) [ "${2:-}" != added ] || { [ -z "${UFW_STUB_ADDED:-}" ] || printf '%b\n' "$UFW_STUB_ADDED"; } ;;
+  show) [ "${2:-}" != added ] || cat "$state" ;;
+  allow|limit|deny)
+    grep -Fxq -- "ufw $*" "$state" || printf 'ufw %s\n' "$*" >> "$state" ;;
+  delete)
+    shift
+    grep -Fxv -- "ufw $*" "$state" > "$state.new"; mv "$state.new" "$state" ;;
 esac
 exit 0

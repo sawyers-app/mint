@@ -32,11 +32,15 @@ _harden_service() {
 
 # ---- UFW -------------------------------------------------------------------
 
+# _harden_ufwq <args…>: run ufw for output we parse. env runs INSIDE sudo (sudo's
+# env_reset would strip a prefix), so the text is always English on any locale.
+_harden_ufwq() { sudo env LC_ALL=C ufw "$@"; }
+
 # _harden_ufw_prior_policy <incoming|outgoing> <active:0|1>: print deny|allow|reject as it is now.
 _harden_ufw_prior_policy() {
   local dir="$1" active="$2" line pol="" f="${XX_UFW_DEFAULTS:-/etc/default/ufw}"
   if [ "$active" = 1 ]; then
-    line="$(sudo ufw status verbose | sed -n 's/^Default: //p')"
+    line="$(_harden_ufwq status verbose | sed -n 's/^Default: //p')"
     pol="$(printf '%s\n' "$line" | tr ',' '\n' | sed -n "s/^ *\\([a-z]*\\) ($dir).*/\\1/p" | head -n 1)"
   elif [ -r "$f" ]; then
     case "$dir" in incoming) line="$(sed -n 's/^DEFAULT_INPUT_POLICY="\(.*\)"/\1/p' "$f")" ;; *) line="$(sed -n 's/^DEFAULT_OUTPUT_POLICY="\(.*\)"/\1/p' "$f")" ;; esac
@@ -46,22 +50,39 @@ _harden_ufw_prior_policy() {
   printf '%s\n' "$pol"
 }
 
-# _harden_ufw_rule <ufw args…> : add "ufw <args>" unless the user already had that rule.
+# _harden_ufw_rule <ufw args…>: add the rule; journal its removal only if the rule list
+# really changed (so a rule the user already had is never deleted by our undo).
 _harden_ufw_rule() {
-  if printf '%s\n' "$_HARDEN_UFW_ADDED" | grep -Fxq -- "ufw $*"; then
+  local before after
+  before="$(_harden_ufwq show added)" || { log_error "Could not read the firewall rules. Run 'sudo ufw status' to check ufw works, then retry."; return 1; }
+  run_logged sudo ufw "$@" || { log_error "Firewall rule 'ufw $*' failed. See the log (latest.log), then retry."; return 1; }
+  after="$(_harden_ufwq show added)" || { log_error "Could not read the firewall rules. Run 'sudo ufw status' to check ufw works, then retry."; return 1; }
+  if [ "$before" = "$after" ]; then
     ui_skip "Firewall rule '$*' already existed; leaving it."
     return 0
   fi
-  journal_cmd harden "sudo ufw $*" "sudo ufw delete $*"
+  _journal_append harden cmd "sudo ufw $*" "sudo ufw delete $*"
+}
+
+# _harden_sshd_port: the SSH server's port (default 22).
+_harden_sshd_port() {
+  local port=""
+  port="$(sudo sshd -T 2>/dev/null | awk '/^port /{print $2; exit}')" || port=""
+  case "$port" in ''|*[!0-9]*) port=22 ;; esac
+  printf '%s\n' "$port"
+}
+
+# _harden_ufw_ipv6: 0 if ufw is set to handle IPv6.
+_harden_ufw_ipv6() {
+  ! grep -qi '^IPV6=no' "${XX_UFW_DEFAULTS:-/etc/default/ufw}" 2>/dev/null
 }
 
 # _harden_ufw <ssh:0|1>
 _harden_ufw() {
-  local ssh="$1" active=0 pin pout net st
+  local ssh="$1" active=0 pin pout net st port sshport
   _harden_ensure_pkg ufw || return 1
-  st="$(sudo ufw status)" || { log_error "Could not read the firewall status. Run 'sudo ufw status' to check ufw works, then retry."; return 1; }
+  st="$(_harden_ufwq status)" || { log_error "Could not read the firewall status. Run 'sudo ufw status' to check ufw works, then retry."; return 1; }
   case "$st" in *"Status: active"*) active=1 ;; esac
-  _HARDEN_UFW_ADDED="$(sudo ufw show added)" || { log_error "Could not read the firewall rules. Run 'sudo ufw status' to check ufw works, then retry."; return 1; }
   pin="$(_harden_ufw_prior_policy incoming "$active")" || return 1
   pout="$(_harden_ufw_prior_policy outgoing "$active")" || return 1
   if [ "$pin" != deny ]; then
@@ -73,12 +94,20 @@ _harden_ufw() {
   # LocalSend
   _harden_ufw_rule allow 53317/tcp || return 1
   _harden_ufw_rule allow 53317/udp || return 1
-  # Reticulum AutoInterface discovery, local network only (private IPv4 ranges + IPv6 link-local).
+  # Reticulum AutoInterface: discovery UDP 29716 + data UDP 42671, local network only
+  # (private IPv4 ranges + IPv6 link-local, which it uses for multicast).
   for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12 fe80::/10; do
-    _harden_ufw_rule allow from "$net" to any port 29716 proto udp || return 1
+    if [ "$net" = fe80::/10 ] && ! _harden_ufw_ipv6; then
+      ui_note "IPv6 is off in your firewall settings, so the IPv6 local-network rules are skipped."
+      continue
+    fi
+    for port in 29716 42671; do
+      _harden_ufw_rule allow from "$net" to any port "$port" proto udp || return 1
+    done
   done
   if [ "$ssh" = 1 ]; then
-    _harden_ufw_rule limit 22/tcp || return 1
+    sshport="$(_harden_sshd_port)"
+    _harden_ufw_rule limit "$sshport/tcp" || return 1
   fi
   # Pat's web page (8080) listens on loopback only, so it needs no rule at all.
   if [ "$active" = 0 ]; then
@@ -116,14 +145,21 @@ _harden_fail2ban() {
   tmp="$(mktemp "$XX_CACHE_DIR/f2b.XXXXXX")" || return 1
   printf '[sshd]\nenabled = true\n' > "$tmp" \
     || { rm -f "$tmp"; log_error "Could not write a temporary file. Check free disk space and retry."; return 1; }
+  # Journaled first (undone last): once undo has removed the jail file, reload a running fail2ban.
+  journal_cmd harden ":" "sudo systemctl try-reload-or-restart fail2ban" || { rm -f "$tmp"; return 1; }
   journal_file_install harden "$tmp" "$dir/99-$XX_NAME-sshd.local" 0644 || { rm -f "$tmp"; return 1; }
   rm -f "$tmp"
+  if systemctl is-enabled fail2ban >/dev/null 2>&1; then
+    run_logged sudo fail2ban-client reload \
+      || { log_error "fail2ban did not reload. Run 'sudo fail2ban-client reload' yourself and check 'sudo fail2ban-client status sshd'."; return 1; }
+  fi
   _harden_service fail2ban || return 1
   ui_ok "fail2ban is watching SSH logins."
 }
 
 _harden_opensnitch() {
   _harden_ensure_pkg opensnitch || return 1
+  _harden_ensure_pkg python3-opensnitch-ui || return 1  # the pop-ups come from this GUI
   _harden_service opensnitch || return 1
   ui_ok "OpenSnitch is running. Expect a pop-up the first time each program goes online."
 }
@@ -182,7 +218,7 @@ _harden_explain() {
     ufw)
       printf '%s\n' "FIREWALL (ufw)" \
         "  What it does: blocks all unsolicited incoming connections and lets your computer connect out as usual." \
-        "                It opens only: LocalSend (port 53317) and Reticulum discovery (UDP 29716, home network only)." \
+        "                It opens only: LocalSend (port 53317) and Reticulum (UDP 29716 and 42671, home network only)." \
         "                Pat's web page (port 8080) only listens on this computer itself, so it needs no hole at all." \
         "  Why it helps:  other devices on a shared or public network cannot poke at programs running here." \
         "  What could break: anything else that expects incoming connections (file sharing, a game server, remote desktop)" \
@@ -223,7 +259,7 @@ harden_menu() {
   ui_note "None of this is done by Easy Install. Everything chosen here can be undone later."
   for item in "${opts[@]}"; do printf '\n'; _harden_explain "$item"; done
   printf '\n'
-  while IFS= read -r line; do [ -z "$line" ] || picks+=("$line"); done < <(ui_multi "Choose what to apply" "" "${opts[@]}" || true) # allow-fail: cancel (Esc/q) means choose nothing
+  while IFS= read -r line; do [ -z "$line" ] || picks+=("$line"); done < <(ui_multi "Choose what to apply" "" "${opts[@]}")  # cancel (Esc/q) prints nothing = choose nothing
   if [ "${#picks[@]}" -eq 0 ]; then
     ui_note "Nothing selected. No changes were made."
     return 0
@@ -232,8 +268,10 @@ harden_menu() {
     case "$item" in
       ufw)
         apply+=(ufw)
-        if [ "$ssh" = 1 ] && ui_confirm "An SSH server is installed. Also allow incoming SSH (port 22, rate-limited)?"; then
+        if [ "$ssh" = 1 ] && ui_confirm "An SSH server is installed. Also allow incoming SSH (rate-limited)?"; then
           apply+=(ufw-ssh)
+        elif [ "$ssh" = 1 ]; then
+          ui_note "Warning: with the firewall on and no SSH rule, NEW SSH logins to this computer will be blocked."
         fi ;;
       mac)
         choice="$(ui_choose "MAC address mode" "stable (recommended)" "random")" || choice="stable (recommended)"

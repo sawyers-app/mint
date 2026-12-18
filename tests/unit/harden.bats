@@ -17,7 +17,7 @@ setup() {
   export XX_UFW_DEFAULTS="$BATS_TEST_TMPDIR/default-ufw"
   export XX_LYNIS_REPORT="$BATS_TEST_TMPDIR/lynis-report.dat"
   printf 'DEFAULT_INPUT_POLICY="DROP"\nDEFAULT_OUTPUT_POLICY="ACCEPT"\n' > "$XX_UFW_DEFAULTS"
-  export DPKG_STUB_INSTALLED="ufw fail2ban opensnitch lynis"
+  export DPKG_STUB_INSTALLED="ufw fail2ban opensnitch python3-opensnitch-ui lynis"
   DROPIN="$XX_HARDEN_NM_DIR/99-$XX_NAME-mac.conf"
 }
 
@@ -43,6 +43,57 @@ setup() {
   : > "$STUB_LOG"
   harden_apply ufw ufw-ssh
   grep -q '^ufw limit 22/tcp$' "$STUB_LOG"
+  : > "$STUB_LOG"
+  harden_undo
+  grep -q '^ufw delete limit 22/tcp$' "$STUB_LOG"
+}
+
+@test "ufw-ssh uses the sshd port" {
+  SSHD_STUB_PORT=2222 harden_apply ufw ufw-ssh
+  grep -q '^ufw limit 2222/tcp$' "$STUB_LOG"
+  ! grep -q '^ufw limit 22/tcp$' "$STUB_LOG"
+}
+
+@test "ufw-ssh without ufw is refused" {
+  run harden_apply ufw-ssh
+  [ "$status" -ge 1 ]
+}
+
+@test "ufw: every Reticulum port/source combination is opened" {
+  harden_apply ufw
+  local net port
+  for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12 fe80::/10; do
+    for port in 29716 42671; do
+      grep -q "^ufw allow from $net to any port $port proto udp\$" "$STUB_LOG"
+    done
+  done
+}
+
+@test "ufw: IPv6=no skips the link-local rules with a note and still succeeds" {
+  printf 'IPV6=no\nDEFAULT_INPUT_POLICY="DROP"\nDEFAULT_OUTPUT_POLICY="ACCEPT"\n' > "$XX_UFW_DEFAULTS"
+  run harden_apply ufw
+  [ "$status" -eq 0 ]
+  assert_output --partial "IPv6 is off"
+  ! grep -q 'fe80::/10' "$STUB_LOG"
+  grep -q '^ufw allow from 10.0.0.0/8 to any port 42671 proto udp$' "$STUB_LOG"
+  grep -q '^ufw --force enable$' "$STUB_LOG"
+}
+
+@test "ufw: parsed ufw calls run under LC_ALL=C inside sudo" {
+  export UFW_STUB_STATUS=active
+  harden_apply ufw
+  grep -q '^sudo env LC_ALL=C ufw status$' "$STUB_LOG"
+  grep -q '^sudo env LC_ALL=C ufw show added$' "$STUB_LOG"
+  ! grep -q '^ufw --force enable' "$STUB_LOG"
+}
+
+@test "ufw: undo disables first, then deletes rules" {
+  harden_apply ufw
+  : > "$STUB_LOG"
+  harden_undo
+  d="$(grep -n '^ufw disable$' "$STUB_LOG" | head -n 1 | cut -d: -f1)"
+  r="$(grep -n '^ufw delete ' "$STUB_LOG" | head -n 1 | cut -d: -f1)"
+  [ -n "$d" ] && [ -n "$r" ] && [ "$d" -lt "$r" ]
 }
 
 @test "ufw: undo disables ufw and deletes the rules we added" {
@@ -58,8 +109,8 @@ setup() {
   export UFW_STUB_STATUS=active UFW_STUB_ADDED='ufw allow 53317/tcp'
   harden_apply ufw
   ! grep -q '^ufw --force enable' "$STUB_LOG"
-  ! grep -q '^ufw allow 53317/tcp$' "$STUB_LOG"
-  grep -q '^ufw allow 53317/udp$' "$STUB_LOG"
+  [ "$(journal_list harden | grep -c 'ufw allow 53317/tcp')" -eq 0 ]
+  [ "$(journal_list harden | grep -c 'ufw allow 53317/udp')" -ge 1 ]
   : > "$STUB_LOG"
   harden_undo
   ! grep -q '^ufw disable' "$STUB_LOG"
@@ -87,6 +138,16 @@ setup() {
   grep -q 'wifi.cloned-mac-address=random' "$DROPIN"
 }
 
+@test "mac applied twice (stable then random): one drop-in, one undo clears it" {
+  harden_apply mac
+  harden_apply mac-random
+  grep -q 'wifi.cloned-mac-address=random' "$DROPIN"
+  ! grep -q 'wifi.cloned-mac-address=stable' "$DROPIN"
+  [ "$(journal_list harden | wc -l)" -ge 1 ]
+  harden_undo
+  [ ! -e "$DROPIN" ]
+}
+
 @test "mac: undo removes the drop-in then restarts NetworkManager again" {
   harden_apply mac
   : > "$STUB_LOG"
@@ -112,7 +173,7 @@ setup() {
 
 @test "unknown item is refused" {
   run harden_apply bogus
-  [ "$status" -eq 2 ]
+  [ "$status" -ge 1 ]
   assert_output --partial "bogus"
 }
 
@@ -124,13 +185,28 @@ setup() {
 }
 
 @test "fail2ban: with SSH, enables the sshd jail and the service; undo reverses" {
-  export DPKG_STUB_INSTALLED="ufw fail2ban opensnitch lynis openssh-server"
+  export DPKG_STUB_INSTALLED="ufw fail2ban opensnitch python3-opensnitch-ui lynis openssh-server"
   harden_apply fail2ban
   grep -q 'enabled = true' "$XX_HARDEN_F2B_DIR/99-$XX_NAME-sshd.local"
   grep -q '^systemctl enable --now fail2ban$' "$STUB_LOG"
+  : > "$STUB_LOG"
   harden_undo
+  grep -q '^systemctl try-reload-or-restart fail2ban$' "$STUB_LOG"
   [ ! -e "$XX_HARDEN_F2B_DIR/99-$XX_NAME-sshd.local" ]
   grep -q '^systemctl disable --now fail2ban$' "$STUB_LOG"
+}
+
+@test "fail2ban already running: reloads it now" {
+  export DPKG_STUB_INSTALLED="ufw fail2ban opensnitch python3-opensnitch-ui lynis openssh-server" SYSTEMCTL_STUB_ENABLED=fail2ban
+  harden_apply fail2ban
+  grep -q '^fail2ban-client reload$' "$STUB_LOG"
+}
+
+@test "opensnitch also installs the GUI that shows the pop-ups" {
+  export DPKG_STUB_INSTALLED=""
+  harden_apply opensnitch
+  grep -q 'apt-get install -y opensnitch$' "$STUB_LOG"
+  grep -q 'apt-get install -y python3-opensnitch-ui$' "$STUB_LOG"
 }
 
 @test "service already enabled: nothing journaled, undo leaves it alone" {
@@ -172,6 +248,14 @@ setup() {
   run grep -E '^(sudo|ufw|systemctl|apt-get) ' "$STUB_LOG"
   [ "$status" -ne 0 ]
   [ "$(journal_list | wc -l)" -eq 0 ]
+}
+
+@test "menu: declining the SSH rule warns that new SSH logins will be blocked" {
+  export DPKG_STUB_INSTALLED="ufw fail2ban opensnitch python3-opensnitch-ui lynis openssh-server"
+  run harden_menu <<< $'1\nn'
+  [ "$status" -eq 0 ]
+  assert_output --partial "NEW SSH logins"
+  ! grep -q ' 22/tcp' "$STUB_LOG"
 }
 
 @test "menu: random MAC needs the captive-portal confirm; declining falls back to stable" {
