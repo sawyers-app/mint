@@ -27,18 +27,18 @@ setup() {
   grep -q '^ufw allow 53317/udp$' "$STUB_LOG"
   grep -q '^ufw allow from 192.168.0.0/16 to any port 29716 proto udp$' "$STUB_LOG"
   grep -q '^ufw --force enable$' "$STUB_LOG"
-  ! grep -q '8080' "$STUB_LOG"
+  run -1 grep -q '8080' "$STUB_LOG"
   [ "$(journal_list harden | wc -l)" -ge 6 ]
 }
 
 @test "ufw: setting default deny incoming/allow outgoing is skipped when already so" {
   harden_apply ufw
-  ! grep -q '^ufw default' "$STUB_LOG"
+  run -1 grep -q '^ufw default' "$STUB_LOG"
 }
 
 @test "ufw: no ssh rule unless ufw-ssh is chosen" {
   harden_apply ufw
-  ! grep -q ' 22/tcp' "$STUB_LOG"
+  run -1 grep -q ' 22/tcp' "$STUB_LOG"
   harden_undo
   : > "$STUB_LOG"
   harden_apply ufw ufw-ssh
@@ -51,7 +51,7 @@ setup() {
 @test "ufw-ssh uses the sshd port" {
   SSHD_STUB_PORT=2222 harden_apply ufw ufw-ssh
   grep -q '^ufw limit 2222/tcp$' "$STUB_LOG"
-  ! grep -q '^ufw limit 22/tcp$' "$STUB_LOG"
+  run -1 grep -q '^ufw limit 22/tcp$' "$STUB_LOG"
 }
 
 @test "ufw-ssh without ufw is refused" {
@@ -74,7 +74,7 @@ setup() {
   run harden_apply ufw
   [ "$status" -eq 0 ]
   assert_output --partial "IPv6 is off"
-  ! grep -q 'fe80::/10' "$STUB_LOG"
+  run -1 grep -q 'fe80::/10' "$STUB_LOG"
   grep -q '^ufw allow from 10.0.0.0/8 to any port 42671 proto udp$' "$STUB_LOG"
   grep -q '^ufw --force enable$' "$STUB_LOG"
 }
@@ -84,7 +84,7 @@ setup() {
   harden_apply ufw
   grep -q '^sudo env LC_ALL=C ufw status$' "$STUB_LOG"
   grep -q '^sudo env LC_ALL=C ufw show added$' "$STUB_LOG"
-  ! grep -q '^ufw --force enable' "$STUB_LOG"
+  run -1 grep -q '^ufw --force enable' "$STUB_LOG"
 }
 
 @test "ufw: undo disables first, then deletes rules" {
@@ -108,13 +108,13 @@ setup() {
 @test "ufw already active: undo does NOT disable it and keeps pre-existing rules" {
   export UFW_STUB_STATUS=active UFW_STUB_ADDED='ufw allow 53317/tcp'
   harden_apply ufw
-  ! grep -q '^ufw --force enable' "$STUB_LOG"
+  run -1 grep -q '^ufw --force enable' "$STUB_LOG"
   [ "$(journal_list harden | grep -c 'ufw allow 53317/tcp')" -eq 0 ]
   [ "$(journal_list harden | grep -c 'ufw allow 53317/udp')" -ge 1 ]
   : > "$STUB_LOG"
   harden_undo
-  ! grep -q '^ufw disable' "$STUB_LOG"
-  ! grep -q '^ufw delete allow 53317/tcp$' "$STUB_LOG"
+  run -1 grep -q '^ufw disable' "$STUB_LOG"
+  run -1 grep -q '^ufw delete allow 53317/tcp$' "$STUB_LOG"
   grep -q '^ufw delete allow 53317/udp$' "$STUB_LOG"
 }
 
@@ -142,7 +142,7 @@ setup() {
   harden_apply mac
   harden_apply mac-random
   grep -q 'wifi.cloned-mac-address=random' "$DROPIN"
-  ! grep -q 'wifi.cloned-mac-address=stable' "$DROPIN"
+  run -1 grep -q 'wifi.cloned-mac-address=stable' "$DROPIN"
   [ "$(journal_list harden | wc -l)" -ge 1 ]
   harden_undo
   [ ! -e "$DROPIN" ]
@@ -181,7 +181,7 @@ setup() {
   run harden_apply fail2ban
   [ "$status" -eq 0 ]
   assert_output --partial "SSH"
-  ! grep -q 'fail2ban' "$STUB_LOG"
+  run -1 grep -q 'fail2ban' "$STUB_LOG"
 }
 
 @test "fail2ban: with SSH, enables the sshd jail and the service; undo reverses" {
@@ -212,7 +212,7 @@ setup() {
 @test "service already enabled: nothing journaled, undo leaves it alone" {
   export SYSTEMCTL_STUB_ENABLED="opensnitch"
   harden_apply opensnitch
-  ! grep -q 'enable --now' "$STUB_LOG"
+  run -1 grep -q 'enable --now' "$STUB_LOG"
   [ "$(journal_list harden | wc -l)" -eq 0 ]
 }
 
@@ -255,7 +255,7 @@ setup() {
   run harden_menu <<< $'1\nn'
   [ "$status" -eq 0 ]
   assert_output --partial "NEW SSH logins"
-  ! grep -q ' 22/tcp' "$STUB_LOG"
+  run -1 grep -q ' 22/tcp' "$STUB_LOG"
 }
 
 @test "menu: random MAC needs the captive-portal confirm; declining falls back to stable" {
@@ -303,5 +303,5 @@ setup() {
   : > "$XX_OPENSNITCH_UI_DESKTOP"
   ln -s "$XX_OPENSNITCH_UI_DESKTOP" "$XX_AUTOSTART_DIR/opensnitch_ui.desktop"
   harden_apply opensnitch
-  ! journal_list harden | grep -q 'ln -sf'
+  if journal_list harden | grep -q 'ln -sf'; then false; fi
 }
