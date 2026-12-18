@@ -19,7 +19,8 @@ setup() {
   mkdir -p "$HOME/Documents/ardop-list"
   cp "$REPO_ROOT/tests/fixtures/pat-rmslist-40m.txt" "$HOME/Documents/ardop-list/40mardoplist.txt"
   export XX_UNIT_DIR="$HOME/.config/systemd/user"
-  export DPKG_STUB_INSTALLED="ufw"
+  # Opening Pat to the network needs the firewall installed and on.
+  export DPKG_STUB_INSTALLED="ufw" UFW_STUB_STATUS=active
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   PATH="$BATS_TEST_TMPDIR/bin:$PATH"
 }
@@ -189,14 +190,32 @@ EOF
   [ "$status" -ne 0 ]
   grep -qx "ufw delete allow from 10.0.0.0/8 to any port 8080 proto tcp" "$STUB_LOG"
 }
-@test "pat lan on: without ufw installed only Pat's setting changes, with a note" {
+@test "pat lan on: without ufw installed it is refused and Pat stays on this computer" {
   export DPKG_STUB_INSTALLED=""
   XX_YES=1 run "$D" pat lan on
-  [ "$status" -eq 0 ]
-  [ "$(jq -r .http_addr "$CFG")" = 0.0.0.0:8080 ]
-  [[ "$output" == *"No firewall"* ]]
+  [ "$status" -eq 1 ]
+  [ "$(jq -r .http_addr "$CFG")" = localhost:8080 ]
+  [[ "$output" == *"Fix:"*"amrron harden"* ]]
   run grep -q '^ufw allow' "$STUB_LOG"
   [ "$status" -ne 0 ]
+}
+@test "pat lan on: with ufw installed but switched off it is refused and Pat stays on this computer" {
+  export UFW_STUB_STATUS=inactive
+  XX_YES=1 run "$D" pat lan on
+  [ "$status" -eq 1 ]
+  [ "$(jq -r .http_addr "$CFG")" = localhost:8080 ]
+  [[ "$output" == *"Fix:"*"amrron harden"*"firewall"* ]]
+  run grep -q '^ufw allow' "$STUB_LOG"
+  [ "$status" -ne 0 ]
+  [ ! -e "$XDG_STATE_HOME/amrron/journal.tsv" ] || ! grep -q 'port 8080' "$XDG_STATE_HOME/amrron/journal.tsv"
+}
+@test "pat lan status: open but the firewall is off warns with the fix" {
+  jq '.http_addr = "0.0.0.0:8080"' "$CFG" > "$CFG.t" && mv "$CFG.t" "$CFG"
+  export UFW_STUB_STATUS=inactive
+  run "$D" pat lan status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"firewall is off"* ]]
+  [[ "$output" == *"$XX_PREFIX pat lan off"* || "$output" == *"amrron pat lan off"* ]]
 }
 @test "pat lan: harden undo also removes the Pat rules" {
   XX_YES=1 "$D" pat lan on

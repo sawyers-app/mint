@@ -189,6 +189,27 @@ _mode_ardop_url() {
   printf 'http://localhost:%s\n' "$(_mode_ardop_gui_port "$port")"
 }
 
+# The user asked for ARDOP's web screen (`amrron mode gui`); `mode gui off` removes it.
+_mode_gui_file() { printf '%s/ardop-gui\n' "$XX_STATE_DIR"; }
+
+# _mode_gui_allowed: rc 0 when the web screen may run: ufw is on, refuses incoming
+# connections by default and no rule opens the screen's port or ardopcf's host ports
+# (lib/harden.sh harden_fw_ports_closed). Asks ufw through sudo.
+_mode_gui_allowed() {
+  local port
+  port="$(_mode_ardop_port)" || return 1
+  harden_fw_ports_closed "$(_mode_ardop_gui_port "$port")" "$port" "$((port + 1))"
+}
+
+# _mode_gui_refusal: why the web screen is not allowed, with the fix.
+_mode_gui_refusal() {
+  local port g
+  port="$(_mode_ardop_port)" || port=8515
+  g="$(_mode_ardop_gui_port "$port")"
+  printf "ARDOP's screen (port %s) is shared with every network this computer joins (ardopcf cannot keep it to this computer), so it only runs while the firewall is on, blocks incoming connections by default, and has no rule opening ports %s or %s-%s. %s\n" \
+    "$g" "$g" "$port" "$((port + 1))" "$(harden_fw_fix)"
+}
+
 # _mode_alsa_pulse_ok: rc 0 when the ALSA PulseAudio plugin (libasound2-plugins) is there.
 # It also works with PipeWire (through pipewire-pulse).
 _mode_alsa_pulse_ok() { [ -e "${XX_ALSA_CONF_D:-/usr/share/alsa/alsa.conf.d}/50-pulseaudio.conf" ]; }
@@ -200,7 +221,9 @@ _mode_alsa_pulse_ok() { [ -e "${XX_ALSA_CONF_D:-/usr/share/alsa/alsa.conf.d}/50-
 # network CAT target (docs/Commandline_options.md: -c is a serial port only), and its
 # undocumented "-p host:port" Hamlib PTT is never acted on in src/linux/ALSASound.c, so the
 # bridge is the only way that keeps rigctld the one process that opens the radio's port.
-# -G: ardopcf's built-in web screen (host port minus one, usually 8514).
+# -G: ardopcf's built-in web screen (host port minus one, usually 8514), only when
+# _MODE_ARDOP_GUI=1 (set by mode_start after _mode_gui_allowed). ardopcf binds it, like its
+# host port, on every network interface with no option to limit that, so it is opt-in.
 # Tri-Mode: ardopcf shares the sound card with fldigi and JS8Call through the desktop sound
 # system (ALSA "pulse" PCM, as AmRRON's Tri-Mode does), on the radio's device when known.
 # ardopcf copies device names into 80-byte buffers unchecked, so longer names are refused.
@@ -229,7 +252,8 @@ _mode_ardop_args() {
     fi
   done
   if [ "$keyed" = 1 ]; then out="-c $_MODE_ARDOP_PTY:38400 -k $_MODE_ARDOP_KEY -u $_MODE_ARDOP_UNKEY "; fi
-  printf '%s\n' "$out-G $(_mode_ardop_gui_port "$port") -l $XX_LOG_DIR $port $cap $play"
+  if [ "${_MODE_ARDOP_GUI:-0}" = 1 ]; then out+="-G $(_mode_ardop_gui_port "$port") "; fi
+  printf '%s\n' "$out-l $XX_LOG_DIR $port $cap $play"
 }
 
 # _mode_validate <mode> <units…>: in a subshell, check the radio settings every unit will use
@@ -295,6 +319,10 @@ mode_check() {
       ardop)
         if [ "$m" = trimode ] && ! _mode_alsa_pulse_ok; then
           ui_fail "Tri-Mode shares the sound card through the desktop sound system, and its ALSA plugin is missing. Install it with: sudo apt install libasound2-plugins"
+          bad=1
+        fi
+        if [ "$m" = trimode ] && { [ -z "$(_mode_conf XX_AUDIO_PULSE_IN)" ] || [ -z "$(_mode_conf XX_AUDIO_PULSE_OUT)" ]; }; then
+          ui_fail "Tri-Mode picks the radio's sound card in the desktop sound system by name, and radio.conf does not have those names yet. Fix: plug in and power on the radio, run: $XX_PREFIX radio (it finds them), then: $XX_PREFIX mode trimode"
           bad=1
         fi ;;
     esac
@@ -391,13 +419,57 @@ _mode_app_env() {
   if [ -n "$v" ] && _mode_safe "$v"; then printf 'PULSE_SINK=%s\n' "$v"; fi
 }
 
-# _mode_fldigi_direct: rc 0 when fldigi is set to open a sound card directly (PortAudio
-# "(hw:N,D)"), which keeps the card from JS8Call and ardopcf in Tri-Mode.
-_mode_fldigi_direct() {
-  local f="$HOME/.fldigi/fldigi_def.xml"
-  [ -f "$f" ] && grep -q '<AUDIOIO>1</AUDIOIO>' "$f" && grep -Eq '<PORT(IN|OUT)DEVICE>.*\(hw:[0-9]' "$f"
+# Tri-Mode sound for fldigi. fldigi's AUDIOIO (src/include/configuration.h): 1 = PortAudio
+# (our template: the radio card directly, "(hw:N,D)", which locks it), 2 = PulseAudio. Its
+# PulseAudio backend opens the default device (src/soundcard/sound.cxx: pa_simple_new with
+# device NULL), and libpulse lets $PULSE_SOURCE/$PULSE_SINK override the default
+# (pulse-client.conf(5)), so fldigi launched with those lands on the radio card while
+# JS8Call and ardopcf share it. Only Tri-Mode switches it; leaving Tri-Mode switches back.
+_mode_fldigi_cfg() { printf '%s/.fldigi/fldigi_def.xml\n' "$HOME"; }
+_mode_fldigi_flag() { printf '%s/fldigi-shared-audio\n' "$XX_STATE_DIR"; }
+_mode_fldigi_shared() { grep -q '<AUDIOIO>2</AUDIOIO>' "$(_mode_fldigi_cfg)" 2>/dev/null; }
+
+# _mode_fldigi_set_audio <1|2>: change only fldigi's AUDIOIO (the xml merge keeps the rest).
+_mode_fldigi_set_audio() {
+  (
+    local d rc=0
+    d="$(mktemp -d)" || { ui_fail "Could not create a temporary folder. Check free disk space."; exit 1; }
+    printf '<AUDIOIO>%s</AUDIOIO>\n' "$1" > "$d/fldigi_def.xml.tmpl" || rc=1
+    if [ "$rc" = 0 ]; then template_render "$d/fldigi_def.xml.tmpl" "$(_mode_fldigi_cfg)" || rc=1; fi
+    rm -rf "$d"
+    exit "$rc"
+  )
 }
 
+# _mode_wait_closed <app>: give a closed app $XX_MODE_KILL_WAIT (5) seconds to exit, so
+# the settings it saves on the way out are written before ours.
+_mode_wait_closed() {
+  local i=0 limit="${XX_MODE_KILL_WAIT:-5}"
+  while [ "$i" -lt $((limit * 5)) ] && _mode_app_running "$1"; do sleep 0.2; i=$((i + 1)); done
+}
+
+# _mode_fldigi_tri_on: before Tri-Mode launches fldigi, switch it to the shared sound.
+_mode_fldigi_tri_on() {
+  [ -f "$(_mode_fldigi_cfg)" ] || return 0
+  _mode_fldigi_shared && return 0
+  _mode_fldigi_set_audio 2 || { ui_fail "Could not switch fldigi to the shared sound. Fix: check $(_mode_fldigi_cfg) can be written, then run: $XX_PREFIX mode trimode"; return 1; }
+  : > "$(_mode_fldigi_flag)" || { ui_fail "Could not write $(_mode_fldigi_flag). Check free disk space."; return 1; }
+  ui_ok "fldigi now shares the radio's sound card with JS8Call and ardopcf (back to its own setting when you leave Tri-Mode)."
+}
+
+# _mode_fldigi_tri_off: after Tri-Mode, put fldigi back on its direct sound card (only if
+# Tri-Mode changed it, and only while fldigi is closed: it saves its settings on exit).
+_mode_fldigi_tri_off() {
+  [ -e "$(_mode_fldigi_flag)" ] || return 0
+  if _mode_app_running fldigi; then
+    ui_note "fldigi is still open with Tri-Mode's shared sound; its own sound setting comes back the next time you switch mode with fldigi closed."
+    return 0
+  fi
+  if _mode_fldigi_shared; then
+    _mode_fldigi_set_audio 1 || { ui_fail "Could not put fldigi back on its own sound card. Fix: in fldigi open Configure > Sound Card > Devices and choose PortAudio."; return 1; }
+  fi
+  rm -f "$(_mode_fldigi_flag)" || { ui_fail "Could not remove $(_mode_fldigi_flag)."; return 1; }
+}
 # _mode_confirm <question>: yes automatically under XX_YES=1.
 _mode_confirm() {
   [ "${XX_YES:-}" = 1 ] && return 0
@@ -441,6 +513,7 @@ mode_start() {
   local m="$1" u a n="" app f
   local -a new=() present=() stop=() apps=() conflicts=() names=() restart=()
   local -A before=()
+  _MODE_ARDOP_GUI=0
   if [ ! -f "$XX_CONFIG_DIR/radio.conf" ]; then
     ui_fail "No radio is set up yet. run: $XX_PREFIX radio first"
     return 1
@@ -467,6 +540,8 @@ mode_start() {
   done
   # flrig is in no mode: it would fight rigctld for the serial port.
   case " ${new[*]} " in *" rigctld "*) if _mode_app_running flrig; then conflicts+=(flrig); fi ;; esac
+  # Tri-Mode: an fldigi already open on the radio card directly must restart to share it.
+  if [ "$m" = trimode ] && _mode_app_running fldigi && ! _mode_fldigi_shared; then conflicts+=(fldigi); fi
   if [ "${#conflicts[@]}" -gt 0 ]; then
     if ! _mode_confirm "${conflicts[*]} is running and holds the radio's audio or serial port. Close it for $m?"; then
       ui_note "Nothing was changed. Close ${conflicts[*]} yourself, then run: $XX_PREFIX mode $m"
@@ -475,7 +550,15 @@ mode_start() {
     for a in "${conflicts[@]}"; do
       if ! pkill -x "$a"; then log_info "mode: $a had already closed"; fi
     done
+    case " ${conflicts[*]} " in *" fldigi "*) _mode_wait_closed fldigi ;; esac
   fi
+  # ARDOP's web screen: only when asked for and the firewall keeps it to this computer.
+  case " ${new[*]} " in
+    *" ardop "*)
+      if [ -e "$(_mode_gui_file)" ]; then
+        if _mode_gui_allowed; then _MODE_ARDOP_GUI=1; else ui_note "ARDOP's screen stays off this time. $(_mode_gui_refusal)"; fi
+      fi ;;
+  esac
   # From here the old mode is being taken apart: never leave its name behind if we fail.
   if [ -e "$(_mode_file)" ]; then rm -f "$(_mode_file)" || { ui_fail "Could not clear $(_mode_file)."; return 1; }; fi
   mode_stop_units "${stop[@]}" || return 1
@@ -499,16 +582,9 @@ mode_start() {
   case " ${new[*]} " in
     *" ardop "*)
       _mode_firewall_on || ui_note "ardopcf accepts connections from your local network; turn on the firewall with \`$XX_PREFIX harden\`."
-      ui_note "ARDOP's own screen (signal, levels): $(_mode_ardop_url) or run: $XX_PREFIX mode gui" ;;
+      if [ "$_MODE_ARDOP_GUI" = 1 ]; then ui_note "ARDOP's own screen (signal, levels): $(_mode_ardop_url) or run: $XX_PREFIX mode gui"; fi ;;
   esac
-  if [ "$m" = trimode ]; then
-    if [ -z "$(_mode_conf XX_AUDIO_PULSE_IN)" ]; then
-      ui_note "ardopcf uses your default sound device. Open Sound settings (or pavucontrol), and under Applications move ardopcf to the radio's sound card. It is remembered."
-    fi
-    if _mode_fldigi_direct; then
-      ui_note "fldigi is set to open the sound card directly, which keeps it from JS8Call and ardopcf. Fix: in fldigi open Configure > Sound Card > Devices, choose PulseAudio (leave the server box empty) and Save."
-    fi
-  fi
+  if [ "$m" = trimode ]; then _mode_fldigi_tri_on || return 1; else _mode_fldigi_tri_off || return 1; fi
   read -r -a apps <<< "${MODE_APPS[$m]}"
   local -a env=()
   while IFS= read -r a; do [ -z "$a" ] || env+=("$a"); done < <(_mode_app_env "$m")
@@ -534,14 +610,36 @@ _mode_notes() {
 
 _mode_print_note() { printf '  Note: %s\n' "$1"; }
 
-# mode_gui: open ARDOP's web screen in the browser (an ARDOP mode must be running).
+# mode_gui [on|off]: turn ARDOP's web screen on (only while the firewall allows it, see
+# _mode_gui_allowed) and open it in the browser; "off" turns it off. A running ARDOP mode
+# is restarted through mode_start so ardopcf gets (or loses) -G.
 mode_gui() {
-  local url
-  if [ ! -e "$(modes_unit_dir)/$(_mode_unit_name ardop)" ]; then
-    ui_fail "ARDOP is not running. Start it with: $XX_PREFIX mode winlink-ardop (or: $XX_PREFIX mode trimode)"
+  local act="${1:-on}" url m="" unit
+  unit="$(modes_unit_dir)/$(_mode_unit_name ardop)"
+  m="$(mode_active)" || m=""
+  case "$act" in
+    off)
+      if [ -e "$(_mode_gui_file)" ]; then rm -f "$(_mode_gui_file)" || { ui_fail "Could not remove $(_mode_gui_file)."; return 1; }; fi
+      if [ -n "$m" ] && [ -e "$unit" ] && grep -q -- ' -G ' "$unit"; then mode_start "$m" || return 1; fi
+      ui_ok "ARDOP's screen is off."
+      return 0 ;;
+    on) ;;
+    *) printf 'Unknown gui action: %s (use on or off)\n' "$act" >&2; return 2 ;;
+  esac
+  if ! _mode_gui_allowed; then
+    ui_fail "$(_mode_gui_refusal) Nothing changed."
     return 1
   fi
+  if ! { mkdir -p "$XX_STATE_DIR" && : > "$(_mode_gui_file)"; }; then
+    ui_fail "Could not write $(_mode_gui_file). Check free disk space."; return 1
+  fi
   url="$(_mode_ardop_url)" || return 1
+  if [ -z "$m" ] || [ ! -e "$unit" ]; then
+    ui_ok "ARDOP's screen is on. It appears at $url once ARDOP runs."
+    ui_note "Start ARDOP with: $XX_PREFIX mode winlink-ardop (or: $XX_PREFIX mode trimode), then run: $XX_PREFIX mode gui"
+    return 0
+  fi
+  if ! grep -q -- ' -G ' "$unit"; then mode_start "$m" || return 1; fi
   if command -v xdg-open >/dev/null 2>&1 && xdg-open "$url" >/dev/null 2>&1; then
     ui_ok "Opened ARDOP's screen: $url"
     return 0
@@ -573,11 +671,13 @@ mode_off() {
         for app in "${running[@]}"; do
           if ! pkill -x "$app"; then log_info "mode: $app had already closed"; fi
         done
+        case " ${running[*]} " in *" fldigi "*) _mode_wait_closed fldigi ;; esac
       else
         ui_note "Left ${running[*]} running."
       fi
     fi
   fi
+  _mode_fldigi_tri_off || return 1
   if [ -e "$(_mode_file)" ]; then rm -f "$(_mode_file)" || { ui_fail "Could not remove $(_mode_file)."; return 1; }; fi
   ui_ok "Mode stopped${m:+ ($m)}."
 }
@@ -602,7 +702,12 @@ mode_status() {
   done < <(mode_units_for "$m")
   if [ -n "${MODE_APPS[$m]}" ]; then printf '  apps: %s\n' "${MODE_APPS[$m]}"; fi
   case " $(mode_units_for "$m" | tr '\n' ' ') " in
-    *" ardop "*) printf '  ARDOP screen: %s (open it with: %s mode gui)\n' "$(_mode_ardop_url || printf 'see ardop.env')" "$XX_PREFIX" ;;
+    *" ardop "*)
+      if grep -q -- ' -G ' "$(modes_unit_dir)/$(_mode_unit_name ardop)" 2>/dev/null; then
+        printf '  ARDOP screen: %s (open it with: %s mode gui)\n' "$(_mode_ardop_url || printf 'see ardop.env')" "$XX_PREFIX"
+      else
+        printf '  ARDOP screen: off (turn it on with: %s mode gui; needs the firewall on)\n' "$XX_PREFIX"
+      fi ;;
   esac
   _mode_notes "$m" _mode_print_note
 }

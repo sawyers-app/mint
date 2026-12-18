@@ -117,6 +117,55 @@ _harden_ufw() {
   ui_ok "Firewall is on: incoming blocked except the rules above."
 }
 
+# ---- checks for features that listen on the network ------------------------
+
+# harden_fw_fix: the Fix line shown when such a feature needs the firewall first.
+harden_fw_fix() { printf "Fix: turn on the firewall with '%s harden' (choose the firewall), then try again.\n" "$XX_PREFIX"; }
+
+# harden_fw_active: rc 0 when ufw is installed and switched on (asks ufw itself, via sudo).
+harden_fw_active() {
+  local st
+  _harden_pkg_installed ufw || return 1
+  st="$(_harden_ufwq status)" || return 1
+  case "$st" in *"Status: active"*) return 0 ;; *) return 1 ;; esac
+}
+
+# harden_fw_ports_closed <port…>: rc 0 when ufw is installed and on, refuses incoming
+# connections by default (deny or reject), and no ALLOW/LIMIT rule opens any of these TCP
+# ports: a rule for the exact port, a list or range holding it, a rule without a protocol,
+# or a rule for every port ("Anywhere") all count as opening it. Rules for udp only, DENY
+# rules and app profiles (named, e.g. OpenSSH) do not.
+harden_fw_ports_closed() {
+  local out def
+  _harden_pkg_installed ufw || return 1
+  out="$(_harden_ufwq status verbose)" || return 1
+  case "$out" in *"Status: active"*) ;; *) return 1 ;; esac
+  def="$(printf '%s\n' "$out" | sed -n 's/^Default: //p')"
+  case "$def" in "deny (incoming)"*|"reject (incoming)"*) ;; *) return 1 ;; esac
+  printf '%s\n' "$out" | XX_H_PORTS="$*" awk '
+    BEGIN { n = split(ENVIRON["XX_H_PORTS"], want, " ") }
+    /^--/ { rules = 1; next }
+    !rules || NF < 3 { next }
+    {
+      act = ""
+      for (k = 2; k <= NF; k++) if ($k ~ /^(ALLOW|LIMIT|DENY|REJECT)$/) { act = $k; break }
+      if (act != "ALLOW" && act != "LIMIT") next
+      to = $1
+      if (to == "Anywhere") { open = 1; exit }
+      proto = ""
+      if (index(to, "/")) { proto = substr(to, index(to, "/") + 1); to = substr(to, 1, index(to, "/") - 1) }
+      if (proto != "" && proto != "tcp") next
+      m = split(to, part, ",")
+      for (i = 1; i <= m; i++) {
+        lo = part[i]; hi = part[i]
+        if (index(lo, ":")) { hi = substr(lo, index(lo, ":") + 1); lo = substr(lo, 1, index(lo, ":") - 1) }
+        if (lo !~ /^[0-9]+$/ || hi !~ /^[0-9]+$/) continue
+        for (j = 1; j <= n; j++) if (want[j] + 0 >= lo + 0 && want[j] + 0 <= hi + 0) { open = 1; exit }
+      }
+    }
+    END { exit open ? 1 : 0 }'
+}
+
 # ---- Pat on the local network (amrron pat lan) -------------------------------
 
 # Private IPv4 ranges: Pat's web page listens on 0.0.0.0 (IPv4) when opened to the network.
@@ -124,13 +173,14 @@ _HARDEN_LAN_NETS="192.168.0.0/16 10.0.0.0/8 172.16.0.0/12"
 
 # harden_pat_lan_open <port>: allow Pat's web page from the local network only. Each rule
 # is journaled (scope harden) only if we added it, so `pat lan off` and harden undo remove
-# exactly ours. Without ufw installed there is nothing to open.
+# exactly ours. Refused (rc 1) unless ufw is installed and on: without it the page would
+# be open to every network the computer joins (public Wi-Fi too).
 harden_pat_lan_open() {
   local port="${1:-}" net
   [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || { log_error "harden_pat_lan_open: '$port' is not a port number."; return 2; }
-  if ! _harden_pkg_installed ufw; then
-    ui_note "No firewall (ufw) is installed, so nothing else needs opening for Pat."
-    return 0
+  if ! harden_fw_active; then
+    ui_fail "The firewall is not on, so Pat's page would be open to every network this computer joins (public Wi-Fi too). $(harden_fw_fix)"
+    return 1
   fi
   for net in $_HARDEN_LAN_NETS; do
     _harden_ufw_rule allow from "$net" to any port "$port" proto tcp || return 1

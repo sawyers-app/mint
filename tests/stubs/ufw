@@ -1,7 +1,8 @@
 #!/bin/bash
 # ufw stub: logs argv. Output is English only when LC_ALL=C is in its environment,
 # otherwise a translated stand-in, so callers that forget it are caught.
-# `status [verbose]` prints $UFW_STUB_STATUS (active|inactive, default inactive).
+# `status [verbose]` prints $UFW_STUB_STATUS (active|inactive, default inactive); when active
+# it then lists $UFW_STUB_RULES ("\n" escapes, lines like "8514/tcp ALLOW IN Anywhere").
 # `show added` prints the rule list: $UFW_STUB_ADDED ("\n" escapes) plus rules added
 # with allow/limit/deny and minus `delete`, kept in "$STUB_LOG.ufw-added".
 printf 'ufw %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
@@ -16,6 +17,10 @@ case "$1" in
     if [ "${UFW_STUB_STATUS:-inactive}" = active ]; then
       if [ $en = 1 ]; then echo "Status: active"; else echo "Estado: activo"; fi
       [ "${2:-}" != verbose ] || { if [ $en = 1 ]; then echo "Default: ${UFW_STUB_DEFAULTS:-deny (incoming), allow (outgoing), disabled (routed)}"; else echo "Predeterminado: denegar (entrantes)"; fi; }
+      if [ -n "${UFW_STUB_RULES:-}" ]; then
+        printf '\nTo                         Action      From\n--                         ------      ----\n'
+        printf '%b\n' "$UFW_STUB_RULES"
+      fi
     else
       if [ $en = 1 ]; then echo "Status: inactive"; else echo "Estado: inactivo"; fi
     fi ;;

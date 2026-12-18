@@ -268,6 +268,9 @@ _pat_lan() {
     status)
       if _pat_lan_open_host "$host"; then
         printf "Pat's web page is open to your local network: http://%s:%s (turn off with: %s pat lan off)\n" "$(_pat_my_ip)" "$port" "$XX_PREFIX"
+        if ! harden_fw_active; then
+          ui_fail "Warning: the firewall is off, so Pat's page is open to every network this computer joins. Fix: run '$XX_PREFIX pat lan off', or turn on the firewall with '$XX_PREFIX harden'."
+        fi
       else
         printf "Pat's web page is for only this computer: http://localhost:%s (open it to your network with: %s pat lan on)\n" "$port" "$XX_PREFIX"
       fi ;;
@@ -277,8 +280,13 @@ _pat_lan() {
         ui_note "Nothing changed."
         return 1
       fi
+      # The firewall must be on first: without it the page would be open on every network.
+      if ! harden_fw_active; then
+        ui_fail "Pat's page can only be opened to your network while the firewall is on (otherwise it would be open on public Wi-Fi too). Nothing changed. $(harden_fw_fix)"
+        return 1
+      fi
+      harden_pat_lan_open "$port" || { ui_fail "The firewall rule for Pat failed (see above), so Pat stays on this computer only. Fix that, then run '$XX_PREFIX pat lan on' again."; return 1; }
       _pat_set_addr "0.0.0.0:$port" || return 1
-      harden_pat_lan_open "$port" || { ui_fail "Pat now listens on the network, but the firewall rule failed (see above). Fix that and run '$XX_PREFIX pat lan on' again, or undo with '$XX_PREFIX pat lan off'."; return 1; }
       ui_ok "Other devices on your network can open Pat at http://$(_pat_my_ip):$port"
       _pat_restart ;;
     off)

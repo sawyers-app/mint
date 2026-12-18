@@ -1,11 +1,14 @@
 {{! ardopcf [-c <pty>:38400 -k 5420310A -u 5420300A] -G <web-port> -l <logdir> <port> <capture> <playback>. Built by _mode_ardop_args in lib/modes.sh. }}
 {{! With cat or rts keying ardopcf keys the radio by sending rigctld's T 1 / T 0 through the pseudo serial port of amrron-ardop-cat (socat to 127.0.0.1:4532), never the radio's own port. %t is $XDG_RUNTIME_DIR. }}
-{{! Arguments come from the rendered ardop.env (see amrron mode). -G is ardopcf's web screen (usually http://localhost:8514). }}
+{{! Arguments come from the rendered ardop.env (see amrron mode). -G (ardopcf's web screen, usually port 8514) only after `amrron mode gui` and only while the firewall keeps it in. }}
+{{! Requires + PartOf (not BindsTo): when rigctld or the bridge restarts after a crash, systemd restarts this unit too (checked on systemd 255: BindsTo leaves it stopped). }}
 [Unit]
 Description=amrron: ARDOP modem (ardopcf)
 After=amrron-rigctld.service amrron-ardop-cat.service
-{{?XX_T_USE_RIGCTLD}}BindsTo=amrron-rigctld.service
-{{?XX_ARDOP_KEYED}}BindsTo=amrron-ardop-cat.service
+{{?XX_T_USE_RIGCTLD}}Requires=amrron-rigctld.service
+{{?XX_T_USE_RIGCTLD}}PartOf=amrron-rigctld.service
+{{?XX_ARDOP_KEYED}}Requires=amrron-ardop-cat.service
+{{?XX_ARDOP_KEYED}}PartOf=amrron-ardop-cat.service
 StartLimitIntervalSec=60
 StartLimitBurst=3
 

@@ -1,11 +1,13 @@
 {{! ARDOP keying bridge: socat makes a pseudo serial port (%t/amrron-ardop-cat, %t = $XDG_RUNTIME_DIR) for ardopcf's -c, and passes what ardopcf writes there (rigctld's "T 1"/"T 0") to rigctld on 127.0.0.1:4532. }}
 {{! "!!OPEN:/dev/null": rigctld's replies (RPRT 0) are thrown away instead of piling up in the port, which ardopcf never reads. socat keeps the port across ardopcf restarts. }}
 {{! Idea from AmRRON's AmRRON-TriMode-Setup.sh (GPL-3.0, gitlab.com/amrron/setup-scripts): socat pty bridge + ardopc --cat/--keystring. }}
+{{! Requires + PartOf rigctld: restarted together with rigctld, so the bridge reconnects and ardopcf (PartOf this unit) gets a fresh port. }}
 {{! ExecStartPost waits (up to 5 s) for the port to appear, so ardopcf (After= this unit) never starts before it exists. $$ is a literal $ for systemd. }}
 [Unit]
 Description=amrron: ARDOP keying bridge to rigctld (socat)
 After=amrron-rigctld.service
-BindsTo=amrron-rigctld.service
+Requires=amrron-rigctld.service
+PartOf=amrron-rigctld.service
 StartLimitIntervalSec=60
 StartLimitBurst=3
 
