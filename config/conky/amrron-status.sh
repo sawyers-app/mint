@@ -194,14 +194,14 @@ case "$field" in
     t=""
     for want in 'coretemp k10temp zenpower cpu_thermal' 'acpitz'; do
       for d in "${XX_HWMON_DIR:-/sys/class/hwmon}"/hwmon*/; do
-        [ -r "${d}name" ] && [ -r "${d}temp1_input" ] || continue
+        if [ ! -r "${d}name" ] || [ ! -r "${d}temp1_input" ]; then continue; fi
         read -r nm < "${d}name" || continue
         case " $want " in *" $nm "*) read -r t < "${d}temp1_input" || t=""; [ -z "$t" ] || break 2 ;; esac
       done
     done
     if [ -z "$t" ]; then
       for d in "${XX_THERMAL_DIR:-/sys/class/thermal}"/thermal_zone*/; do
-        [ -r "${d}type" ] && [ -r "${d}temp" ] || continue
+        if [ ! -r "${d}type" ] || [ ! -r "${d}temp" ]; then continue; fi
         read -r ty < "${d}type" || continue
         case "$ty" in x86_pkg_temp|acpitz|cpu*) read -r t < "${d}temp" || t=""; [ -z "$t" ] || break ;; esac
       done

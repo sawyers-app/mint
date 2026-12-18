@@ -612,7 +612,7 @@ _setup_desktop_index() {
   local d f line ex hide grp w
   declare -gA _SD_NAME=() _SD_BIN=()
   while IFS= read -r d; do
-    [ -n "$d" ] && [ -d "$d" ] || continue
+    if [ -z "$d" ] || [ ! -d "$d" ]; then continue; fi
     for f in "$d"/*.desktop; do
       [ -f "$f" ] || continue
       ex="" hide=0 grp=""
@@ -661,14 +661,14 @@ _setup_desktop_candidates() {
       [ -z "$bin" ] || f="${_SD_BIN[$bin]:-}"
     fi
     [ -n "$f" ] || continue
-    [ -z "${seen[$f]:-}" ] && [ -z "${done_src[$f]:-}" ] && [ ! -e "$desk/${f##*/}" ] || continue
+    if [ -n "${seen[$f]:-}" ] || [ -n "${done_src[$f]:-}" ] || [ -e "$desk/${f##*/}" ]; then continue; fi
     seen[$f]=1
     printf '%s\t%s\n' "$(_setup_name "$id")" "$f"
   done < <(_setup_installed_ids)
   for n in "${!_SD_NAME[@]}"; do
     case "$n" in "$XX_PREFIX"-vara-*.desktop) ;; *) continue ;; esac
     f="${_SD_NAME[$n]}"
-    [ -z "${done_src[$f]:-}" ] && [ ! -e "$desk/$n" ] || continue
+    if [ -n "${done_src[$f]:-}" ] || [ -e "$desk/$n" ]; then continue; fi
     printf '%s\t%s\n' VARA "$f"
   done
 }
@@ -750,8 +750,11 @@ _setup_desktop_offer() {
 # _setup_desktop_now: setup --desktop-shortcuts: turn it on and add them now.
 _setup_desktop_now() {
   local f="$XX_STATE_DIR/desktop-shortcuts"
-  mkdir -p "$XX_STATE_DIR" && printf 'yes\n' > "$f" \
-    || { ui_fail "Could not save the setting in $f."; printf '    Fix: check free disk space and permissions on ~/.local/state, then retry.\n' >&2; return 1; }
+  if ! { mkdir -p "$XX_STATE_DIR" && printf 'yes\n' > "$f"; }; then
+    ui_fail "Could not save the setting in $f."
+    printf '    Fix: check free disk space and permissions on ~/.local/state, then retry.\n' >&2
+    return 1
+  fi
   _setup_desktop_offer
   [ -n "$(_setup_desktop_candidates)" ] || ui_note "Shortcuts are on: apps you install from now on get one on the desktop too."
 }
