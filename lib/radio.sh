@@ -367,7 +367,7 @@ radio_session_ready() {
 
 # radio_relogin_msg <command>: the fix when the session lacks the radio groups.
 radio_relogin_msg() {
-  printf 'Log out and back in (so your account gets the radio permissions), then run `%s`.\n' "$1"
+  printf "Log out and back in (so your account gets the radio permissions), then run \`%s\`.\n" "$1"
 }
 
 # ---- apply ----
