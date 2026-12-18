@@ -51,7 +51,7 @@ _radio_interactive() {
   if ! radio_session_ready; then
     ui_note "$(radio_relogin_msg "$XX_PREFIX test")"
   elif ui_confirm "Run a quick radio check now ($XX_PREFIX test)?"; then
-    "$XX_REPO_DIR/bin/dispatch" test
+    "$XX_REPO_DIR/bin/dispatch" test || return 1
   else
     ui_note "You can check the radio any time with: $XX_PREFIX test"
   fi

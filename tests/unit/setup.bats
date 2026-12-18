@@ -852,3 +852,16 @@ _probe_repo() { # _probe_repo <cmd_main body>: a repo copy with cmd/probe.sh
   [ "$status" -eq 2 ]
   [[ "$output" != *"Something went wrong"* ]]
 }
+
+@test "I7: grid whose settings render fails print its error, not the generic line" {
+  h="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$h/.config/pat/config.json" "$h/.config/amrron"
+  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87up\n' > "$h/.config/amrron/user.conf"
+  mkdir -p "$h/.local/state/amrron"
+  printf 'pat\t1.1.0\tdeb\tok\t1\n' > "$h/.local/state/amrron/state.tsv"
+  run env HOME="$h" XDG_CONFIG_HOME="$h/.config" XDG_DATA_HOME="$h/.local/share" XDG_STATE_HOME="$h/.local/state" \
+    "$REPO_ROOT/bin/dispatch" grid CN88
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"config.json"* ]]
+  [[ "$output" != *"Something went wrong"* ]]
+}

@@ -33,7 +33,7 @@ cmd_main() {
       id_save || return 1
       ui_ok "Saved your identity."
       if declare -F template_render_all >/dev/null; then
-        template_render_all
+        template_render_all || return 1
       fi
       ;;
     --set-winlink-password)
