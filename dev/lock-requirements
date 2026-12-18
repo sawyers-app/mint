@@ -10,7 +10,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 venv="$(mktemp -d)/v"
 python3 -m venv "$venv"
 "$venv/bin/pip" install --quiet pip-tools
-for name in commstat commstatone; do
+for name in commstat commstatone opentakserver opentakserver-build; do
   "$venv/bin/pip-compile" --quiet --generate-hashes --allow-unsafe --strip-extras \
     --output-file "requirements/$name.txt" "requirements/$name.in"
 done

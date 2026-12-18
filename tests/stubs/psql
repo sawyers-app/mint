@@ -1,0 +1,12 @@
+#!/bin/bash
+# psql stub: logs argv; whatever arrives on stdin goes to "$STUB_LOG.psql-stdin" (never to
+# the argv log). A -c query about pg_roles prints $PSQL_STUB_ROLE, about pg_database
+# prints $PSQL_STUB_DB (both empty by default = "does not exist"). PSQL_STUB_RC fails it.
+printf 'psql %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+[ -z "${PSQL_STUB_RC:-}" ] || exit "$PSQL_STUB_RC"
+case "$*" in
+  *pg_roles*) printf '%s\n' "${PSQL_STUB_ROLE:-}"; exit 0 ;;
+  *pg_database*) printf '%s\n' "${PSQL_STUB_DB:-}"; exit 0 ;;
+esac
+if [ ! -t 0 ]; then cat >> "${STUB_LOG:-/dev/null}.psql-stdin"; fi
+exit 0

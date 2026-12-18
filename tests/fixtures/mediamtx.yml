@@ -1,0 +1,6 @@
+# fixture: the placeholders OpenTAK Server's mediamtx.yml carries
+logFile: OTS_FOLDER/mediamtx/mediamtx.log
+apiAddress: :9997
+playbackAddress: :9996
+serverKey: SERVER_KEY_FILE
+serverCert: SERVER_CERT_FILE

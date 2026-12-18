@@ -1,0 +1,11 @@
+# Adapted from OpenTAK Server's installer (github.com/brian7704/OpenTAKServer-Installer,
+# GPL-3.0, commit 0381aac). Written by amrron setup --only opentakserver; {{HOME}} is your
+# home folder. Removing OpenTAK Server takes this file away again.
+# SSL Proxy for RabbitMQ. Allows it to use Let's Encrypt certs without running as root or changing the cert's permissions
+server {
+    listen     8883 ssl;
+    proxy_pass 127.0.0.1:1883;
+
+    ssl_certificate {{HOME}}/ots/ca/certs/opentakserver/opentakserver.pem;
+    ssl_certificate_key {{HOME}}/ots/ca/certs/opentakserver/opentakserver.nopass.key;
+}

@@ -188,3 +188,240 @@ EOF
   [ "$(cat_get pgpony pkg)" = pgpony ]
   [ -z "$(cat_get pgpony bin)" ]
 }
+
+# --- OpenTAK Server (Sawyer 2026-12-18: "an option for opentak server install") ---------
+
+# ots_env: system folders inside the sandbox, an nginx with its default site, pinned
+# downloads pointed at small fixtures, and a stand-in venv (bin/flask fakes the three
+# `flask ots …`/`flask db upgrade` steps; bin/python logs the pip calls).
+ots_env() {
+  local t="$BATS_TEST_TMPDIR"
+  export XX_SYSTEMD_DIR="$t/etc/systemd/system" XX_NGINX_DIR="$t/etc/nginx" \
+    XX_RABBITMQ_DIR="$t/etc/rabbitmq" XX_WWW_DIR="$t/var/www/html"
+  mkdir -p "$XX_NGINX_DIR/sites-available" "$XX_NGINX_DIR/sites-enabled"
+  printf 'user www-data;\nhttp {\n}\n' > "$XX_NGINX_DIR/nginx.conf"
+  printf 'server { listen 80; }\n' > "$XX_NGINX_DIR/sites-available/default"
+  ln -s "$XX_NGINX_DIR/sites-available/default" "$XX_NGINX_DIR/sites-enabled/default"
+  _OTS_MTX_SHA="$(sha256sum "$FX/mediamtx_v1.13.0_linux_amd64.tar.gz" | cut -d' ' -f1)"
+  _OTS_UI_SHA="$(sha256sum "$FX/OpenTAKServer-UI-v1.8.2.zip" | cut -d' ' -f1)"
+  _OTS_YML_SHA="$(sha256sum "$FX/mediamtx.yml" | cut -d' ' -f1)"
+  _apps_venv() {
+    local v; v="$(_apps_data_dir)/venvs/$1"
+    mkdir -p "$v/bin" "$v/lib/python3.12/site-packages/opentakserver" \
+      "$v/lib/python3.12/site-packages/opentakserver-1.8.4.dist-info"
+    printf '#!/bin/bash\nprintf "venvpython %%s\\n" "$*" >> "$STUB_LOG"\n' > "$v/bin/python"
+    cat > "$v/bin/flask" <<'FLASK'
+#!/bin/bash
+printf 'flask %s (in %s)\n' "$*" "$PWD" >> "$STUB_LOG"
+case "$*" in
+  "ots generate-config")
+    [ -e "$HOME/ots/config.yml" ] || printf 'OTS_CA_PASSWORD: atakatak\nSQLALCHEMY_DATABASE_URI: postgresql+psycopg://ots:POSTGRESQL_PASSWORD@127.0.0.1/ots\n' > "$HOME/ots/config.yml" ;;
+  "ots create-ca")
+    mkdir -p "$HOME/ots/ca/certs/opentakserver"
+    : > "$HOME/ots/ca/ca.pem"; : > "$HOME/ots/ca/certs/opentakserver/opentakserver.pem"
+    : > "$HOME/ots/ca/certs/opentakserver/opentakserver.nopass.key" ;;
+esac
+FLASK
+    chmod +x "$v/bin/python" "$v/bin/flask"
+  }
+}
+
+ots_pw() { sed -n 's#.*postgresql+psycopg://ots:\([^@]*\)@.*#\1#p' "$HOME/ots/config.yml"; }
+
+@test "OTS: opt-in catalog row, OpenTAK Server pinned to 1.8.4 and hash-locked with all its libraries" {
+  [ "$(cat_get opentakserver easy)" = no ]
+  [ "$(cat_get opentakserver ver)" = 1.8.4 ]
+  [[ "$(grep -B1 '^app opentakserver ' "$APPS" | head -n 1)" == "# source: https://github.com/brian7704/OpenTAKServer"* ]]
+  grep -qx 'opentakserver==1.8.4' "$REPO_ROOT/requirements/opentakserver.in"
+  grep -q '^opentakserver==1.8.4 \\$' "$REPO_ROOT/requirements/opentakserver.txt"
+  # Every pin in both locks carries a sha256.
+  local f n h
+  for f in opentakserver opentakserver-build; do
+    n="$(grep -c '^[A-Za-z0-9_.-]*==' "$REPO_ROOT/requirements/$f.txt")"
+    h="$(awk '/^[A-Za-z0-9_.-]+==/ { p = 1 } p && /--hash=sha256:[0-9a-f]{64}/ { c++; p = 0 } END { print c + 0 }' "$REPO_ROOT/requirements/$f.txt")"
+    [ "$n" -gt 0 ] && [ "$n" = "$h" ]
+  done
+  grep -q '^setuptools==' "$REPO_ROOT/requirements/opentakserver-build.txt"
+}
+
+@test "OTS: MediaMTX, its settings file and the web page are pinned https downloads (sha256)" {
+  [ "$_OTS_MTX_URL" = "https://github.com/bluenviron/mediamtx/releases/download/v1.13.0/mediamtx_v1.13.0_linux_amd64.tar.gz" ]
+  [ "$_OTS_MTX_SHA" = a5d54f97265f2caf5822877b31f5ea86afedf17f489566dab5a8dd6c43f5acda ]
+  [[ "$_OTS_YML_URL" == https://raw.githubusercontent.com/brian7704/OpenTAKServer-Installer/0381aac9f9b62fe536a110b39746191163501a63/mediamtx.yml ]]
+  [ "$_OTS_YML_SHA" = 5ddcd005301601b8128141c17c642175a6b73e02880757c1abf31c389630e9ea ]
+  [ "$_OTS_UI_URL" = "https://github.com/brian7704/OpenTAKServer-UI/releases/download/v1.8.2/OpenTAKServer-UI-v1.8.2.zip" ]
+  [ "$_OTS_UI_SHA" = 1978133347ff92a7ef3c4ad8fba62683417729e50a8a75f7136d636a0656322c ]
+}
+
+@test "OTS: never installs as root" {
+  ots_env
+  ID_STUB_UID=0 run method_install opentakserver
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = unsupported ]
+  run -1 grep -q '^apt-get' "$STUB_LOG"
+}
+
+@test "OTS: a server set up by OpenTAK's own installer is left alone (nothing changed)" {
+  ots_env
+  mkdir -p "$HOME/.opentakserver_venv"
+  run method_install opentakserver
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = unsupported ]
+  [[ "$output" == *"OpenTAK"* ]]
+  run -1 grep -q '^apt-get' "$STUB_LOG"
+  [ ! -e "$XX_STATE_DIR/journal.tsv" ] || [ ! -s "$XX_STATE_DIR/journal.tsv" ]
+}
+
+@test "OTS: install sets up packages, the hash-checked venv, database, CA, MediaMTX, nginx, RabbitMQ and the services" {
+  ots_env
+  method_install opentakserver
+  # apt packages, recorded as ours
+  grep -q 'apt-get install -y .*rabbitmq-server' "$STUB_LOG"
+  grep -q 'apt-get install -y .*postgresql-16-postgis-3' "$STUB_LOG"
+  grep -qx nginx "$XX_STATE_DIR/pkgs/opentakserver"
+  # pip: build tools first, then everything with hashes and no other build downloads
+  grep -q '^venvpython -m pip install .*--require-hashes .*-r .*requirements/opentakserver-build.txt' "$STUB_LOG"
+  grep -q '^venvpython -m pip install .*--require-hashes .*--no-build-isolation .*-r .*requirements/opentakserver.txt' "$STUB_LOG"
+  # OpenTAK's own setup steps, run from its package folder
+  grep -q '^flask ots generate-config (in .*/site-packages/opentakserver)' "$STUB_LOG"
+  grep -q '^flask db upgrade' "$STUB_LOG"
+  grep -q '^flask ots create-ca' "$STUB_LOG"
+  grep -q "sudo -u postgres psql" "$STUB_LOG"
+  grep -q 'CREATE EXTENSION IF NOT EXISTS postgis' "$STUB_LOG.psql-stdin"
+  [ "$(stat -c %a "$HOME/ots/config.yml")" = 600 ]
+  # MediaMTX with OpenTAK's settings, its API on this computer only
+  [ -x "$HOME/ots/mediamtx/mediamtx" ]
+  grep -q "serverCert: $HOME/ots/ca/certs/opentakserver/opentakserver.pem" "$HOME/ots/mediamtx/mediamtx.yml"
+  grep -q "logFile: $HOME/ots/mediamtx/mediamtx.log" "$HOME/ots/mediamtx/mediamtx.yml"
+  grep -qx 'apiAddress: 127.0.0.1:9997' "$HOME/ots/mediamtx/mediamtx.yml"
+  # services run as the user, from our venv
+  local u
+  for u in mediamtx opentakserver cot_parser eud_handler eud_handler_ssl; do
+    grep -qx "User=tester" "$XX_SYSTEMD_DIR/$u.service"
+    run -1 grep -q '^User=root\|{{' "$XX_SYSTEMD_DIR/$u.service"
+    grep -q "sudo systemctl enable $u" "$STUB_LOG"
+  done
+  grep -q "ExecStart=$(_apps_data_dir)/venvs/opentakserver/bin/eud_handler --ssl" "$XX_SYSTEMD_DIR/eud_handler_ssl.service"
+  grep -qx 'Requires=eud_handler.service eud_handler_ssl.service cot_parser.service' "$XX_SYSTEMD_DIR/opentakserver.service"
+  # nginx: stream block, OTS sites + streams on, default site off, config tested
+  grep -q 'include .*/streams-enabled/\*;' "$XX_NGINX_DIR/nginx.conf"
+  [ -L "$XX_NGINX_DIR/sites-enabled/ots_https" ] && [ -L "$XX_NGINX_DIR/streams-enabled/rabbitmq" ]
+  [ ! -e "$XX_NGINX_DIR/sites-enabled/default" ]
+  grep -q "ssl_client_certificate $HOME/ots/ca/ca.pem;" "$XX_NGINX_DIR/sites-available/ots_https"
+  grep -q '^nginx -t' "$STUB_LOG"
+  grep -q '<html>OTS UI</html>' "$XX_WWW_DIR/opentakserver/index.html"
+  # RabbitMQ
+  grep -q 'auth_http.user_path' "$XX_RABBITMQ_DIR/rabbitmq.conf"
+  grep -q 'rabbitmq-plugins enable rabbitmq_mqtt rabbitmq_auth_backend_http' "$STUB_LOG"
+  method_check opentakserver
+}
+
+@test "OTS: the database password is random, stored only in ~/ots/config.yml, never on a command line or in the log" {
+  ots_env
+  method_install opentakserver
+  local pw; pw="$(ots_pw)"
+  [[ "$pw" =~ ^[A-Za-z0-9]{24}$ ]]
+  grep -q "CREATE ROLE ots WITH LOGIN PASSWORD '$pw'" "$STUB_LOG.psql-stdin"
+  run -1 grep -qF "$pw" "$STUB_LOG"
+  run -1 grep -qF "$pw" "$XX_LOG_FILE"
+}
+
+@test "OTS: an existing 'ots' database user gets the password from config.yml (ALTER ROLE), never a second user" {
+  ots_env
+  PSQL_STUB_ROLE=1 PSQL_STUB_DB=1 method_install opentakserver
+  grep -q "ALTER ROLE ots WITH LOGIN PASSWORD '$(ots_pw)'" "$STUB_LOG.psql-stdin"
+  run -1 grep -q 'CREATE ROLE\|CREATE DATABASE' "$STUB_LOG.psql-stdin"
+}
+
+@test "OTS: a failing nginx config check stops with a fix that names the ports" {
+  ots_env
+  NGINX_STUB_T_RC=1 run method_install opentakserver
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = dependency ]
+  [[ "$output" == *"sudo nginx -t"* ]]
+  [[ "$output" == *"443"* ]]
+}
+
+@test "OTS: with the firewall on, only the server's ports open, and only to the home network" {
+  ots_env
+  UFW_STUB_STATUS=active method_install opentakserver
+  local net
+  for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do
+    grep -q "^ufw allow from $net to any port .*8089.* proto tcp$" "$STUB_LOG"
+    grep -q "^ufw allow from $net to any port .*8189.* proto udp$" "$STUB_LOG"
+  done
+  run -1 grep -E '^ufw allow [0-9]' "$STUB_LOG"
+  run -1 grep -E '^ufw allow .*(port |,)(22|5672|9997|1883)(,| )' "$STUB_LOG"
+  [ "$(grep -c '^ufw allow from' "$STUB_LOG")" -eq 6 ]
+}
+
+@test "OTS: with the firewall off, no rule is added and a note says how to open the ports later" {
+  ots_env
+  method_install opentakserver
+  run -1 grep -q '^ufw allow' "$STUB_LOG"
+  notes | grep -q -- "setup --reinstall --only opentakserver"
+}
+
+@test "OTS: the closing note tells a beginner how phones connect and to change the admin password" {
+  ots_env
+  method_install opentakserver
+  notes | grep -q 'ATAK'
+  notes | grep -q 'iTAK'
+  notes | grep -q '8089'
+  notes | grep -q 'administrator'
+  notes | grep -qi 'change'
+}
+
+@test "OTS: remove undoes every system change it made and keeps your data in ~/ots" {
+  ots_env
+  local conf_before; conf_before="$(cat "$XX_NGINX_DIR/nginx.conf")"
+  UFW_STUB_STATUS=active method_install opentakserver
+  [ -n "$(journal_list install)" ]
+  method_remove opentakserver
+  [ -z "$(journal_list install)" ]
+  local u
+  for u in mediamtx opentakserver cot_parser eud_handler eud_handler_ssl; do
+    [ ! -e "$XX_SYSTEMD_DIR/$u.service" ]
+    grep -q "systemctl disable --now $u" "$STUB_LOG"
+  done
+  [ "$(cat "$XX_NGINX_DIR/nginx.conf")" = "$conf_before" ]
+  [ -L "$XX_NGINX_DIR/sites-enabled/default" ]
+  [ ! -e "$XX_NGINX_DIR/sites-enabled/ots_https" ] && [ ! -e "$XX_NGINX_DIR/sites-available/ots_https" ]
+  [ ! -e "$XX_RABBITMQ_DIR/rabbitmq.conf" ]
+  [ ! -e "$XX_WWW_DIR/opentakserver" ]
+  grep -q 'rabbitmq-plugins disable rabbitmq_mqtt rabbitmq_auth_backend_http' "$STUB_LOG"
+  [ "$(grep -c '^ufw delete allow from' "$STUB_LOG")" -eq 6 ]
+  [ ! -e "$(_apps_data_dir)/venvs/opentakserver" ]
+  [ -f "$HOME/ots/config.yml" ]
+  notes | grep -q 'dropdb'
+  run method_check opentakserver
+  [ "$status" -ne 0 ]
+}
+
+@test "OTS: installing twice adds no second copy of any journal row or firewall rule" {
+  ots_env
+  UFW_STUB_STATUS=active method_install opentakserver
+  local n; n="$(journal_list install | wc -l)"
+  UFW_STUB_STATUS=active method_install opentakserver
+  [ "$(journal_list install | wc -l)" = "$n" ]
+  [ "$(grep -c "^ufw allow from 10.0.0.0/8 to any port .* proto tcp$" "$STUB_LOG.ufw-added")" -eq 1 ]
+}
+
+@test "OTS: every template credits OpenTAK's installer and every unit runs as {{USER}}" {
+  local f
+  for f in "$REPO_ROOT"/config/templates/opentakserver/*; do
+    grep -q 'github.com/brian7704/OpenTAKServer-Installer' "$f"
+  done
+  for f in "$REPO_ROOT"/config/templates/opentakserver/*.service; do
+    grep -qx 'User={{USER}}' "$f"
+  done
+}
+
+@test "OTS: remove undoes every row even when an undo command reads its standard input" {
+  ots_env
+  UFW_STUB_STATUS=active method_install opentakserver
+  RMQ_STUB_READS_STDIN=1 method_remove opentakserver
+  [ -z "$(journal_list install)" ]
+  [ ! -e "$XX_SYSTEMD_DIR/opentakserver.service" ]
+  [ "$(grep -c '^ufw delete allow from' "$STUB_LOG")" -eq 6 ]
+}
