@@ -415,6 +415,15 @@ app gps \
   desc="GPS daemon, viewers, u-blox tools and accurate time-keeping from a GPS receiver." \
   note="u-center (the u-blox Windows program) has no Linux version; ubxtool, in gpsd, replaces it."
 
+# --- Desktop ------------------------------------------------------------------
+
+# source: https://conky.cc/ (noble package conky-all)
+app conky \
+  name="Conky status panel" cat=desktop platform=none easy=yes core=yes \
+  method=apt pkg=conky-all bin=conky \
+  desc="Always-on desktop panel: callsign, grid, UTC and local time, active mode, radio, IP and battery." \
+  note="Edit which rows it shows in the conky-sections file in your config folder (see the comments inside)."
+
 # === Overrides ===============================================================
 # Per-app special steps. Each section starts with a banner like the ones below.
 
@@ -873,3 +882,54 @@ meshchatx::install() {
 
 # === GPS tools ===
 # Generic apt method; nothing to override.
+
+# === Conky ===
+# The panel rows come from ~/.config/<name>/conky-sections (seeded once from
+# config/conky/conky-sections.default, never overwritten). Each row is
+# `Label|field`; configure turns them into Conky lines and renders
+# config/templates/conky.conf.tmpl to ~/.config/conky/<name>.conf.
+conky::configure() {
+  local sections="$XX_CONFIG_DIR/conky-sections" status n=0 line label field body i
+  local conf="${XDG_CONFIG_HOME:-$HOME/.config}/conky/$XX_NAME.conf"
+  local auto="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$XX_NAME-conky.desktop"
+  status="$XX_REPO_DIR/config/conky/amrron-status.sh"
+  if [ ! -f "$sections" ]; then
+    { mkdir -p "$XX_CONFIG_DIR" && cp "$XX_REPO_DIR/config/conky/conky-sections.default" "$sections"; } \
+      || { method_fail unknown "Could not create $sections. Check free disk space and permissions on ~/.config."; return 1; }
+  fi
+  for i in $(seq 1 16); do unset "CONKY_L$i"; done
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    case "$line" in ''|'#'*) continue ;; esac
+    label="${line%%|*}"; field="${line#*|}"
+    label="${label%"${label##*[![:space:]]}"}"
+    field="${field#"${field%%[![:space:]]*}"}"; field="${field%"${field##*[![:space:]]}"}"
+    if [[ "$line" != *'|'* ]] || [ -z "$label" ] || [[ "$label" == *[\$\{\}]* ]]; then
+      log_warn "Conky: skipped the row '$line' in $sections (use Label|field, with no \$ { or } in the label)."
+      continue
+    fi
+    case "$field" in
+      utc) body='${tztime UTC %H:%M:%S}' ;;
+      local) body='${time %H:%M:%S %Z}' ;;
+      call|grid|mode|rig|radio|ip|battery) body="\${execpi 5 $status $field}" ;;
+      *) log_warn "Conky: skipped the row '$line' in $sections: '$field' is not one of call grid mode rig radio ip battery utc local."
+         continue ;;
+    esac
+    if [ "$n" -ge 16 ]; then
+      log_warn "Conky: only the first 16 rows of $sections are shown."
+      break
+    fi
+    n=$((n + 1))
+    printf -v "CONKY_L$n" '%s' "\${color1}$label\${color}\${alignr}$body"
+  done < "$sections"
+  template_render "$(_tpl_dir)/conky.conf.tmpl" "$conf" \
+    || { method_fail unknown "Could not write the Conky config $conf. Read the message above, then run 'amrron setup --only conky' again."; return 1; }
+  { mkdir -p "$(dirname "$auto")" \
+    && printf '[Desktop Entry]\nType=Application\nName=Conky status panel\nComment=AmRRON station status on the desktop\nExec=conky -c "%s"\nX-GNOME-Autostart-Delay=10\nX-GNOME-Autostart-enabled=true\nTerminal=false\n' \
+      "$(_m_desktop_quote "$conf")" > "$auto"; } \
+    || { method_fail unknown "Could not write the autostart entry $auto. Check free disk space and permissions on ~/.config."; return 1; }
+  if [ -n "${DISPLAY:-}" ] && ! pgrep -u "$(id -u)" -f "conky.*$XX_NAME.conf" >/dev/null 2>&1; then
+    run_logged conky -d -c "$conf" \
+      || log_warn "Conky could not start now. It will start at your next login; to try again run: conky -c $conf"
+  fi
+}
