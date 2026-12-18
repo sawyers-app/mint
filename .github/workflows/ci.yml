@@ -22,13 +22,14 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
-      - name: Lint (inside the Mint test image)
+      - name: Lint (inside the fast native ubuntu:24.04 test image)
         run: tests/run.sh lint
   unit:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
+        # The runners are amd64, so the Mint images run at full speed here (bats runs in parallel).
         image: [mint22-amd64, mint22.3-amd64]
     steps:
       # actions/checkout v4.2.2

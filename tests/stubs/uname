@@ -1,4 +1,5 @@
 #!/bin/bash
-# uname stub: UNAME_STUB_M overrides `uname -m`; everything else is the real uname.
-if [ "${1:-}" = "-m" ] && [ -n "${UNAME_STUB_M:-}" ]; then echo "$UNAME_STUB_M"; exit 0; fi
+# uname stub: `uname -m` is UNAME_STUB_M, default x86_64 (the project supports only amd64, so
+# tests behave the same on an arm64 host); everything else is the real uname.
+if [ "${1:-}" = "-m" ]; then echo "${UNAME_STUB_M:-x86_64}"; exit 0; fi
 exec /usr/bin/uname "$@"

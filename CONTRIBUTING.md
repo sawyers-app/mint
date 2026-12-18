@@ -198,22 +198,27 @@ have no rigctld at all. The check on real hardware is `fuser /dev/radio-cat`
 
 ## Running the tests
 
-All tests run in a Linux Mint 22 container (amd64, emulated on Apple silicon, so be
-patient). Docker must be running. Never run the project's own code with the host's
+Tests run in a container; Docker must be running. Never run the project's own code with the host's
 bash on macOS (3.2).
 
 ```bash
 tests/run.sh lint                # ShellCheck + "no || true without # allow-fail: reason"
-tests/run.sh unit                # bats unit tests with stubbed sudo/apt/curl: fast, run before every commit
+tests/run.sh unit                # bats unit tests with stubbed sudo/apt/curl (native + parallel; --mint for the Mint image): run before every commit
 tests/run.sh smoke <id>...       # REALLY install those apps in the container (network + sudo): after adding/bumping an app
 tests/run.sh integration         # end to end: `amrron setup --easy --yes` for real, twice; then doctor. Slow (hours when emulated): run it in the background
 ```
 
+- `lint` and `unit` default to a fast native-architecture `ubuntu:24.04` image (the same
+  package versions as Mint 22, no emulation) with bats running in parallel: about 15
+  seconds on an Apple-silicon Mac. `tests/run.sh unit --mint` (or `--image <tag>`) runs the
+  unit tests in the amd64 Mint image instead: slow when emulated, so use it as the
+  full-fidelity check before a release. `smoke` and `integration` always use the amd64 Mint
+  image. Tests must keep to `BATS_TEST_TMPDIR` so they stay parallel-safe.
 - `tests/integration/easy.bats` accepts exit code 3 from Easy Install **only** when
   every failed app is listed in `tests/integration/known-container-gaps.txt`
   (`<id> | <reason>`). Only list an app for a genuine container reason; a real bug
   must be fixed, not listed.
-- If you change `tests/Dockerfile`, run `docker rmi amrron-test:mint22.3` so the image rebuilds.
+- If you change `tests/Dockerfile`, run `docker rmi amrron-unit:noble amrron-test:mint22.3` so the images rebuild.
 - Test the maintainer tools with `tests/unit/dev.bats` (a fake web serves the
   GitHub API and downloads from local files, so no real network is used).
 - Hardware (radio, sound card, Wine/VARA, desktop): `docs/hardware-test.md`.
