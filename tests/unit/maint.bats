@@ -55,6 +55,18 @@ write_radio_conf() { # extra lines…
   grep -q '^dpkg-query ' "$STUB_LOG"
 }
 
+@test "doctor: XX_NO_HARDWARE=1 skips the radio and mode sections (for machines with no radio)" {
+  load_cmd doctor
+  state_set wsjtx float apt ok
+  write_radio_conf
+  rm -f "$BATS_TEST_TMPDIR/dev/radio-cat"
+  run -1 cmd_main
+  [[ "$output" == *"Radio device"*"missing"* ]]
+  XX_NO_HARDWARE=1 run -0 cmd_main
+  [[ "$output" != *"Radio device"* ]]
+  [[ "$output" == *"Radio checks skipped"* ]]
+}
+
 @test "doctor: nothing is changed and sudo is never run" {
   load_cmd doctor
   state_set wsjtx float apt ok

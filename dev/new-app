@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# dev/new-app: add an app to apps.sh by answering questions.
+#
+# Asks for the id, method and fields (plain prompts, read from standard input),
+# downloads the file for deb/appimage/tarball/script/source apps to compute its
+# real SHA-256 (hashing only; the file is never run), inserts the row above the
+# "# === Overrides ===" marker and runs the catalog lint. If anything fails,
+# apps.sh is left exactly as it was. Methods that need special steps (config,
+# or extra install code) still need an override written by hand.
+set -Eeuo pipefail
+# shellcheck source=dev/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+[ -f "$DEV_CATALOG" ] || dev_die "the catalog $DEV_CATALOG was not found."
+grep -q '^# === Overrides' "$DEV_CATALOG" \
+  || dev_die "apps.sh has no '# === Overrides ===' marker line, so there is nowhere to insert the app. Add the marker back."
+cat_load "$DEV_CATALOG"
+
+# ask <varname> <prompt> [required|optional]: read one line from stdin.
+ask() {
+  local __var="$1" __prompt="$2" __need="${3:-required}" __val=""
+  printf '%s ' "$__prompt" >&2
+  if ! IFS= read -r __val; then
+    printf '\n' >&2
+    dev_die "ran out of answers while asking: $__prompt"
+  fi
+  if [ -z "$__val" ] && [ "$__need" = required ]; then
+    dev_die "an answer is required for: $__prompt"
+  fi
+  printf -v "$__var" '%s' "$__val"
+}
+
+# safe <label> <value> [allow-backslash]: values are written into a file that is
+# later sourced as shell, so characters that could run code are refused.
+safe() {
+  local label="$1" v="$2" bad='["`$]'
+  [ "${3:-}" = backslash ] || bad='["`$\\]'
+  if [[ "$v" =~ $bad ]] || [[ "$v" == *$'\n'* ]]; then
+    dev_die "$label contains a character that is not allowed (a double quote, backtick, \$ or backslash, or a line break). Remove it."
+  fi
+}
+
+# choose <varname> <prompt> <word list>
+choose() {
+  ask "$1" "$2 [$3]:"
+  case " $3 " in *" ${!1} "*) ;; *) dev_die "'${!1}' is not one of: $3." ;; esac
+}
+
+id=""; name=""; cat=""; platform=""; easy=""; method=""; desc=""; srcpage=""; deps=""; note=""
+ask id "App id (lowercase letters, digits, dashes; e.g. mytool):"
+[[ "$id" =~ ^[a-z0-9][a-z0-9-]*$ ]] || dev_die "the id must be lowercase letters, digits and dashes only (e.g. mytool), starting with a letter or digit."
+if _cat_exists "$id"; then dev_die "app '$id' is already in the catalog. Pick another id, or edit the existing row."; fi
+
+ask name "Name shown to users:"; safe name "$name"
+choose cat "Menu group" "$CAT_VALID_CATS"
+choose platform "Kind of station" "$CAT_VALID_PLATFORMS"
+ask easy "In Easy Install? (yes/no, default no):" optional; easy="${easy:-no}"
+case "$easy" in yes|no) ;; *) dev_die "easy must be yes or no." ;; esac
+choose method "Install method" "$CAT_VALID_METHODS"
+ask desc "One plain-English sentence about what it does:"; safe desc "$desc"
+ask srcpage "Official page this came from (https://...):"
+[[ "$srcpage" =~ ^https://[^[:space:]]+$ ]] || dev_die "the source page must be an https:// address."
+
+ver=""; url=""; pkg=""; bin=""; build=""; build_deps=""; key_url=""; key_fpr=""; sources=""; hint=""
+case "$method" in
+  deb|appimage|tarball|script|source)
+    ask ver "Version to pin (e.g. 2.3.1):"
+    cat_valid_ver "$ver" || dev_die "'$ver' is not a valid version (letters, digits and . _ + ~ - only)."
+    ask url "Download address, with {ver} where the version appears (https only):"
+    safe url "$url"
+    [[ "$url" =~ ^https://[^[:space:]]+$ ]] || dev_die "the download address must start with https://"
+    if [ "$method" = deb ]; then ask pkg "Package name the .deb installs (dpkg name):"; fi
+    if [ "$method" = source ]; then
+      ask build "Build commands (use \$PREFIX and \$DESTDIR; one line):"
+      [[ "$build" != *"'"* ]] || dev_die "the build line cannot contain a single quote."
+      ask build_deps "apt packages needed to build (space-separated, optional):" optional
+    fi ;;
+  apt|flatpak) ask pkg "Package name(s) ($method):" ;;
+  pipx) ask pkg "PyPI package name:"; ask ver "Version to pin:"
+        cat_valid_ver "$ver" || dev_die "'$ver' is not a valid version." ;;
+  apt-repo)
+    ask pkg "apt package name:"
+    ask key_url "Signing key address (https):"
+    ask key_fpr "Signing key full fingerprint (40 hex characters; check it on the author's site):"
+    ask sources "Contents of the .sources file (use \\n for line breaks):" ;;
+  manual) ask hint "What should the user download, and from where?:" ;;
+  bookmark) ask url "Web address for the bookmark (https):" ;;
+  config) printf 'Note: method "config" has no generic install. Write %s::install and %s::check by hand in the Overrides part of apps.sh.\n' "$id" "$id" >&2 ;;
+esac
+case "$method" in
+  deb|appimage|tarball|script|source|pipx|apt|apt-repo|flatpak|config)
+    ask bin "Main program name (used to tell if it is installed, optional):" optional ;;
+esac
+ask deps "Other app ids it needs first (space-separated, optional):" optional
+ask note "Extra advice shown next to the app (optional):" optional
+for pair in "pkg:$pkg" "bin:$bin" "build_deps:$build_deps" "key_url:$key_url" "key_fpr:$key_fpr" "hint:$hint" "deps:$deps" "note:$note" "srcpage:$srcpage"; do
+  safe "${pair%%:*}" "${pair#*:}"
+done
+safe sources "$sources" backslash
+
+sha=""
+case "$method" in
+  deb|appimage|tarball|script|source)
+    real_url="${url//\{ver\}/$ver}"
+    printf 'Downloading %s to compute its SHA-256...\n' "$real_url" >&2
+    sha="$(dev_sha_of_url "$real_url")" \
+      || dev_die "could not download $real_url, so the checksum is unknown and apps.sh was not changed. Check the address and version."
+    printf 'SHA-256: %s\n' "$sha" >&2 ;;
+esac
+
+row="# source: $srcpage
+app $id \\
+  name=\"$name\" cat=$cat platform=$platform easy=$easy"
+[ -z "$deps" ] || row="$row deps=\"$deps\""
+row="$row \\
+  method=$method"
+[ -z "$ver" ] || row="$row ver=$ver"
+if [ -n "$pkg" ]; then
+  case "$pkg" in *" "*) row="$row pkg=\"$pkg\"" ;; *) row="$row pkg=$pkg" ;; esac
+fi
+[ -z "$bin" ] || row="$row bin=$bin"
+[ -z "$url" ] || row="$row \\
+  url=\"$url\""
+[ -z "$sha" ] || row="$row \\
+  sha256=$sha"
+[ -z "$build_deps" ] || row="$row \\
+  build_deps=\"$build_deps\""
+[ -z "$build" ] || row="$row \\
+  build='$build'"
+[ -z "$key_url" ] || row="$row \\
+  key_url=\"$key_url\" key_fpr=$key_fpr \\
+  sources=\"$sources\""
+[ -z "$hint" ] || row="$row \\
+  hint=\"$hint\""
+row="$row \\
+  desc=\"$desc\""
+[ -z "$note" ] || row="$row \\
+  note=\"$note\""
+
+tmp="$(mktemp "${TMPDIR:-/tmp}/amrron-newapp.XXXXXX")"
+trap 'rm -f "$tmp"; _dev_cleanup' EXIT
+inserted=0
+while IFS= read -r line || [ -n "$line" ]; do
+  if [ "$inserted" -eq 0 ] && [[ "$line" == "# === Overrides"* ]]; then
+    printf '%s\n\n' "$row" >> "$tmp"
+    inserted=1
+  fi
+  printf '%s\n' "$line" >> "$tmp"
+done < "$DEV_CATALOG"
+
+if ! ( cat_load "$tmp" && _cat_exists "$id" && cat_lint ); then
+  dev_die "the new row did not pass the catalog check (problems listed above), so apps.sh was not changed."
+fi
+cat "$tmp" > "$DEV_CATALOG"
+printf '\nAdded %s to %s. Row:\n\n%s\n\n' "$id" "$DEV_CATALOG" "$row"
+printf 'Next: run tests/run.sh lint and tests/run.sh unit, then tests/run.sh smoke %s\n' "$id"
+if [ "$easy" = yes ]; then
+  printf 'It is in Easy Install: run dev/gen-readme-easy --write so README.md lists it.\n'
+fi

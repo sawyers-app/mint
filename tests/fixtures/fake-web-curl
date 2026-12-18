@@ -1,0 +1,26 @@
+#!/bin/bash
+# Fake-web curl for the dev-tool tests. Install it as "curl" first on PATH and set
+# FAKE_WEB to a folder. A request for https://host/a/b?c is answered from
+# $FAKE_WEB/host_a_b_c (every / ? & = : becomes _). Missing file -> exit 22 (HTTP error).
+#   -o FILE   copy there      -I/--head  just check it exists      no -o   print to stdout
+# The URL must be the last argument. A "-K -" config on stdin is read and kept in
+# $FAKE_WEB_STDIN so tests can check that the token never shows up in argv.
+printf 'curl %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+out=""; url=""; head=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o|--output) out="$2"; shift ;;
+    -I|--head) head=1 ;;
+    -K|--config) if [ "$2" = - ]; then cat > "${FAKE_WEB_STDIN:-/dev/null}"; fi; shift ;;
+    -H|-r|--range|--retry|--retry-delay|--connect-timeout|--max-time|--proto|--proto-redir|--speed-limit|--speed-time|-w) shift ;;
+    -*) ;;
+    *) url="$1" ;;
+  esac
+  shift
+done
+key="${url#https://}"
+key="${key//[\/?&=:]/_}"
+src="${FAKE_WEB:?}/$key"
+[ -f "$src" ] || exit 22
+[ "$head" -eq 1 ] && exit 0
+if [ -n "$out" ]; then cp "$src" "$out"; else cat "$src"; fi

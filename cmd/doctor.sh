@@ -213,9 +213,16 @@ cmd_main() {
   _DOCTOR_BAD=0
   _doctor_system
   _doctor_apps
-  _doctor_radio
-  _doctor_conky
-  _doctor_mode
+  if [ "${XX_NO_HARDWARE:-}" = 1 ]; then
+    # For test machines and containers with no radio: skip the sections that need one.
+    printf '\n%s\n' "Radio"
+    _doctor_info "Radio checks skipped (XX_NO_HARDWARE=1)."
+    _doctor_conky
+  else
+    _doctor_radio
+    _doctor_conky
+    _doctor_mode
+  fi
   if [ "$_DOCTOR_BAD" -gt 0 ]; then
     ui_fail "$_DOCTOR_BAD problem(s) found — see the Fix lines above."
     return 1
