@@ -74,6 +74,21 @@ case "${1:-}" in -h|--help) cmd_main --help; exit $? ;; esac
 
 xx_paths_init
 log_init
+
+# _dispatch_on_err: an unexpected failure (errexit) gets one plain line pointing at the
+# log. A function that returns non-zero (BASH_COMMAND is then its `return`, or the
+# call itself) has reported the problem already, and die exits without this trap, so
+# neither is reported twice; subshells leave it to the main shell.
+_dispatch_on_err() {
+  local rc=$? cmd="${BASH_COMMAND%% *}"
+  [ "$BASHPID" = "$$" ] || return 0
+  [ "$cmd" != return ] || return 0
+  if declare -F "$cmd" >/dev/null; then return 0; fi
+  _log_write ERROR "Unexpected failure (exit $rc): $BASH_COMMAND"
+  printf 'Something went wrong (exit %s). See: %s log\n' "$rc" "$XX_PREFIX" >&2
+}
+trap _dispatch_on_err ERR
+
 if [ -f "${XX_CATALOG:-$XX_REPO_DIR/apps.sh}" ]; then
   cat_load
 fi

@@ -224,7 +224,7 @@ CAT
   grep -q 'wsjtx begin' "$XDG_STATE_HOME/amrron/logs/latest.log"
 }
 
-@test "setup --force continues on an unsupported OS and reinstalls current apps" {
+@test "minor4: setup --force continues on an unsupported OS but does not reinstall current apps" {
   have_user
   installed conky gum wsjtx
   printf 'VERSION_CODENAME=jammy\n' > "$XX_OS_RELEASE"
@@ -234,7 +234,23 @@ CAT
   run amrron setup --only wsjtx --yes --force
   [ "$status" -eq 0 ]
   [[ "$output" == *"--force"* ]]
+  [[ "$output" == *"WSJT-X — already current"* ]]
+  [ ! -s "$CALLS" ]
+}
+
+@test "minor4: setup --reinstall reinstalls current apps (and does not excuse the OS check)" {
+  have_user
+  installed conky gum wsjtx
+  run amrron setup --only wsjtx --yes --reinstall
+  [ "$status" -eq 0 ]
   grep -qx 'install wsjtx' "$CALLS"
+  printf 'VERSION_CODENAME=jammy\n' > "$XX_OS_RELEASE"
+  : > "$CALLS"
+  run amrron setup --only wsjtx --yes --reinstall
+  [ "$status" -ne 0 ]
+  [ ! -s "$CALLS" ]
+  run amrron setup --help
+  [[ "$output" == *"--reinstall"* ]]
 }
 
 @test "setup: a failed preflight stops before anything is installed" {
@@ -326,7 +342,7 @@ CAT
 
 @test "setup: interactive first run asks for identity and saves it" {
   installed conky gum
-  run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\nq\n')"
+  run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
   [ "$status" -eq 0 ]
   grep -qx 'XX_CALL=KD7ABC' "$CONF/user.conf"
   grep -qx 'XX_NAME_OP=Pat Smith' "$CONF/user.conf"
@@ -336,7 +352,7 @@ CAT
 @test "setup: a u-blox GPS (vendor 1546) gets the grid --gps offer" {
   installed conky gum
   export LSUSB_STUB_OUT="Bus 001 Device 004: ID 1546:01a8 U-Blox AG [u-blox 8]"
-  run amrron setup <<< "$(printf 'n\nkd7abc\ncn87\nPat Smith\nq\n')"
+  run amrron setup <<< "$(printf 'n\nkd7abc\ncn87\nPat Smith\n\nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Read your grid square from the GPS now"* ]]
   [[ "$output" == *"amrron grid --gps"* ]]
@@ -555,7 +571,7 @@ no_gps_tools() { # a PATH whose stubs have no gpspipe (the image has no real one
   no_gps_tools
   printf 'app gps name="GPS tools" cat=utilities platform=none easy=no method=apt pkg=gpsd desc="GPS"\n' >> "$XX_CATALOG"
   export LSUSB_STUB_OUT="Bus 001 Device 004: ID 1546:01a8 U-Blox AG [u-blox 8]"
-  run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\nq\n')"
+  run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Later: amrron setup --only gps, then amrron grid --gps"* ]]
   [[ "$output" != *"Read your grid square from the GPS now"* ]]
@@ -567,7 +583,7 @@ no_gps_tools() { # a PATH whose stubs have no gpspipe (the image has no real one
   export LSUSB_STUB_OUT="Bus 001 Device 004: ID 1546:01a8 U-Blox AG [u-blox 8]"
   export GPSPIPE_STUB_OUT='{"class":"TPV","lat":47.6,"lon":-122.3}'
   # offer: y / save grid: y / callsign / grid: Enter keeps the GPS one / name / menu q
-  run amrron setup <<< "$(printf 'y\ny\nkd7abc\n\nPat Smith\nq\n')"
+  run amrron setup <<< "$(printf 'y\ny\nkd7abc\n\nPat Smith\n\nq\n')"
   [ "$status" -eq 0 ]
   grep -q '^gpspipe' "$STUB_LOG"
   grep -qx 'XX_GRID=CN87uo' "$CONF/user.conf"   # 47.6 N, 122.3 W
@@ -588,7 +604,7 @@ no_gps_tools() { # a PATH whose stubs have no gpspipe (the image has no real one
   installed conky gum
   mkdir -p "$CONF"
   printf 'XX_GRID=CN87\n' > "$CONF/user.conf"
-  run amrron setup <<< "$(printf 'kd7abc\n\nPat\nq\n')"
+  run amrron setup <<< "$(printf 'kd7abc\n\nPat\n\nq\n')"
   [ "$status" -eq 0 ]
   grep -qx 'XX_CALL=KD7ABC' "$CONF/user.conf"
   grep -qx 'XX_GRID=CN87' "$CONF/user.conf"
@@ -724,4 +740,115 @@ CAT
   run bash "$REPO_ROOT/install.sh" --help
   [ "$status" -ne 0 ]
   [[ "$output" == *"move the folder away and run this again"* ]]
+}
+
+# ---------------------------------------------------------------- final review fixes (part B)
+
+@test "I1: every installing run writes the app settings afterwards (template_render_all)" {
+  have_user
+  installed conky gum
+  printf 'template_render_all() { echo render >> "$CALLS"; }\n' >> "$XX_CATALOG"
+  run amrron setup --only wsjtx --yes
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CALLS")" = "$(printf 'install wsjtx\nrender')" ]
+}
+
+@test "I1: settings that cannot be written are a note with a retry line, not a failure" {
+  have_user
+  installed conky gum
+  printf 'template_render_all() { echo render >> "$CALLS"; return 1; }\n' >> "$XX_CATALOG"
+  run amrron setup --only wsjtx --yes
+  [ "$status" -eq 0 ]
+  grep -qx render "$CALLS"
+  [[ "$output" == *"settings"*"amrron user --edit"* ]]
+}
+
+@test "I2: first run offers an optional hidden Winlink password; Enter skips it" {
+  installed conky gum
+  run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Winlink password"* ]]
+  [[ "$output" == *"amrron user --set-winlink-password"* ]]
+  run grep -q '^winlink=' "$CONF/secrets.conf"
+  [ "$status" -ne 0 ]
+}
+
+@test "I2: a typed Winlink password is saved as a secret and never logged or shown" {
+  installed conky gum
+  run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\ns3cretPW\nq\n')"
+  [ "$status" -eq 0 ]
+  grep -qx 'winlink=s3cretPW' "$CONF/secrets.conf"
+  [ "$(stat -c %a "$CONF/secrets.conf")" = 600 ]
+  [[ "$output" != *s3cretPW* ]]
+  run grep -rq s3cretPW "$XDG_STATE_HOME/amrron"
+  [ "$status" -ne 0 ]
+}
+
+@test "I2: --yes never asks for the Winlink password" {
+  installed conky gum
+  XX_CALL=KD7ABC XX_GRID=CN87 run amrron setup --only wsjtx --yes < /dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"Winlink password"* ]]
+}
+
+@test "C2: a removal that is refused shows why, the fix, and the method's notes" {
+  have_user
+  installed conky gum wsjtx
+  cat >> "$XX_CATALOG" <<'CAT'
+wsjtx::remove() {
+  ui_note "WSJT-X: wsjtx-data — these were already on your system, so they were left alone."
+  method_fail dependency "Removing WSJT-X would also remove other software that needs it: other-app. Nothing was removed. Fix: keep WSJT-X."
+}
+CAT
+  run amrron setup --remove wsjtx --yes
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"other-app"* ]]
+  [[ "$output" == *"Fix: keep WSJT-X."* ]]
+  [[ "$output" == *"left alone"* ]]
+  grep -q '^wsjtx	' "$STATE"
+}
+
+@test "minor1: setup --remove skips the internet and disk-space checks" {
+  have_user
+  installed conky gum wsjtx
+  CURL_STUB_RC=6 XX_DF_GB=3 run amrron setup --remove wsjtx --yes
+  [ "$status" -eq 0 ]
+  grep -qx 'remove wsjtx' "$CALLS"
+  run grep -q '^curl' "$STUB_LOG"
+  [ "$status" -ne 0 ]
+}
+
+_probe_repo() { # _probe_repo <cmd_main body>: a repo copy with cmd/probe.sh
+  r="$BATS_TEST_TMPDIR/repo"
+  rm -rf "$r"
+  mkdir -p "$r/bin" "$r/cmd"
+  for e in "$REPO_ROOT"/*; do
+    case "${e##*/}" in bin|cmd) ;; *) ln -s "$e" "$r/${e##*/}" ;; esac
+  done
+  cp "$REPO_ROOT/bin/dispatch" "$r/bin/"
+  printf '%s\n' '# shellcheck shell=bash' '# summary: probe' "cmd_main() { $1; }" > "$r/cmd/probe.sh"
+}
+
+@test "I7: an unexpected failure says what went wrong and where the log is, once" {
+  _probe_repo 'f() { mkdir /proc/amrron-nope 2>/dev/null; }; f'
+  run env XX_REPO_DIR="$r" "$r/bin/dispatch" probe
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Something went wrong (exit 1). See: amrron log"* ]]
+  [ "$(grep -c 'Something went wrong' <<< "$output")" -eq 1 ]
+  _probe_repo 'local x; x="$(false)"'
+  run env XX_REPO_DIR="$r" "$r/bin/dispatch" probe
+  [ "$status" -eq 1 ]
+  [ "$(grep -c 'Something went wrong' <<< "$output")" -eq 1 ]
+}
+
+@test "I7: die and a command's own error return are not reported twice" {
+  _probe_repo 'die "Boom happened." 4'
+  run env XX_REPO_DIR="$r" "$r/bin/dispatch" probe
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"Error: Boom happened."* ]]
+  [[ "$output" != *"Something went wrong"* ]]
+  _probe_repo 'printf "Bad input.\n" >&2; return 2'
+  run env XX_REPO_DIR="$r" "$r/bin/dispatch" probe
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"Something went wrong"* ]]
 }
