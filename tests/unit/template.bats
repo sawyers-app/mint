@@ -553,6 +553,17 @@ X
   grep -q 'rendered' "$XX_LOG_FILE"
 }
 
+@test "render_all: during Tri-Mode fldigi stays on the shared sound after a re-render (mode_fldigi_reapply)" {
+  prep_all
+  source "$REPO_ROOT/lib/radio.sh"; source "$REPO_ROOT/lib/modes.sh"
+  template_render_all
+  grep -q '<AUDIOIO>1</AUDIOIO>' "$HOME/.fldigi/fldigi_def.xml"
+  mkdir -p "$XX_STATE_DIR"; : > "$XX_STATE_DIR/fldigi-shared-audio"
+  run template_render_all
+  [ "$status" -eq 0 ]
+  grep -q '<AUDIOIO>2</AUDIOIO>' "$HOME/.fldigi/fldigi_def.xml"
+}
+
 @test "render_all: only apps with state ok are rendered; skips are logged" {
   prep_all
   state_set js8call 1.0 deb failed:network
