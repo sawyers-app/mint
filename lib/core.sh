@@ -21,12 +21,23 @@ xx_paths_init() {
   mkdir -p "$XX_CONFIG_DIR" "$XX_STATE_DIR" "$XX_CACHE_DIR" "$XX_LOG_DIR"
 }
 
-# Start a new timestamped log and point latest.log at it.
+# Start a new timestamped log. latest.log is NOT repointed here: read-only commands
+# (doctor, log, update --check) must not hide the log of the last real run.
 log_init() {
   XX_LOG_FILE="$XX_LOG_DIR/$(date +%Y%m%d-%H%M%S).log"
   export XX_LOG_FILE
   : >> "$XX_LOG_FILE"
-  ln -sfn "$XX_LOG_FILE" "$XX_LOG_DIR/latest.log"
+}
+
+# log_mark_latest: point latest.log at this run's log (atomic). Commands that change
+# the system call it once they start doing so.
+log_mark_latest() {
+  [ -n "${XX_LOG_FILE:-}" ] || return 0
+  local tmp="$XX_LOG_DIR/.latest.$$"
+  if ! { ln -sfn "$XX_LOG_FILE" "$tmp" && mv -fT "$tmp" "$XX_LOG_DIR/latest.log"; }; then
+    rm -f "$tmp"
+    log_warn "Could not update $XX_LOG_DIR/latest.log; the log is $XX_LOG_FILE."
+  fi
 }
 
 # _log_write <LEVEL> <msg>: append to the log file when one is open.
