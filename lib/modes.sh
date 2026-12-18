@@ -301,6 +301,15 @@ _mode_confirm() {
   ui_confirm "$1"
 }
 
+# _mode_firewall_on: rc 0 when ufw is switched on. Works without sudo (`ufw status` needs
+# root): the ufw service is active and /etc/ufw/ufw.conf (world-readable) says ENABLED=yes.
+# The service alone is not enough: it stays "active" after running with ENABLED=no.
+_mode_firewall_on() {
+  local conf="${XX_UFW_CONF:-/etc/ufw/ufw.conf}"
+  systemctl is-active --quiet ufw >/dev/null 2>&1 || return 1
+  [ -r "$conf" ] && grep -Eq '^[[:space:]]*ENABLED[[:space:]]*=[[:space:]]*"?yes"?[[:space:]]*$' "$conf"
+}
+
 # _mode_verify_started <mode> <unit names…>: give the services $XX_MODE_SETTLE (3) seconds to
 # come up, then check each is still running. A service that crashed at once (bad config,
 # device busy) is restarted by systemd every few seconds, so `start` alone looks fine.
@@ -384,6 +393,9 @@ mode_start() {
   printf '%s\n' "$m" > "$(_mode_file)" || { ui_fail "Could not record the mode in $(_mode_file)."; return 1; }
   ui_ok "Mode: $m"
   if [ "$m" = winlink-vara ]; then ui_note "$_MODE_VARA_NOTE"; fi
+  case " ${new[*]} " in
+    *" ardop "*) _mode_firewall_on || ui_note "ardopcf accepts connections from your local network; turn on the firewall with \`$XX_PREFIX harden\`." ;;
+  esac
   read -r -a apps <<< "${MODE_APPS[$m]}"
   for app in "${apps[@]}"; do _mode_launch "$app" || return 1; done
 }

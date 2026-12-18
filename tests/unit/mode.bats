@@ -270,6 +270,24 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   [[ "$output" != *"Mode: winlink-ardop"* ]]
   [ ! -e "$XX_STATE_DIR/mode" ]
 }
+@test "mode: ardop modes warn when the firewall is off, not when it is on; other modes never" {
+  radio_conf cat
+  export XX_UFW_CONF="$BATS_TEST_TMPDIR/ufw.conf"
+  printf 'ENABLED=no\nLOGLEVEL=low\n' > "$XX_UFW_CONF"
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ardopcf accepts connections from your local network; turn on the firewall with \`$XX_PREFIX harden\`."* ]]
+  printf 'ENABLED=yes\n' > "$XX_UFW_CONF"
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"ardopcf accepts"* ]]
+  SYSTEMCTL_STUB_INACTIVE=ufw run "$D" mode winlink-ardop
+  [[ "$output" == *"ardopcf accepts"* ]]
+  printf 'ENABLED=no\n' > "$XX_UFW_CONF"
+  run "$D" mode js8
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"ardopcf accepts"* ]]
+}
 @test "mode: a model or baud with a space is refused before anything changes" {
   radio_conf cat
   "$D" mode winlink-ardop
