@@ -345,6 +345,23 @@ installer will never fetch it). Install Wine first: `amrron setup --only wine` (
 - [ ] `amrron vara --undo` removes the prefix, launcher and menu entry. **Expect:**
   those are gone; your zip file is untouched.
 
+### 10.2 Support files, VarAC, Winlink Express, a kept VARA
+
+- [ ] After `amrron vara --hf`, `amrron log` shows whether mscomm32.ocx / mswinsck.ocx /
+  mschrt20.ocx are in the prefix. **Record** them, and any "component missing" error VARA
+  shows at start.
+- [ ] `amrron vara --varac ~/Downloads/<VarAC installer>`. **Expect:** .NET 4.8 installs
+  (long), a VarAC menu entry appears; tick Linux Compatible Mode; VarAC starts VARA and
+  connects. **Record** whether VarAC needs anything beyond pdh_nt4.
+- [ ] `amrron vara --winlink-express ~/Downloads/Winlink_Express_install_*.zip`.
+  **Expect:** "Winlink Express is ready"; a VARA HF Winlink session connects with radio
+  control off (VOX) or through rigctld.
+- [ ] `amrron vara --hf --keep-version --zip <4.9.0 zip>`. **Expect:** a "VARA HF 4.9.0
+  (Wine)" menu entry beside "VARA HF (Wine)"; both start (one at a time); both show under
+  AmRRON · Winlink in the menu; `amrron doctor` lists VarAC, Winlink Express and the kept
+  VARA with ticks; `amrron vara --undo` removes them all, menu entries and desktop
+  shortcuts included.
+
 ## 11. Final health check
 
 - [ ] `amrron doctor`  **Expect:** all green with the radio plugged in; exit 0.
@@ -354,6 +371,112 @@ installer will never fetch it). Install Wine first: `amrron setup --only wine` (
 - [ ] `amrron radio --undo` then `amrron doctor --journal`.  **Expect:** the radio's
   udev rule and group changes are gone from the journal list.
 - **Record:** anything you would change about the wording of any message.
+
+## 12. Desktop: menu, shortcuts, Vicinae, Hyper key, Conky
+
+- [ ] Accept the desktop-shortcuts offer on Cinnamon. **Expect:** icons appear and open
+  without an "untrusted" prompt.
+- [ ] After installing two apps in different sections, the menu shows each section as its
+  own left-column category named "AmRRON · …", grouped together; each app still shows in
+  its usual category; searching "fldigi" finds it. xgps and xgpsspeed both appear under
+  AmRRON · Maps and GPS. After `apt upgrade` of an apt app its AmRRON entry still opens
+  the new version.
+- [ ] Vicinae (Easy Install or `amrron setup --only vicinae`): Alt+Space opens and closes
+  it, right away and after logging out and in; right-clicking a title bar still shows the
+  window menu; Keyboard settings > Shortcuts > Custom shows "Vicinae (amrron)";
+  `xdg-open vicinae://toggle` opens it. With a pre-made "Vicinae" shortcut on Super+Space,
+  installing leaves yours alone and Alt+Space still opens the window menu.
+- [ ] `amrron setup --remove vicinae`: Alt+Space opens the window menu again, the custom
+  shortcut is gone, `~/.local/lib/vicinae` is gone.
+- [ ] `amrron keys --hyper on`: keyd builds, the log shows "keyd check" before enabling;
+  holding Caps Lock+T acts as Ctrl+Alt+Shift+Super+T (check with `xev`); a lone tap of Caps
+  Lock does not open the menu; Shift still types capitals; after a reboot Caps Lock is still
+  Hyper.
+- [ ] `amrron keys --hyper off`: keyd stops first, Caps Lock types capitals again,
+  `systemctl is-enabled keyd` says disabled, /etc/keyd/default.conf and
+  /etc/systemd/system/keyd.service are gone.
+- [ ] Conky: the AmCON row shows a level within a minute of login
+  (`systemctl --user status amrron-amcon.timer`); Next net / Net time look right;
+  uncomment CPU/Memory/Temp/Wi-Fi and check them (including `°C`).
+- [ ] `garim` and `varim` from the menu and `arim` from a terminal in any folder start
+  and show your callsign.
+
+## 13. More radios and GPS time
+
+- [ ] For each new USB radio on hand, run `amrron radio --detect` and report the by-id
+  names (all new profiles are untested).
+- [ ] A serial-CAT radio (FT-817/857/897 or IC-718) on a Digirig: the radio does not key
+  while `amrron mode ft8` runs idle (RTS held low), `amrron test` keys and unkeys it, and
+  the frequency reads.
+- [ ] Other radio: pick a radio from the Hamlib search on a real terminal.
+- [ ] GPS time: `grep confdir /etc/chrony/chrony.conf`, then `amrron grid --gps-time` with
+  a u-blox GPS, go offline, wait about 5 min. **Expect:** `chronyc sources` shows `#* NMEA`;
+  `amrron doctor` shows "Clock is on time (set from the GPS…)". Then
+  `amrron grid --gps-time-off` restores /etc/default/gpsd.
+
+## 14. ARDOP keying, Tri-Mode, ARDOP screen, Pat helpers
+
+- [ ] `amrron mode winlink-ardop` with a CAT radio: in ARIM or gARIM, connect or beacon.
+  **Expect:** the radio keys and unkeys, `systemctl --user status amrron-ardop-cat` is
+  active; Pat over ARDOP keys only once (no double keying) and still QSYs. Repeat with an
+  RTS (Digirig) radio.
+- [ ] During an ARDOP transmit, `pkill -9 ardopcf`. **Expect:** the radio is back on
+  receive within about 1 s and `journalctl --user -u amrron-ardop` shows the restart. Same
+  with `systemctl --user kill -s KILL amrron-ardop-cat` (the bridge): the radio un-keys and
+  both come back.
+- [ ] `systemctl --user kill -s KILL amrron-rigctld`: ardop-cat, ardop and pat come back by
+  themselves within about 10 s.
+- [ ] `amrron mode trimode` (with a CM108/Digirig, and with an IC-7300): fldigi, JS8Call
+  and ardopcf all decode at once with no pavucontrol changes, and each transmits on its
+  own. `pactl list source-outputs` shows ardopcf on the radio's source, not the laptop
+  microphone. Afterwards `amrron mode fldigi` uses the direct card again.
+- [ ] `amrron mode gui` is refused with the firewall off and works with it on (opens the
+  ARDOP screen). From another LAN machine, port 8514 is blocked. Then
+  `sudo ufw allow 9999/tcp` and `systemctl --user restart amrron-ardop`: `ss -ltn` shows no
+  listener on 8514, the journal says "left off", and `amrron doctor` reports the screen as
+  a problem. `amrron mode gui` again opens it. Repeat in Tri-Mode.
+- [ ] `amrron mode packet`, then `sudo kissattach /tmp/kisstnc radio` and `axcall` work.
+- [ ] `amrron pat aliases`: picked gateways show in Pat's Connect list after the restart,
+  and the rig QSYs to the alias frequency. `amrron pat lan on`: a phone on the LAN opens
+  Pat; `amrron pat lan off` closes it.
+
+## 15. Backup, restore, keys, key-only SSH
+
+- [ ] Key-only SSH: on a machine with openssh-server, add a key from a second computer
+  (`ssh-copy-id`), run `amrron harden`, choose key-only SSH. **Expect:** a new login with
+  the key works, `ssh -o PubkeyAuthentication=no user@host` is refused, and
+  `amrron harden --undo` brings password login back. If the key login fails:
+  `sudo rm /etc/ssh/sshd_config.d/00-amrron-key-only.conf && sudo systemctl reload ssh`.
+- [ ] `amrron backup`, change a setting in fldigi, `amrron restore <file>`. **Expect:** the
+  setting is back and the pre-restore copy is listed. Restore the backup on a second, fresh
+  Mint machine with a different user name.
+- [ ] Restore a backup whose authorized_keys has a new key. **Expect:** the fingerprint
+  shown matches `ssh-keygen -lf` on the other computer; answering no leaves the file
+  unchanged.
+- [ ] Back up straight to a FAT32 USB stick (`amrron backup --output /media/$USER/STICK`).
+  **Expect:** the privacy warning appears and the file restores. Press Ctrl+C during a
+  backup to the stick: nothing is left on it.
+- [ ] `amrron keygen otp`: print it. **Expect:** one page per pad page.
+
+## 16. Android phone (`amrron android`)
+
+Run every step on each phone you have (Moto G Power 2026, Moto G Play 2024, Moto G 2025,
+Samsung A16 5G; any other phone counts as untested).
+
+- [ ] Each step of `amrron android` on a real phone: reset, Test DPC (QR code drawn in the
+  terminal), Obtainium, debloat, ATAK with plugins, finish. **Record:** the model strings
+  and `ro.boot.hardware.sku`, the `dumpsys device_policy` text, the recovery keys and QR
+  taps on the Samsung, and how many packages the phone refused to disable.
+- [ ] Before saying yes to debloat, check `pm list packages -f` (modules under /apex/),
+  `cmd overlay list` and plan.tsv: nothing Android needs is in the plan.
+- [ ] After debloat and a reboot, with and without a SIM: the emergency-calling screen opens
+  from the Phone app and from the lock screen's "Emergency call"; IMS registers
+  (`*#*#4636#*#*` > Phone info, or `adb shell dumpsys telephony_ims`). Never place a real
+  911 call. With Google Play services off, place a test call and send an SMS after the
+  reboot; Settings opens; Obtainium installs an app; the wallpaper can still be changed.
+- [ ] GPS outdoors: note the time to first fix (especially on the G Play 2024).
+- [ ] ATAK-CIV 5.6.x starts, the UV-CORE plugin loads, KML files show, and
+  `amrron android --restore --all` turns everything back on.
 
 ## Result
 
@@ -370,5 +493,10 @@ installer will never fetch it). Install Wine first: `amrron setup --only wine` (
 | 9 fldigi | | |
 | 10 VARA | | |
 | 11 Doctor | | |
+| 12 Desktop | | |
+| 13 More radios + GPS time | | |
+| 14 ARDOP keying, Tri-Mode, Pat | | |
+| 15 Backup + SSH | | |
+| 16 Android | | |
 
 The spec's success test is passed when sections 1, 3, 4, 5, 7.1 and 7.2 pass on the FT-891 + Digirig.

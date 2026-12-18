@@ -145,7 +145,7 @@ overlay (Conky) is always installed and started with your desktop.
 **Desktop**
 
 - Conky status panel: Always-on desktop panel: callsign, grid, UTC and local time, active mode, radio, IP and battery.
-- Vicinae: Fast launcher: press a key, type, and open apps, files, clipboard history and more.
+- Vicinae: Fast launcher: press Alt+Space, type, and open apps, files, clipboard history and more.
 <!-- easy-install:end -->
 
 Everything else in the catalog (more apps, other modems, security tools) is one
@@ -153,7 +153,15 @@ Everything else in the catalog (more apps, other modems, security tools) is one
 
 VARA (a fast Winlink modem) is not included: its author does not allow anyone to
 share it. Download it yourself from the author's site, then run `amrron vara` and
-the installer sets it up for you.
+the installer sets it up for you. The same goes for **VarAC** and **Winlink Express**:
+download the installer yourself (VarAC: <https://www.varac-hamradio.com/download>,
+Winlink Express: <https://winlink.org/WinlinkExpress>), then run `amrron vara --varac`
+or `amrron vara --winlink-express`. They go into the same Wine folder as VARA; .NET 4.8
+comes from Microsoft through winetricks, which is slow. In VarAC tick Settings > Misc >
+**Linux Compatible Mode**. To keep an older VARA beside the main one (with its own menu
+entry), run for example
+`amrron vara --hf --keep-version --zip "~/Downloads/VARA HF v4.9.0 setup.zip"`. Run one
+VARA at a time. From 2027-01-01 Winlink gateways need the newer VARA.
 
 ## Commands
 
@@ -164,12 +172,18 @@ You only need `amrron setup` to start. Run `amrron help` any time for this list.
 
 | Command | What it does |
 |---|---|
+| `amrron android` | Guided Android phone setup over USB: reset, Test DPC, Obtainium, debloat, ATAK |
+| `amrron backup` | Save your station settings to one file you can restore later |
 | `amrron doctor` | Check that everything is installed and working (changes nothing) |
 | `amrron grid` | Show or set your Maidenhead grid square, or read it from a GPS |
 | `amrron harden` | Turn on optional security settings (firewall, fail2ban, OpenSnitch) |
+| `amrron keygen` | Make a one-time pad or random encryption keys (no sudo needed) |
+| `amrron keys` | Optional keyboard setting: Caps Lock as a Hyper key (off unless you turn it on) |
 | `amrron log` | Show the log of your last install or update |
-| `amrron mode` | Switch the radio mode (Winlink, JS8Call, FT8, APRS...) and start what it needs |
+| `amrron mode` | Switch the radio mode (Winlink, JS8Call, FT8, Tri-Mode, APRS...) and start what it needs |
+| `amrron pat` | Pat Winlink helpers: add nearby gateways to Pat's connect list, open Pat to your network |
 | `amrron radio` | Set up your radio and interface (USB names, groups, app settings) |
+| `amrron restore` | Put settings back from a file made by backup |
 | `amrron setup` | Install radio apps: a guided menu, Easy Install, or apps by name |
 | `amrron test` | Check the radio: computer control, keying (only with your OK) and sound level |
 | `amrron update` | Update the installer and your apps (--check, --rollback) |
@@ -208,6 +222,103 @@ Only one program may talk to the radio's control port at a time. `amrron`
 handles this for you: a small background program (`rigctld`) owns the port, and
 WSJT-X, JS8Call, fldigi, Pat and Dire Wolf all go through it.
 
+**Radios.** `amrron radio` lists 23 radios, among them the Yaesu FT-817/818/857/897
+and FT-990 (through a Digirig's CAT cable), FT-991A, FT-710, FTDX10, FTDX-3000, Icom
+IC-7100, IC-7200, IC-7410, IC-718, IC-706MkIIG (through a Digirig) and Elecraft KX2/KX3
+(KXUSB). **Other radio** finds any radio Hamlib knows by name and sets up computer
+control on the port you choose. For scripts:
+`amrron radio --profile other --iface digirig --rig-model <n> --cat-port <name in /dev/serial/by-id>`.
+
+**More modes.**
+- `amrron mode trimode` (**Tri-Mode**): ARDOP (for ARIM/gARIM), fldigi and JS8Call at
+  the same time, all sharing the radio through rigctld. Everything listens at once;
+  transmit with one program at a time. Tri-Mode switches fldigi to the shared desktop
+  sound while it runs and back afterwards; run `amrron radio` with the radio plugged in
+  first so its sound card is known.
+- With a CAT or RTS radio, ARDOP keys the radio itself (through rigctld), so ARIM and
+  gARIM transmit too.
+- `amrron mode gui` turns on ARDOP's own screen (signal, levels) and opens it at
+  <http://localhost:8514>. It is off by default and only allowed while the firewall is
+  on (`amrron harden`), because ardopcf shares that screen with your whole network.
+  `amrron mode gui off` turns it off.
+
+**Winlink helpers.**
+- `amrron pat aliases` finds Winlink gateways near a grid square (by band, ARDOP or VARA)
+  and adds them to Pat's Connect list. `--list` shows them, `--remove` takes some out,
+  `--refresh` downloads fresh gateway lists. On the command line, put quotes around a
+  gateway name: `pat connect "K0ABC ARDOP 40m 7.098.50"`.
+- `amrron pat lan on` lets your phone or tablet open Pat's web page over your home
+  network. It is off by default, needs the firewall on first (`amrron harden`), and Pat
+  has no password, so use it only on a network you trust. `amrron pat lan off` closes it.
+
+**Clock from a GPS.** FT8 and JS8 need the clock right within a second. Without
+internet, `amrron setup --only gps`, then `amrron grid --gps-time [<port>]` keeps it right
+from a USB GPS (opt-in; `amrron grid --gps-time-off` turns it off). Installing the GPS
+tools stops gpsd from grabbing every USB serial port, so it leaves your radio alone.
+`amrron doctor` checks the clock, also offline.
+
+## Your desktop
+
+- **Conky panel.** Besides callsign, grid and time it can show AmRRON's current
+  **AmCON level** (row `amcon`, fetched from amrron.com every 15 minutes while the row is
+  shown), your **next net** (`nextnet`, `netwhen`; edit the schedule in
+  `~/.config/amrron/nets.conf`) and **CPU, memory, temperature and Wi-Fi** (`cpu`, `mem`,
+  `temp`, `wifi`). If you installed before these rows existed, add the ones you want to
+  `~/.config/amrron/conky-sections` (see the comments at its top), then run
+  `amrron setup --only conky`.
+- **Menu.** After each install or removal, `amrron` sorts your radio programs into their
+  own menu categories: **AmRRON · Digital Modes**, **AmRRON · Winlink**, **AmRRON · Rig
+  Control** and so on, each its own entry in the menu's left column. Only categories with
+  programs in them appear, and searching the menu still finds every program.
+- **Desktop shortcuts.** `amrron setup --desktop-shortcuts` puts shortcuts to your
+  installed radio apps on the desktop (setup also offers this once after installing).
+- **Vicinae launcher.** Press **Alt+Space**, type, and start apps or find files. On Mint,
+  Alt+Space used to open a window's menu (Move, Resize, Close); that menu is still there
+  when you right-click a window's title bar. `amrron` adds a shortcut called **Vicinae
+  (amrron)** in Keyboard settings; if you already open Vicinae with your own shortcut, it
+  leaves yours alone. Set it up or remove it from a terminal on your desktop (not over SSH).
+- **Caps Lock as a Hyper key** (optional): `amrron keys --hyper on`. Holding Caps Lock
+  then counts as Ctrl+Alt+Shift+Super, so shortcuts you make with it never clash with a
+  program's own; Caps Lock no longer types capitals (use Shift). It builds the small keyd
+  program the first time (a minute or two). `amrron keys --hyper off` puts everything back
+  exactly as it was; `--status` shows which is on. If the keyboard ever stops responding
+  while it is on, press Backspace+Escape+Enter together.
+- **Your callsign everywhere.** `amrron user` also writes your callsign into flmsg and
+  flamp (`~/.nbems`) and your callsign and grid into ARIM, gARIM and vARIM (`~/arim`,
+  `~/garim`, `~/varim`, where these programs keep their settings, messages and files).
+
+## Backups, keys and security
+
+- **Back up and restore.** `amrron backup` saves your settings and the radio apps'
+  settings into one private file in your home folder; `--output` can be a file or a
+  folder (for example a USB stick). Saved passwords (Winlink), the VARA licence key,
+  Reticulum's identity and network passphrase, and QtTermTCP's settings (they can hold
+  host passwords) are only included with `--with-secrets`; PGP private keys only with
+  `--with-gpg`; SSH private keys never. A FAT32/exFAT stick cannot keep the file private:
+  keep the stick safe. `amrron restore <file>` lists what it will replace, asks, and saves
+  a safety copy of those files first. It lists any SSH login keys in the backup with their
+  fingerprints and asks before adding them (never with `--yes`); it never removes a key.
+  Only restore backups you made yourself.
+- **One-time pads and keys.** `amrron keygen otp` makes a printable one-time pad book;
+  `amrron keygen aes` makes AES-256 keys; `amrron keygen arc4` makes the short ARC4 keys
+  some AmRRON plans use. Nothing needs sudo. Use each pad page once and keep pads secret.
+  US amateur rules do not allow encoded messages on the air.
+- **Key-only SSH.** If an SSH server is installed, `amrron harden` offers "key-only SSH
+  login". It refuses until your key is set up, checks the new setting before using it,
+  and `amrron harden --undo` turns passwords back on.
+
+## Android phone
+
+`amrron android` walks you, over USB, through turning an Android phone into a dedicated
+radio phone: the reset, carrier-activation bypass with Google's Test DPC (its QR code is
+drawn in the terminal), Obtainium with your app list, turning off bloat and Google apps
+(they are disabled, never uninstalled: undo with `amrron android --restore --all`), ATAK
+with plugins, maps, KML and forms, and a copy of your station details. The Moto G Power
+2026, Moto G Play 2024, Moto G 2025 and Samsung A16 5G (Straight Talk) are tested; other
+phones get a general plan, a "not tested" notice and one extra question. The phone app,
+texting and emergency calling are never touched. Put the ATAK-CIV APK, plugins, KML, map
+sources and forms in the `Android/` folder, or pass `--files`.
+
 ## Getting help
 
 - **Something looks wrong?** Run `amrron doctor`. It checks your system, apps,
@@ -217,8 +328,10 @@ WSJT-X, JS8Call, fldigi, Pat and Dire Wolf all go through it.
   why. The end-of-run summary also prints a `Retry:` line for each one.
 - **Want the whole log?** `amrron log` (or `amrron log --path` for its location).
 - **Undo:** `amrron doctor --journal` lists every system change; `amrron radio --undo`
-  takes back the radio setup and `amrron harden --undo` the hardening (firewall,
-  fail2ban, Wi-Fi address). `amrron setup --remove <name>` removes an app.
+  takes back the radio setup, `amrron grid --gps-time-off` the GPS clock,
+  `amrron keys --hyper off` the Hyper key, `amrron vara --undo` VARA, VarAC and Winlink
+  Express, and `amrron harden --undo` the hardening (firewall, fail2ban, Wi-Fi address,
+  key-only SSH, Pat on your network). `amrron setup --remove <name>` removes an app.
 - **Still stuck?** Open an issue on the project page and paste the output of
   `amrron doctor`. Never paste passwords; the installer never puts them in logs.
 
@@ -235,6 +348,8 @@ WSJT-X, JS8Call, fldigi, Pat and Dire Wolf all go through it.
   (ardopcf, ports 8515-8516) accepts connections from your local network while a
   Winlink ARDOP mode runs; turn on the firewall with `amrron harden` to keep other
   computers away from it (`amrron mode` reminds you while the firewall is off).
+- Anything that opens a port to your network (Pat on your network, ARDOP's screen)
+  is off by default and refuses to turn on unless the firewall is on.
 
 See `CONTRIBUTING.md` for the full list of rules.
 

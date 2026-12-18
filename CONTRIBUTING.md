@@ -63,6 +63,7 @@ of `apps.sh`.
 | `note` | Extra advice shown beside the app. |
 | `key_url`, `key_fpr`, `sources` | `apt-repo` only: the signing key's address, its full 40-character fingerprint, and the `.sources` text (use `\n` for line breaks). |
 | `hint` | `manual` only: what to tell the user to download. |
+| `menu` | Which AmRRON menu category the app goes in, when it should not follow `cat`: `digital winlink packet rig sdr mesh programming propagation maps comms email security utilities`. |
 
 Methods: `apt` (Mint's own package list), `deb`, `appimage`, `tarball` (ready-made
 `.tar.gz`), `source` (source `.tar.gz` built here), `pipx` (PyPI, in its own folder),
@@ -76,6 +77,10 @@ generic install: an override does the work).
 `<id>::configure` below the `# === Overrides ===` marker. The name must be a real app
 id; the lint checks. Overrides that download anything must still pin it by SHA-256
 (or a git commit) and must never pipe a download into a shell.
+
+**Vicinae settings template.** Put `*.json` / `*.jsonc` files in `config/vicinae/`.
+They are imported into the user's Vicinae settings through Vicinae's `imports` list. An
+existing settings.json is never edited; the user is told the line to add.
 
 ## Add an app
 
@@ -190,11 +195,14 @@ On a radio with CAT control (or RTS keying), the serial port `/dev/radio-cat` ha
 **one owner: `rigctld`**, started by the mode, listening on `127.0.0.1:4532`.
 WSJT-X, JS8Call and fldigi connect as Hamlib "NET rigctl" (model 2) at
 `127.0.0.1:4532`; Pat keys ARDOP and VARA through it; Dire Wolf keys with
-`PTT RIG 2 localhost:4532`; flrig is not used by modes; ardopcf is started without
-`-c`/`-p`. Two programs opening one serial port breaks keying, so **never write a
-template or a mode that opens the CAT device directly.** VOX radios (SignaLink)
-have no rigctld at all. The check on real hardware is `fuser /dev/radio-cat`
-(`docs/hardware-test.md`).
+`PTT RIG 2 localhost:4532`; flrig is not used by modes. ardopcf has no network CAT
+option (1.0.4.1.3), so it keys through `amrron-ardop-cat`: socat makes a pseudo serial
+port (`$XDG_RUNTIME_DIR/amrron-ardop-cat`) and forwards ardopcf's `T 1`/`T 0` key
+strings to rigctld, discarding the replies; ardopcf's `-c` points at that pseudo port,
+never at the radio, and Pat's `ardop.ptt_ctrl` is always false. Two programs opening
+one serial port breaks keying, so **never write a template or a mode that opens the CAT
+device directly.** VOX radios (SignaLink) have no rigctld at all. The check on real
+hardware is `fuser /dev/radio-cat` (`docs/hardware-test.md`).
 
 ## Running the tests
 
