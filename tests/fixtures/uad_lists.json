@@ -442,5 +442,29 @@
     "neededBy": [],
     "labels": [],
     "removal": "Advanced"
+  },
+  "com.google.android.expert.thing": {
+    "list": "Google",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Expert"
+  },
+  "com.google.android.gsf": {
+    "list": "Google",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Expert"
+  },
+  "com.google.android.gms": {
+    "list": "Google",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Expert"
   }
 }

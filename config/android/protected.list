@@ -8,7 +8,10 @@
 #   - every package inside an APEX (Android system modules: `pm list packages -f` path /apex/),
 #   - Google-named parts of Android itself (AND_GOOGLE_SYSTEM in lib/android.sh: module APKs
 #     such as ext.services, modulemetadata, adservices, networkstack, permissioncontroller,
-#     documentsui, captiveportallogin, tethering, and *.resources / *.overlay / *.rro pieces),
+#     documentsui, captiveportallogin, tethering, com.google.android.overlay.*, and
+#     *.resources / *.overlay / *.rro pieces),
+#   - every package the phone lists as an overlay (`cmd overlay list`),
+#   - Google packages UAD-NG rates Expert (except gms, gsf and the Play Store),
 #   - Gboard while it is the default keyboard (it goes once another keyboard is the default),
 #   - the WebView the phone uses right now (some builds use Chrome),
 #   - anything UAD-NG says a package that stays on the phone needs,
@@ -85,6 +88,8 @@ com.android.carrierconfig.overlay.common   # overlay on carrierconfig (its neede
 com.android.phone.auto_generated_characteristics_rro              # phone app config overlay
 com.android.providers.telephony.auto_generated_characteristics_rro  # telephony provider config overlay
 com.android.phone.overlay.motcommon        # Moto overlay on the phone app
+com.google.RilConfigService                # Pixel radio (RIL) config: UAD-NG "May break calls after remove"
+com.google.android.carrierlocation         # location shared with the carrier: possibly the E911 / Wi-Fi calling path
 com.android.stk                            # SIM toolkit: some prepaid (Straight Talk) SIMs provision through it
 # Belt and braces: any other candidate whose NAME looks like telephony (ims, telephony,
 # carrierconfig, emergency, iwlan, dialer, cellbroadcast, euicc, ...) is also kept, unless

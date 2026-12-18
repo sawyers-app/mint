@@ -9,7 +9,7 @@ setup() {
   export XX_UI=plain
   export XX_REPO_DIR="$REPO_ROOT"
   export XX_ANDROID_WAIT=0
-  export XX_ANDROID_UAD_SHA256=7b71ca8c2089f67f3d13ef1da4d3c90d97be4862bb2406eecf33aa262e671ad0
+  export XX_ANDROID_UAD_SHA256=607c98a69480f22b6f22b479d78fd33486f9d608134454ca9ba7a5639acabb85
   export XX_ANDROID_OBTAINIUM_SHA256=391de658663d796bd91429207f95d38b4f2e997d847e85df89de346173d1b937
   export DPKG_STUB_INSTALLED="adb android-sdk-platform-tools-common qrencode"
   P="$BATS_TEST_TMPDIR/phone"
@@ -44,7 +44,7 @@ moto_phone() {
   printf '%s\n' com.google.android.apps.maps > "$P/disabled"
   printf '%s\n' 'global device_provisioned=1' 'secure user_setup_complete=1' \
     'secure default_input_method=com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME' \
-    'secure android_id=0123456789abcdef' > "$P/settings"
+    'secure android_id=0123456789abcdef' 'secure sms_default_application=com.android.messaging' > "$P/settings"
   printf 'com.custom.launcher\n' > "$P/home"
   printf 'com.google.android.dialer\n' > "$P/dialer"
 }
@@ -1137,4 +1137,92 @@ local_plugin() {
   run -1 inplan com.google.android.apps.messaging
   export ADB_STUB_FAIL_CMD='*role.SMS*'
   run -1 android --step debloat --dry-run
+}
+
+# --- re-review 2: Expert Google packages, RIL config, overlays, SMS fallback, apksigner, getprop
+
+@test "NEW-2: UAD Expert Google packages are not swept, except Play services, GSF and the Play Store" {
+  unknown_phone
+  printf '%s\n' com.google.android.expert.thing com.google.android.gsf >> "$P/packages"
+  ready
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.google.android.expert.thing
+  inplan com.google.android.gsf
+  inplan com.google.android.gms
+  inplan com.android.vending
+}
+
+@test "NEW-2: RIL config and carrier location stay" {
+  moto_phone
+  printf '%s\n' com.google.RilConfigService com.google.android.carrierlocation >> "$P/packages"
+  ready
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.google.RilConfigService
+  run -1 inplan com.google.android.carrierlocation
+}
+
+@test "NEW-2: Google overlays stay, by name and by the phone's live overlay list" {
+  moto_phone
+  printf '%s\n' com.google.android.overlay.gmsconfig.comms com.google.android.someskin >> "$P/packages"
+  printf '%s\n' android com.google.android.someskin > "$P/overlays"
+  ready
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.google.android.overlay.gmsconfig.comms
+  run -1 inplan com.google.android.someskin
+}
+
+@test "NEW-2: the overlay list cannot be read -> debloat refuses" {
+  moto_phone
+  ready
+  export ADB_STUB_FAIL_CMD='cmd overlay list*'
+  run -1 android --step debloat --dry-run
+  [[ "$output" == *"overlay"* ]]
+}
+
+@test "m1: no SMS role holder -> the SMS default setting is used and protected" {
+  moto_phone
+  printf 'com.google.android.apps.messaging\n' >> "$P/packages"
+  sed -i 's/sms_default_application=.*/sms_default_application=com.google.android.apps.messaging/' "$P/settings"
+  ready
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.google.android.apps.messaging
+}
+
+@test "m1: a phone with telephony and no SMS app answer at all -> refuses; a Wi-Fi-only device is fine" {
+  moto_phone
+  sed -i '/sms_default_application/d' "$P/settings"
+  ready
+  run -1 android --step debloat --dry-run
+  [[ "$output" == *"text messaging"* ]]
+  touch "$P/notelephony"
+  run -0 android --step debloat --dry-run
+}
+
+@test "m1: Android 9 or older is refused up front with a clear reason" {
+  moto_phone
+  printf 'ro.build.version.sdk=28\n' >> "$P/props"
+  ready
+  run -1 android --step debloat --dry-run
+  [[ "$output" == *"Android 10"* ]]
+}
+
+@test "m2: apksigner is offered once, before the plugin list is read (the answer is not eaten)" {
+  atak_on_phone 5.6.0.18
+  local_plugin ATAK-Plugin-TFR-1.1--5.6.0-civ-release.apk com.atakmap.android.tfr.plugin
+  local_plugin ATAK-Plugin-Blast-1.2--5.6.0-civ-release.apk com.atakmap.android.blast.plugin
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  for c in "$REPO_ROOT"/tests/stubs/*; do [ "${c##*/}" = apksigner ] || ln -sf "$c" "$BATS_TEST_TMPDIR/bin/"; done
+  PATH="$BATS_TEST_TMPDIR/bin:/usr/bin:/bin"
+  run android --step atak --files "$FILES" < <(printf 'y\n')
+  [[ "$output" != *"cannot be checked without apksigner"* ]]
+  [ "$(grep -c 'Install apksigner' <<< "$output")" -le 1 ]
+}
+
+@test "m3: the model cannot be read -> debloat refuses instead of using the generic profile" {
+  moto_phone
+  ready
+  export ADB_STUB_FAIL_CMD='getprop ro.product.model'
+  run -1 android --step debloat --dry-run
+  [[ "$output" != *"generic profile"* ]]
+  [[ "$output" == *"Fix:"* ]]
 }

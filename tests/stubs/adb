@@ -17,6 +17,8 @@
 #   imes       enabled keyboards, "pkg/class" lines for `ime list -s` (default: the default keyboard)
 #   dialer     the DIALER role holder and system dialer
 #   sms        the SMS role holder (default: none)
+#   overlays   packages `cmd overlay list` shows as overlays (default: one AOSP overlay)
+#   notelephony  if present, `pm list features` has no android.hardware.telephony
 #   webview    the current WebView package (default com.google.android.webview)
 #   apkmap     "<apk basename><TAB><package>" lines: which package `adb install` adds
 #   apexpkgs   packages `pm list packages -f` shows inside /apex/ (system modules)
@@ -79,6 +81,12 @@ one() {  # one shell command, as a word list
     "echo "*) printf '%s\n' "${a#echo }" ;;
     "getprop "*) sed -n "s/^${2//./\\.}=//p" "$P/props" | head -n 1 ;;
     "pm list packages"*) shift 3; list_packages "$@" ;;
+    "pm list features")
+      [ -f "$P/notelephony" ] || echo "feature:android.hardware.telephony"
+      echo "feature:android.hardware.wifi" ;;
+    "cmd overlay list --user 0")
+      if [ -f "$P/overlays" ]; then sed 's/^/[x] /' "$P/overlays"
+      else printf 'android\n[x] com.android.internal.display.cutout.emulation.corner\n'; fi ;;
     "pm list users") printf '%b\n' "${ADB_STUB_USERS:-Users:\n\tUserInfo{0:Owner:c13} running}" ;;
     "pm path "*)
       has packages "$3" || return 1

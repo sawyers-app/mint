@@ -53,7 +53,7 @@ AND_PLUGINS_TSV=${XX_ANDROID_PLUGINS:-}
 # Names that look like calling, SIM or emergency-alert parts (see and_build_plan).
 AND_TEL_GUARD='ims|telephony|carrierconfig|emergency|iwlan|qualifiednetworks|\.stk|simapp|simtoolkit|cellbroadcast|dialer|incallui|\.phone($|\.)|\.server\.telecom|euicc'
 # Google-named parts of Android itself (module APKs, their overlays and resources): kept.
-AND_GOOGLE_SYSTEM='^com\.google\.(mainline\.|android\.(overlay\.modules|.*\.module$|.*\.resources$|.*\.rro|.*\.overlay$|.*modulemetadata$|ext\.|.*networkstack|.*captiveportallogin$|.*tethering|.*permissioncontroller$|.*packageinstaller$|.*documentsui$|.*adservices|.*sdksandbox|.*ondevicepersonalization|.*federatedcompute|.*rkpdapp$|.*healthconnect|.*safetycenter|.*appsearch|.*configinfrastructure|.*uwb|.*bluetooth$|.*media\.swcodec|.*providers\.media|.*mediaprovider|.*os\.statsd|.*sdkext|.*wifi\.|.*hotspot2|.*virtualmachine|.*art$|.*apex))'
+AND_GOOGLE_SYSTEM='^com\.google\.(mainline\.|RilConfigService$|android\.(overlay\.|carrierlocation$|.*\.module$|.*\.resources$|.*\.rro|.*\.overlay$|.*modulemetadata$|ext\.|.*networkstack|.*captiveportallogin$|.*tethering|.*permissioncontroller$|.*packageinstaller$|.*documentsui$|.*adservices|.*sdksandbox|.*ondevicepersonalization|.*federatedcompute|.*rkpdapp$|.*healthconnect|.*safetycenter|.*appsearch|.*configinfrastructure|.*uwb|.*bluetooth$|.*media\.swcodec|.*providers\.media|.*mediaprovider|.*os\.statsd|.*sdkext|.*wifi\.|.*hotspot2|.*virtualmachine|.*art$|.*apex))'
 AND_BATCH=25
 
 AND_SERIAL=""
@@ -274,12 +274,37 @@ and_dialer_pkgs() {
   printf '%s\n' "$found"
 }
 
-# and_sms_pkgs: the default SMS app (texts to 911 go through it). None set is allowed;
-# rc 1 only when the phone could not be asked.
+# and_sms_pkgs: the default SMS app (texts to 911 go through it): the SMS role holder, else
+# the sms_default_application setting. A phone with telephony must answer with one;
+# a device without telephony (Wi-Fi only) may have none. rc 1 when unreadable.
+# (Android 9 and older have no role service: the debloat step needs Android 10 or newer.)
 and_sms_pkgs() {
-  local out
+  local out feat
+  local re='^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$'
   out="$(and_sh "cmd role get-role-holders --user 0 android.app.role.SMS")" || return 1
-  printf '%s\n' "$out" | tr -s ';, ' '\n' | grep -xE '[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+' || [ $? -eq 1 ]
+  out="$(printf '%s\n' "$out" | tr -s ';, ' '\n' | grep -E "$re")" || out=""
+  if [ -z "$out" ]; then
+    out="$(and_setting secure sms_default_application)" || return 1
+    out="$(printf '%s\n' "$out" | grep -E "$re")" || out=""
+  fi
+  if [ -z "$out" ]; then
+    feat="$(and_sh "pm list features")" || return 1
+    printf '%s\n' "$feat" | grep -q '^feature:' || return 1
+    printf '%s\n' "$feat" | grep -qx 'feature:android.hardware.telephony' && return 1
+    return 0
+  fi
+  printf '%s\n' "$out"
+}
+
+# and_overlay_pkgs: every package the phone lists as an overlay (RROs change how system
+# apps look and behave; removing one can crash Settings). Every phone has some: none
+# found counts as a bad read.
+and_overlay_pkgs() {
+  local out pkgs
+  out="$(and_sh "cmd overlay list --user 0")" || return 1
+  pkgs="$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*\(\[.\]\|---\)[[:space:]]*\([A-Za-z0-9_.]*\).*/\2/p')"
+  [ -n "$pkgs" ] || return 1
+  printf '%s\n' "$pkgs"
 }
 
 # and_webview_pkg: the WebView package in use (can be Chrome on some builds).
@@ -311,12 +336,13 @@ and_model_field() {
   and_model_rows | awk -F'\t' -v k="$1" -v c="$col" '$1 == k { print $c; found = 1; exit } END { exit !found }'
 }
 
-# and_model_detect: print the key of the connected phone's model; rc 1 if unknown.
+# and_model_detect: print the key of the connected phone's model; rc 1 if unknown, rc 2
+# if the phone could not be asked (never guess "untested" from a failed read).
 and_model_detect() {
   local key match v prop
   while IFS=$'\t' read -r key _ match _ _; do
     for prop in ro.product.model ro.boot.hardware.sku ro.product.vendor.model; do
-      v="$(and_getprop "$prop")" || continue
+      v="$(and_getprop "$prop")" || return 2
       [ -n "$v" ] || continue
       if printf '%s\n' "$v" | grep -Eiq -- "$match"; then
         printf '%s\n' "$key"
@@ -359,7 +385,7 @@ and_uad_levels() {
 # telling the user) if any of it could not be read. Nothing is removed on a bad read.
 _and_live_protect() {
   local out="$1" what fn
-  for fn in and_ime_pkgs:keyboard and_home_pkgs:"home screen" and_dialer_pkgs:"phone (dialer) app" and_sms_pkgs:"text messaging app" and_webview_pkg:"WebView" and_module_pkgs:"system modules"; do
+  for fn in and_ime_pkgs:keyboard and_home_pkgs:"home screen" and_dialer_pkgs:"phone (dialer) app" and_sms_pkgs:"text messaging app" and_webview_pkg:"WebView" and_module_pkgs:"system modules" and_overlay_pkgs:"overlay packages"; do
     what="${fn#*:}"; fn="${fn%%:*}"
     if ! "$fn" >> "$out"; then
       and_fail "Could not read which $what the phone uses, so nothing was removed (removing it could break the phone)." \
@@ -406,7 +432,12 @@ and_build_plan() {
     fi
     # Everything Google (the maintainer's decision, every phone): the protections above
     # and the guards below keep what Android itself needs.
-    grep -E '^(com\.google\.|com\.android\.vending$)' "$tmp/installed" | awk '{ print $1 "\tGoogle" }' || [ $? -eq 1 ]
+    # UAD-NG Expert ones ("may break things") are left out, except the three the maintainer
+    # named: Play services, Google Services Framework and the Play Store.
+    grep -E '^(com\.google\.|com\.android\.vending$)' "$tmp/installed" | awk -v L="$levels" '
+      BEGIN { while ((getline l < L) > 0) { split(l, f, "\t"); lvl[f[1]] = f[2] } }
+      $1 == "com.google.android.gms" || $1 == "com.google.android.gsf" || $1 == "com.android.vending" || lvl[$1] != "Expert" { print $1 "\tGoogle" }
+    ' || [ $? -eq 1 ]
   } > "$tmp/candidates"
   # Name guard (belt and braces for emergency calling): a candidate whose name looks like
   # telephony stays unless telephony-allow.list names it.

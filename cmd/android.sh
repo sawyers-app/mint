@@ -407,7 +407,19 @@ _step_debloat() {
   fi
   # Tested models add their own lists; any other phone gets the generic profile (UAD-NG
   # Recommended + Advanced and everything Google), with the same protections.
-  if model="$(and_model_detect)"; then
+  local mrc=0 sdk
+  sdk="$(and_getprop ro.build.version.sdk)" || sdk=""
+  if [[ "$sdk" =~ ^[0-9]+$ ]] && [ "$sdk" -lt 29 ]; then
+    and_fail "This phone runs Android 9 or older (API $sdk). Removing apps needs Android 10 or newer, where the phone can say which apps handle calls and texts." \
+      "Every other step still works. Remove apps by hand with UAD-NG (${XX_PREFIX} setup --only uad-ng) if you need to."
+    return 1
+  fi
+  model="$(and_model_detect)" || mrc=$?
+  if [ "$mrc" -eq 2 ]; then
+    and_fail "Could not read the phone's model, so nothing was removed." "Keep the phone unlocked and plugged in, then run: ${XX_PREFIX} android --step debloat"
+    return 1
+  fi
+  if [ "$mrc" -eq 0 ]; then
     ui_ok "Phone: $(and_model_field "$model" name) (tested)"
   else
     model=""; untested=1
@@ -596,6 +608,10 @@ _android_plugins() {
   local ver name file url sha pkg atak apk got rc=0 st f known=" "
   ver="$(and_sh "dumpsys package $AND_ATAK_PKG" | sed -n 's/^[[:space:]]*versionName=//p' | head -n 1)" || ver=""
   [ -f "$tsv" ] || { log_error "The plugin list $tsv is missing."; return 1; }
+  # Ask about apksigner here, once: inside the loop below its question would read the list.
+  if awk '!/^#/ && NF { f = 1 } END { exit !f }' "$tsv"; then
+    _android_need_apksigner "the ATAK plugins" || return 1
+  fi
   while IFS=$'\t' read -r name file url sha pkg atak; do
     known+="$file "
     if ! and_valid_pkg "$pkg" || [[ ! "$sha" =~ ^[0-9a-f]{64}$ ]] || [[ "$url" != https://github.com/* ]] || [[ "$file" == */* ]]; then
@@ -623,7 +639,6 @@ _android_plugins() {
         rc=1; continue
       }
     fi
-    _android_need_apksigner "the ATAK plugins" || return 1
     if ! _android_apk_cert "$apk" "$AND_DIR/plugin-certs.txt"; then
       ui_fail "$name failed its signature check (damaged or altered), so it was not installed."
       rc=1; continue
