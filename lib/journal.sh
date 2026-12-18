@@ -142,7 +142,7 @@ journal_cmd() {
   _journal_check_scope "$scope" || return 2
   _journal_check "$do_cmd" "$undo_cmd" || return 2
   _journal_has "$scope" cmd "$do_cmd" "$undo_cmd" && return 0
-  run_logged bash -c "$do_cmd" || { log_error "Command failed: $do_cmd. See the log (latest.log) for details, fix the cause, and retry."; return 1; }
+  run_logged bash -c "$do_cmd" < /dev/null || { log_error "Command failed: $do_cmd. See the log (latest.log) for details, fix the cause, and retry."; return 1; }
   _journal_append "$scope" cmd "$do_cmd" "$undo_cmd"
 }
 
@@ -164,7 +164,7 @@ journal_file_uninstall() {
     return 0
   fi
   IFS=$'\t' read -r _ _ _ a1 a2 <<< "$line"
-  _journal_undo_one file "$a1" "$a2" \
+  _journal_undo_one file "$a1" "$a2" < /dev/null \
     || { log_error "Could not restore $dest. Fix the problem (see latest.log) and retry."; return 1; }
   _journal_remove_line "$line"
 }
@@ -182,7 +182,7 @@ journal_cmd_uninstall() {
     || { log_error "Could not read the journal. Retry."; return 1; }
   [ -n "$line" ] || return 0
   IFS=$'\t' read -r _ _ _ a1 a2 <<< "$line"
-  _journal_undo_one cmd "$a1" "$a2" \
+  _journal_undo_one cmd "$a1" "$a2" < /dev/null \
     || { log_error "Could not undo: $a1. Fix the problem (see latest.log) and retry."; return 1; }
   _journal_remove_line "$line"
 }
@@ -225,7 +225,9 @@ _journal_undo_one() {
 # journal_undo <scope>: replay the scope's rows newest-first; each row is removed
 # only after its undo succeeds. A failing step stops the run (rc 1) and leaves it
 # and all older rows in place, so the undo can simply be run again. Other scopes
-# are never touched.
+# are never touched. The list is read on fd 3 and every undo gets no stdin, so an undo
+# command that reads its stdin (rabbitmq-plugins, apt-get's maintainer scripts, ssh) cannot
+# swallow the rest of the list.
 journal_undo() {
   local scope="${1:-}" f snap line action a1 a2 rc=0
   _journal_check_scope "$scope" || return 2
@@ -234,15 +236,15 @@ journal_undo() {
   snap="$f.undo.$$"
   awk -F'\t' -v s="$scope" '$2 == s { a[n++] = $0 } END { for (i = n - 1; i >= 0; i--) print a[i] }' "$f" > "$snap" \
     || { rm -f "$snap"; log_error "Could not read the journal. Check free disk space and retry."; return 1; }
-  while IFS= read -r line; do
+  while IFS= read -r line <&3; do
     IFS=$'\t' read -r _ _ action a1 a2 <<< "$line"
-    if ! _journal_undo_one "$action" "$a1" "$a2"; then
+    if ! _journal_undo_one "$action" "$a1" "$a2" < /dev/null; then
       log_error "Undo stopped at: $action $a1. Fix the problem (see latest.log) and run the undo again; remaining steps are kept."
       rc=1
       break
     fi
     _journal_remove_line "$line"
-  done < "$snap"
+  done 3< "$snap"
   rm -f "$snap"
   return "$rc"
 }

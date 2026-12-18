@@ -332,3 +332,28 @@ rows() { journal_list "${1:-}" | wc -l | tr -d ' '; }
   [ "$(rows gps)" = 1 ]
   run ! grep -qx 'undo-g' "$SB/log"
 }
+
+# ---- undo commands that read stdin must not swallow the rest of the list ----
+
+@test "undo: an undo command that reads its stdin does not eat the remaining steps" {
+  journal_cmd radio "echo a >> '$SB/log'" "cat > /dev/null; echo undo-a >> '$SB/undo'"
+  journal_cmd radio "echo b >> '$SB/log'" "cat > /dev/null; echo undo-b >> '$SB/undo'"
+  journal_cmd radio "echo c >> '$SB/log'" "cat > /dev/null; echo undo-c >> '$SB/undo'"
+  run journal_undo radio
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SB/undo")" = "$(printf 'undo-c\nundo-b\nundo-a')" ]
+  [ "$(rows radio)" = 0 ]
+}
+
+@test "undo: undo commands get no stdin from the caller either" {
+  journal_cmd radio "true" "read -r x || x=none; echo \"got:\$x\" >> '$SB/undo'"
+  printf 'caller-line\n' | journal_undo radio
+  [ "$(cat "$SB/undo")" = "got:none" ]
+}
+
+@test "journal_cmd_uninstall: the undo command does not read the caller's stdin" {
+  journal_cmd radio "true" "cat > /dev/null; echo undone >> '$SB/undo'"
+  out="$(printf 'keep-me\n' | { journal_cmd_uninstall radio "true"; cat; })"
+  [ "$out" = keep-me ]
+  [ "$(cat "$SB/undo")" = undone ]
+}
