@@ -97,7 +97,11 @@ cmd_main() {
     log_mark_latest
     radio_apply "$profile" "$iface" || return 1
     if [ "$rtlsdr" = 1 ]; then radio_sdr_apply rtlsdr || return 1; fi
-    ui_note "Check the radio with: $XX_PREFIX test"
+    if radio_session_ready; then
+      ui_note "Check the radio with: $XX_PREFIX test"
+    else
+      ui_note "$(radio_relogin_msg "$XX_PREFIX test")"
+    fi
     return 0
   fi
   if [ "$rtlsdr" = 1 ]; then

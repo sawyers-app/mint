@@ -437,6 +437,15 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   [ ! -e "$XX_UDEV_DIR/60-amrron-sdr.rules" ]
 }
 
+@test "radio --profile/--iface: groups not active in this session -> log out first, then test" {
+  fake_ft891_digirig
+  export ID_STUB_SESSION_GROUPS="tester users"
+  run "$REPO_ROOT/bin/dispatch" radio --profile ft-891 --iface digirig
+  assert_success
+  assert_output --partial "Log out and back in (so your account gets the radio permissions), then run \`$XX_PREFIX test\`"
+  refute_output --partial "Check the radio with"
+}
+
 @test "--undo removes the Digirig rule too" {
   fake_digirig
   cards_digirig
