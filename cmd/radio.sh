@@ -48,7 +48,9 @@ _radio_interactive() {
   if ui_confirm "Do you also have an RTL-SDR USB stick (a small receive-only SDR dongle)?"; then
     radio_sdr_apply rtlsdr || return 1
   fi
-  if ui_confirm "Run a quick radio check now ($XX_PREFIX test)?"; then
+  if ! radio_session_ready; then
+    ui_note "$(radio_relogin_msg "$XX_PREFIX test")"
+  elif ui_confirm "Run a quick radio check now ($XX_PREFIX test)?"; then
     "$XX_REPO_DIR/bin/dispatch" test
   else
     ui_note "You can check the radio any time with: $XX_PREFIX test"
@@ -74,8 +76,8 @@ cmd_main() {
     undo)
       log_mark_latest
       journal_undo radio || return 1
-      ui_ok "The radio setup's system changes were taken back (udev rules, RTL-SDR setting, groups)."
-      ui_note "Your choices in radio.conf were kept, so the apps' settings still point at the old device names (/dev/radio-cat, /dev/digirig), which no longer exist. Run '$XX_PREFIX radio' to set the radio up again. Log out and back in for group changes to take effect."
+      ui_ok "The radio setup's system changes were taken back (udev rules, including SDR++'s receiver rules, RTL-SDR setting, groups)."
+      ui_note "Your choices in radio.conf were kept, so the apps' settings still point at the old device names (/dev/radio-cat, /dev/digirig), which no longer exist. Run '$XX_PREFIX radio' to set the radio up again (that also puts SDR++'s receiver rules back). Log out and back in for group changes to take effect."
       return 0 ;;
     detect) radio_detect_devices; return 0 ;;
     list)
@@ -95,7 +97,11 @@ cmd_main() {
     log_mark_latest
     radio_apply "$profile" "$iface" || return 1
     if [ "$rtlsdr" = 1 ]; then radio_sdr_apply rtlsdr || return 1; fi
-    ui_note "Check the radio with: $XX_PREFIX test"
+    if radio_session_ready; then
+      ui_note "Check the radio with: $XX_PREFIX test"
+    else
+      ui_note "$(radio_relogin_msg "$XX_PREFIX test")"
+    fi
     return 0
   fi
   if [ "$rtlsdr" = 1 ]; then

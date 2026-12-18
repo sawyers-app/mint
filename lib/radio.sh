@@ -351,6 +351,25 @@ _radio_groups() {
   fi
 }
 
+# radio_session_ready: rc 0 when this login session already has the groups that let the radio
+# apps open serial ports and sound cards (dialout, audio). `amrron radio` adds them, but new
+# groups only take effect at the next login, so until then the radio cannot be used.
+radio_session_ready() {
+  local have g
+  if ! have="$(id -nG)"; then
+    log_warn "Could not list this session's groups (id -nG failed); assuming the radio permissions are in place."
+    return 0
+  fi
+  for g in dialout audio; do
+    [[ " $have " == *" $g "* ]] || return 1
+  done
+}
+
+# radio_relogin_msg <command>: the fix when the session lacks the radio groups.
+radio_relogin_msg() {
+  printf "Log out and back in (so your account gets the radio permissions), then run \`%s\`.\n" "$1"
+}
+
 # ---- apply ----
 
 # _radio_check_ids <radio> <iface>: both profiles exist and the interface suits the radio.
@@ -373,7 +392,7 @@ _radio_check_ids() {
 # changed when a device is missing or a question is cancelled.
 radio_apply() {
   local r="${1:-}" i="${2:-}" rname iname cat_use use_cat=0 ptt iptt ptt_dev=none cat_dev=none
-  local model rig_name flrig baud hs amatch umatch cat_n="" label rc=0 rules pin="" pout=""
+  local model rig_name flrig baud hs amatch umatch cat_n="" label rc=0 rules pin="" pout="" sdr_st
   _radio_check_ids "$r" "$i" || return 2
   rname="$(radio_profile_get "$r" NAME)"
   iname="$(radio_iface_get "$i" NAME)"
@@ -467,6 +486,13 @@ radio_apply() {
     _radio_install_rule 60-amrron-radio.rules "$_RADIO_MATCH" || return 1
   else
     journal_file_uninstall radio "$(_radio_udev_dir)/60-amrron-radio.rules" || return 1
+  fi
+  # SDR++'s receiver rules are journaled under "radio" too (sdrpp::configure), so
+  # `amrron radio --undo` removed them: put them back while SDR++ is installed.
+  # state_get returns 1 when SDR++ has no state row: not installed.
+  sdr_st="$(state_get sdrpp status)" || sdr_st=""
+  if [ "$sdr_st" = ok ]; then
+    journal_file_install radio "$XX_REPO_DIR/config/udev/60-amrron-sdr.rules" "$(_radio_udev_dir)/60-amrron-sdr.rules" 0644 || return 1
   fi
   _radio_udev_reload || return 1
   # shellcheck disable=SC2086  # the group list is split on purpose

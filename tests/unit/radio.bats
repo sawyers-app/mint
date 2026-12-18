@@ -24,6 +24,8 @@ setup() {
   # The systemctl stub reports units active unless listed here: `amrron test` takes the
   # direct serial path unless a test says rigctld is running.
   export SYSTEMCTL_STUB_INACTIVE=amrron-rigctld.service
+  # This login session already has the radio groups (tests that need a fresh login unset it).
+  export ID_STUB_SESSION_GROUPS="tester users dialout audio plugdev"
   mkdir -p "$XX_SERIAL_BYID_DIR" "$UDEVADM_STUB_DIR"
   CONF="$XX_CONFIG_DIR/radio.conf"
 }
@@ -413,6 +415,37 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   [ "$(journal_list radio | wc -l | tr -d ' ')" = 0 ]
 }
 
+@test "radio after --undo puts SDR++'s receiver rules back when SDR++ is installed" {
+  fake_ft891_digirig
+  state_set sdrpp nightly deb ok
+  radio_sdr_apply
+  [ -f "$XX_UDEV_DIR/60-amrron-sdr.rules" ]
+  run "$REPO_ROOT/bin/dispatch" radio --undo
+  assert_success
+  assert_output --partial "SDR++"
+  [ ! -e "$XX_UDEV_DIR/60-amrron-sdr.rules" ]
+  run "$REPO_ROOT/bin/dispatch" radio --profile ft-891 --iface digirig
+  assert_success
+  cmp "$REPO_ROOT/config/udev/60-amrron-sdr.rules" "$XX_UDEV_DIR/60-amrron-sdr.rules"
+  run "$REPO_ROOT/bin/dispatch" radio --undo
+  [ ! -e "$XX_UDEV_DIR/60-amrron-sdr.rules" ]
+}
+@test "radio does not add SDR rules when SDR++ is not installed" {
+  fake_ft891_digirig
+  run "$REPO_ROOT/bin/dispatch" radio --profile ft-891 --iface digirig
+  assert_success
+  [ ! -e "$XX_UDEV_DIR/60-amrron-sdr.rules" ]
+}
+
+@test "radio --profile/--iface: groups not active in this session -> log out first, then test" {
+  fake_ft891_digirig
+  export ID_STUB_SESSION_GROUPS="tester users"
+  run "$REPO_ROOT/bin/dispatch" radio --profile ft-891 --iface digirig
+  assert_success
+  assert_output --partial "Log out and back in (so your account gets the radio permissions), then run \`$XX_PREFIX test\`"
+  refute_output --partial "Check the radio with"
+}
+
 @test "--undo removes the Digirig rule too" {
   fake_digirig
   cards_digirig
@@ -452,9 +485,26 @@ n
 n"
   assert_success
   assert_output --partial "no computer control (CAT)"
+  assert_output --partial "quick radio check"
   [ "$(conf XX_RADIO)" = baofeng ]
   [ "$(conf XX_IFACE)" = digirig ]
   [ ! -e "$XX_MODPROBE_DIR" ]
+}
+
+@test "interactive radio: groups not active in this session yet -> no test offer, log out first" {
+  fake_digirig
+  cards_digirig
+  export ID_STUB_SESSION_GROUPS="tester users"
+  local n
+  n="$(radio_list_profiles | awk '$1 == "baofeng" { print NR }')"
+  run "$REPO_ROOT/bin/dispatch" radio <<< "$n
+1
+y
+n"
+  assert_success
+  assert_output --partial "Log out and back in (so your account gets the radio permissions), then run \`$XX_PREFIX test\`"
+  refute_output --partial "quick radio check"
+  run ! grep -q '^rigctl' "$STUB_LOG"
 }
 
 @test "interactive radio: cancelling the first question changes nothing" {
@@ -618,6 +668,18 @@ raw_level() {
   run "$REPO_ROOT/bin/dispatch" test <<< "n"
   assert_failure
   assert_output --partial "$XX_PREFIX mode off"
+}
+
+@test "test: radio groups not active in this session -> log out first, the radio is not touched" {
+  write_conf cat cat
+  raw_level '\x00\x10' 200
+  export ID_STUB_SESSION_GROUPS="tester users dialout"
+  run "$REPO_ROOT/bin/dispatch" test <<< "y"
+  assert_failure
+  assert_output --partial "Log out and back in (so your account gets the radio permissions), then run \`$XX_PREFIX test\`"
+  refute_output --partial "baud"
+  run ! grep -q '^rigctl' "$STUB_LOG"
+  run ! grep -q '^arecord' "$STUB_LOG"
 }
 
 @test "test: no radio.conf points at the radio command" {

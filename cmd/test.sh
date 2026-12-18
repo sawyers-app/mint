@@ -85,6 +85,10 @@ cmd_main() {
   esac
   conf="$XX_CONFIG_DIR/radio.conf"
   [ -f "$conf" ] || { ui_fail "No radio is set up yet. Run '$XX_PREFIX radio' first, then '$XX_PREFIX test'."; return 1; }
+  if ! radio_session_ready; then
+    ui_fail "This login session cannot use the radio's serial port and sound card yet. $(radio_relogin_msg "$XX_PREFIX test")"
+    return 1
+  fi
   for k in XX_RIG_MODEL XX_RIG_BAUD XX_CAT_DEV XX_PTT_METHOD XX_PTT_DEV XX_AUDIO_IN XX_AUDIO_OUT XX_RIG_HANDSHAKE \
            XX_AUDIO_ALSA_IN XX_AUDIO_ALSA_OUT; do
     v="$(_kv_get "$conf" "$k")" || v=""
@@ -103,6 +107,9 @@ cmd_main() {
   if [ "${XX_CAT_DEV:-none}" != none ]; then
     if [ "$net" = 0 ] && [ ! -e "$XX_CAT_DEV" ]; then
       ui_fail "The radio's control port $XX_CAT_DEV was not found. Plug in the radio's USB cable and turn the radio on; if it still fails, run '$XX_PREFIX radio' again."
+      fails=$((fails + 1)); ptt_ok=0
+    elif [ "$net" = 0 ] && { [ ! -r "$XX_CAT_DEV" ] || [ ! -w "$XX_CAT_DEV" ]; }; then
+      ui_fail "Your account cannot open the radio's control port $XX_CAT_DEV yet. $(radio_relogin_msg "$XX_PREFIX test")"
       fails=$((fails + 1)); ptt_ok=0
     elif ! command -v rigctl >/dev/null 2>&1; then
       ui_fail "rigctl (Hamlib) is not installed. Install it with: $XX_PREFIX setup --only hamlib"
@@ -126,6 +133,11 @@ cmd_main() {
       elif [ ! -e "${XX_PTT_DEV:-none}" ]; then
         if [ "$ptt_ok" = 1 ]; then
           ui_fail "The keying port ${XX_PTT_DEV:-none} was not found. Plug in the interface's USB cable; if it still fails, run '$XX_PREFIX radio' again."
+          fails=$((fails + 1)); ptt_ok=0
+        fi
+      elif [ ! -r "$XX_PTT_DEV" ] || [ ! -w "$XX_PTT_DEV" ]; then
+        if [ "$ptt_ok" = 1 ]; then
+          ui_fail "Your account cannot open the keying port $XX_PTT_DEV yet. $(radio_relogin_msg "$XX_PREFIX test")"
           fails=$((fails + 1)); ptt_ok=0
         fi
       else

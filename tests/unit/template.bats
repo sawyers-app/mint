@@ -238,7 +238,7 @@ prep_all() {
   export XX_PTT_METHOD=vox
   template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
   f="$HOME/.config/pat/config.json"
-  [ "$(jq 'has("hamlib_rigs")' "$f")" = false ]
+  [ "$(jq '.hamlib_rigs | has("amrron-radio")' "$f")" = false ]
   [ "$(jq -r '.ardop.rig' "$f")" = "" ]
   [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = false ]
   [ "$(jq -r '.varahf.rig' "$f")" = "" ]
@@ -293,6 +293,56 @@ prep_all() {
   [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = true ]
   [ "$(jq -r '.ardop.rig' "$f")" = amrron-radio ]
   [ "$(jq -r '.hamlib_rigs["amrron-radio"].address' "$f")" = localhost:4532 ]
+}
+
+@test "pat: a new file gets Pat's defaults, web page on localhost, modem addresses (cat, rts, vox)" {
+  XX_WINLINK_PASS=pw1
+  f="$HOME/.config/pat/config.json"
+  for ptt in cat rts vox; do
+    rm -f "$f"
+    export XX_PTT_METHOD=$ptt XX_PTT_DEV=/dev/radio-ptt
+    template_render "$T/pat.json.tmpl" "$f"
+    [ "$(jq -r .http_addr "$f")" = localhost:8080 ]
+    [ "$(jq -r .varahf.addr "$f")" = localhost:8300 ]
+    [ "$(jq -r .varahf.bandwidth "$f")" = 2300 ]
+    [ "$(jq -r .varafm.addr "$f")" = localhost:8300 ]
+    [ "$(jq -r .ardop.addr "$f")" = localhost:8515 ]
+    [ "$(jq -r .ardop.connect_requests "$f")" = 10 ]
+    [ "$(jq -r .telnet.listen_addr "$f")" = :8774 ]
+    [ "$(jq -r .connect_aliases.telnet "$f")" = 'telnet://{mycall}:CMSTelnet@cms.winlink.org:8772/wl2k' ]
+    [ "$(jq -r .auto_download_size_limit "$f")" = -1 ]
+    [ "$(jq -r .mycall "$f")" = KD7ABC ]
+  done
+}
+
+@test "pat: an existing file keeps a custom http_addr and modem addresses, missing ones are added" {
+  XX_WINLINK_PASS=pw1
+  f="$HOME/.config/pat/config.json"
+  mkdir -p "$HOME/.config/pat"
+  printf '{"http_addr":"0.0.0.0:9090","varahf":{"addr":"192.168.1.5:8300"},"ardop":{"addr":"localhost:9515"},"motd":["mine"]}\n' > "$f"
+  export XX_PTT_METHOD=cat
+  template_render "$T/pat.json.tmpl" "$f"
+  [ "$(jq -r .http_addr "$f")" = 0.0.0.0:9090 ]
+  [ "$(jq -r .varahf.addr "$f")" = 192.168.1.5:8300 ]
+  [ "$(jq -r .ardop.addr "$f")" = localhost:9515 ]
+  [ "$(jq -r .varafm.addr "$f")" = localhost:8300 ]
+  [ "$(jq -r .varahf.rig "$f")" = amrron-radio ]
+  [ "$(jq -c .motd "$f")" = '["mine"]' ]
+  # only the addresses are filled in an existing file, not every Pat default
+  [ "$(jq 'has("telnet")' "$f")" = false ]
+}
+
+@test "pat: an existing file with no http_addr or empty modem addresses gets the safe defaults" {
+  XX_WINLINK_PASS=pw1
+  f="$HOME/.config/pat/config.json"
+  mkdir -p "$HOME/.config/pat"
+  printf '{"mycall":"OLD","varafm":{"addr":""}}\n' > "$f"
+  export XX_PTT_METHOD=rts XX_PTT_DEV=/dev/radio-ptt
+  template_render "$T/pat.json.tmpl" "$f"
+  [ "$(jq -r .http_addr "$f")" = localhost:8080 ]
+  [ "$(jq -r .varahf.addr "$f")" = localhost:8300 ]
+  [ "$(jq -r .varafm.addr "$f")" = localhost:8300 ]
+  [ "$(jq -r .ardop.addr "$f")" = localhost:8515 ]
 }
 
 # ---- XML (fldigi) ----

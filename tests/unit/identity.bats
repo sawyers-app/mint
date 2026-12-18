@@ -265,6 +265,26 @@ mode_of() { stat -c %a "$1"; }
   [ "$status" -eq 0 ]
   [ "$(secret_get winlink)" = pw123 ]
 }
+@test "amrron user --set-winlink-password writes the password into Pat's config" {
+  source "$REPO_ROOT/lib/state.sh"
+  XX_CALL=KD7ABC XX_GRID=CN87up XX_NAME_OP=Pat id_save
+  state_set pat 1.0 deb ok
+  run bash -c "printf 'pw123\n' | '$BATS_TEST_TMPDIR/bin/amrron' user --set-winlink-password"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .secure_login_password "$XDG_CONFIG_HOME/pat/config.json")" = pw123 ]
+}
+@test "amrron user --set-winlink-password: Pat config update failure keeps the secret and says how to retry" {
+  source "$REPO_ROOT/lib/state.sh"
+  XX_CALL=KD7ABC XX_GRID=CN87up XX_NAME_OP=Pat id_save
+  state_set pat 1.0 deb ok
+  mkdir -p "$XDG_CONFIG_HOME/pat"
+  printf '{not json' > "$XDG_CONFIG_HOME/pat/config.json"
+  run bash -c "printf 'pw123\n' | '$BATS_TEST_TMPDIR/bin/amrron' user --set-winlink-password"
+  [ "$status" -ne 0 ]
+  [ "$(secret_get winlink)" = pw123 ]
+  [[ "$output" == *"Pat"* ]]
+  [[ "$output" == *"amrron user --set-winlink-password"* ]]
+}
 @test "dispatcher resolves its own repo through the symlink when XX_REPO_DIR is unset" {
   run env -u XX_REPO_DIR "$BATS_TEST_TMPDIR/bin/amrron" user
   [ "$status" -eq 0 ]

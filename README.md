@@ -219,7 +219,8 @@ WSJT-X, JS8Call, fldigi, Pat and Dire Wolf all go through it.
   why. The end-of-run summary also prints a `Retry:` line for each one.
 - **Want the whole log?** `amrron log` (or `amrron log --path` for its location).
 - **Undo:** `amrron doctor --journal` lists every system change; `amrron radio --undo`
-  takes back the radio setup. `amrron setup --remove <name>` removes an app.
+  takes back the radio setup and `amrron harden --undo` the hardening (firewall,
+  fail2ban, Wi-Fi address). `amrron setup --remove <name>` removes an app.
 - **Still stuck?** Open an issue on the project page and paste the output of
   `amrron doctor`. Never paste passwords; the installer never puts them in logs.
 
@@ -228,10 +229,14 @@ WSJT-X, JS8Call, fldigi, Pat and Dire Wolf all go through it.
 - Programs are downloaded only over `https`, from their authors' own sites, at a
   specific version, and checked against a SHA-256 checksum before anything is
   installed. A file that doesn't match is thrown away.
-- Nothing is ever piped straight into a shell, and nothing is run as root except
+- Nothing the installer downloads is ever piped straight into a shell, and nothing is run as root except
   single commands that need it (installing packages, rules for your radio's USB).
 - Passwords are kept in a private file only you can read.
 - Hardening (firewall, brute-force protection, network privacy) is opt-in and undoable: `amrron harden` (or `amrron setup` then "Harden this system"). Easy Install may install the UFW package but never turns it on.
+- Pat's web page listens only on this computer (`localhost:8080`). The ARDOP modem
+  (ardopcf, ports 8515-8516) accepts connections from your local network while a
+  Winlink ARDOP mode runs; turn on the firewall with `amrron harden` to keep other
+  computers away from it (`amrron mode` reminds you while the firewall is off).
 
 See `CONTRIBUTING.md` for the full list of rules.
 

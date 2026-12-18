@@ -19,6 +19,10 @@ setup() {
   chmod +x "$BATS_TEST_TMPDIR/bin/js8call"
   PATH="$BATS_TEST_TMPDIR/bin:$PATH"
   D="$REPO_ROOT/bin/dispatch"
+  # This login session already has the radio groups (tests that need a fresh login unset it).
+  export ID_STUB_SESSION_GROUPS="tester users dialout audio plugdev"
+  # No settle delay after starting the services.
+  export XX_MODE_SETTLE=0
 }
 
 radio_conf() {  # radio_conf <ptt> [cat_dev] [ptt_dev]
@@ -233,6 +237,56 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   [ "$status" -eq 1 ]
   [[ "$output" == *"Plug in and power on the radio, then run: $XX_PREFIX mode js8"* ]]
   [ ! -e "$XX_UNIT_DIR/amrron-rigctld.service" ]
+}
+@test "mode: radio groups not active in this session -> log out first, nothing changes" {
+  radio_conf cat
+  export ID_STUB_SESSION_GROUPS="tester users"
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Log out and back in (so your account gets the radio permissions), then run \`$XX_PREFIX mode winlink-ardop\`"* ]]
+  no_changes
+  [ ! -e "$XX_STATE_DIR/mode" ]
+}
+@test "mode: a mode with no radio services does not need the radio groups" {
+  radio_conf vox none
+  export ID_STUB_SESSION_GROUPS="tester users"
+  run "$D" mode js8
+  [ "$status" -eq 0 ]
+}
+@test "mode: every started service is checked; one that does not stay up shows its log, mode not recorded" {
+  radio_conf cat
+  export SYSTEMCTL_STUB_INACTIVE=amrron-pat.service JOURNALCTL_STUB_OUT="pat: invalid addr format"
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 1 ]
+  grep -qx 'systemctl --user is-active amrron-rigctld.service' "$STUB_LOG"
+  grep -qx 'systemctl --user is-active amrron-ardop.service' "$STUB_LOG"
+  grep -qx 'journalctl --user -u amrron-pat.service -n 5 --no-pager' "$STUB_LOG"
+  run grep -q 'journalctl --user -u amrron-rigctld.service' "$STUB_LOG"
+  [ "$status" -ne 0 ]
+  run "$D" mode winlink-ardop
+  [[ "$output" == *"amrron-pat.service"* ]]
+  [[ "$output" == *"invalid addr format"* ]]
+  [[ "$output" == *"Fix"*"$XX_PREFIX mode winlink-ardop"* ]]
+  [[ "$output" != *"Mode: winlink-ardop"* ]]
+  [ ! -e "$XX_STATE_DIR/mode" ]
+}
+@test "mode: ardop modes warn when the firewall is off, not when it is on; other modes never" {
+  radio_conf cat
+  export XX_UFW_CONF="$BATS_TEST_TMPDIR/ufw.conf"
+  printf 'ENABLED=no\nLOGLEVEL=low\n' > "$XX_UFW_CONF"
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ardopcf accepts connections from your local network; turn on the firewall with \`$XX_PREFIX harden\`."* ]]
+  printf 'ENABLED=yes\n' > "$XX_UFW_CONF"
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"ardopcf accepts"* ]]
+  SYSTEMCTL_STUB_INACTIVE=ufw run "$D" mode winlink-ardop
+  [[ "$output" == *"ardopcf accepts"* ]]
+  printf 'ENABLED=no\n' > "$XX_UFW_CONF"
+  run "$D" mode js8
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"ardopcf accepts"* ]]
 }
 @test "mode: a model or baud with a space is refused before anything changes" {
   radio_conf cat
