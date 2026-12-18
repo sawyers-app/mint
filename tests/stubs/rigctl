@@ -1,14 +1,10 @@
 #!/bin/bash
-# rigctl stub: logs argv, then any commands read on stdin (as "rigctl< <line>").
-# Command `f` prints $RIGCTL_STUB_FREQ (default 14074000). Exits $RIGCTL_STUB_RC (default 0).
+# rigctl stub: logs argv. Command `f` prints $RIGCTL_STUB_FREQ (default 14074000).
+# RIGCTL_STUB_RC forces every exit code; RIGCTL_STUB_KEY_RC only that of a call keying "T 1".
 printf 'rigctl %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 [ "${RIGCTL_STUB_RC:-0}" = 0 ] || { echo "rig_open: error = IO error" >&2; exit "$RIGCTL_STUB_RC"; }
-last="${*: -1}"
-case "$last" in
-  f) echo "${RIGCTL_STUB_FREQ:-14074000}"; exit 0 ;;
-  T|0|1) exit 0 ;;
+case " $* " in
+  *" T 1 "*) exit "${RIGCTL_STUB_KEY_RC:-0}" ;;
+  *" f ") echo "${RIGCTL_STUB_FREQ:-14074000}" ;;
 esac
-if [ ! -t 0 ]; then
-  while IFS= read -r line; do printf 'rigctl< %s\n' "$line" >> "${STUB_LOG:-/dev/null}"; done
-fi
 exit 0

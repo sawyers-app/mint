@@ -119,20 +119,40 @@ prep_all() {
   grep -qx 'CATSerialRate=9600' "$f"
   grep -qx 'PTTMethod=PTT_method_CAT' "$f"
   grep -qx 'PTTport=CAT' "$f"
-  grep -qx 'SoundInName=default' "$f"
-  grep -qx 'SoundOutName=default' "$f"
+  grep -qx 'CATNetworkPort=127.0.0.1:4532' "$f"
+  run ! grep -q '^SoundInName=' "$f"
+  run ! grep -q '^SoundOutName=' "$f"
   grep -qx 'Rig=None' "$f"
 }
 
-@test "wsjtx/js8call: XX_RIG_NAME is used for Rig=, default is None" {
-  export XX_RIG_NAME='Yaesu FT-891'
+@test "wsjtx/js8call: a CAT radio is reached through rigctld (Hamlib NET rigctl), else Rig=None" {
+  export XX_RIG_NAME='Yaesu FT-891' XX_RIG_MODEL=1036 XX_PTT_METHOD=cat
+  for a in WSJT-X:wsjtx JS8Call:js8call; do
+    template_render "$T/${a#*:}.ini.tmpl" "$HOME/.config/${a%%:*}.ini"
+    grep -qx 'Rig=Hamlib NET rigctl' "$HOME/.config/${a%%:*}.ini"
+    grep -qx 'CATNetworkPort=127.0.0.1:4532' "$HOME/.config/${a%%:*}.ini"
+    grep -qx 'PTTMethod=PTT_method_CAT' "$HOME/.config/${a%%:*}.ini"
+  done
+  export XX_CAT_DEV=none XX_RIG_MODEL=1 XX_PTT_METHOD=vox
   template_render "$T/wsjtx.ini.tmpl" "$HOME/.config/WSJT-X.ini"
-  grep -qx 'Rig=Yaesu FT-891' "$HOME/.config/WSJT-X.ini"
+  grep -qx 'Rig=None' "$HOME/.config/WSJT-X.ini"
   grep -qx 'PTTMethod=PTT_method_VOX' "$HOME/.config/WSJT-X.ini"
 }
 
+@test "wsjtx/js8call: sound names are the PipeWire/Pulse node names; none found keeps the user's" {
+  export XX_AUDIO_PULSE_IN=alsa_input.usb-C-Media_Electronics_Inc._USB_PnP_Sound_Device-00.mono-fallback
+  export XX_AUDIO_PULSE_OUT=alsa_output.usb-C-Media_Electronics_Inc._USB_PnP_Sound_Device-00.analog-stereo
+  template_render "$T/js8call.ini.tmpl" "$HOME/.config/JS8Call.ini"
+  grep -qx "SoundInName=$XX_AUDIO_PULSE_IN" "$HOME/.config/JS8Call.ini"
+  grep -qx "SoundOutName=$XX_AUDIO_PULSE_OUT" "$HOME/.config/JS8Call.ini"
+  printf '[Configuration]\nSoundInName=mine\n' > "$HOME/.config/WSJT-X.ini"
+  unset XX_AUDIO_PULSE_IN XX_AUDIO_PULSE_OUT
+  template_render "$T/wsjtx.ini.tmpl" "$HOME/.config/WSJT-X.ini"
+  grep -qx 'SoundInName=mine' "$HOME/.config/WSJT-X.ini"
+}
+
 @test "ini values follow Qt quoting: comma device quoted, quote and backslash escaped, @ doubled" {
-  export XX_AUDIO_IN='plughw:CARD=CODEC,DEV=0' XX_AUDIO_OUT='say "hi" \\ x' XX_PTT_METHOD=rts XX_PTT_DEV='@dev'
+  export XX_AUDIO_PULSE_IN='plughw:CARD=CODEC,DEV=0' XX_AUDIO_PULSE_OUT='say "hi" \\ x' XX_PTT_METHOD=rts XX_PTT_DEV='@dev'
   template_render "$T/wsjtx.ini.tmpl" "$HOME/.config/WSJT-X.ini"
   f="$HOME/.config/WSJT-X.ini"
   grep -qxF 'SoundInName="plughw:CARD=CODEC,DEV=0"' "$f"
@@ -143,7 +163,7 @@ prep_all() {
 
 @test "ini merge: a quoted value replaces the old value cleanly" {
   printf '[Configuration]\nSoundInName=old\n' > "$HOME/.config/WSJT-X.ini"
-  export XX_AUDIO_IN='a,b'
+  export XX_AUDIO_PULSE_IN='a,b'
   template_render "$T/wsjtx.ini.tmpl" "$HOME/.config/WSJT-X.ini"
   grep -qxF 'SoundInName="a,b"' "$HOME/.config/WSJT-X.ini"
 }
@@ -238,9 +258,10 @@ prep_all() {
   grep -q '<MYCALL>KD7ABC</MYCALL>' "$f"
   grep -q '<MYLOC>CN87up</MYLOC>' "$f"
   grep -q '<MYNAME>Pat Smith</MYNAME>' "$f"
-  grep -q '<HAMRIGMODEL>1049</HAMRIGMODEL>' "$f"
+  # CAT goes through rigctld: Hamlib NET rigctl (model 2) on 127.0.0.1:4532.
+  grep -q '<HAMRIGMODEL>2</HAMRIGMODEL>' "$f"
   grep -q '<HAMRIGBAUDRATE>6</HAMRIGBAUDRATE>' "$f"
-  grep -q '<HAMRIGDEVICE>/dev/radio-cat</HAMRIGDEVICE>' "$f"
+  grep -q '<HAMRIGDEVICE>127.0.0.1:4532</HAMRIGDEVICE>' "$f"
   grep -q '<CHKUSEHAMLIBIS>1</CHKUSEHAMLIBIS>' "$f"
 }
 
@@ -428,7 +449,7 @@ X
   run template_render_all
   [ "$status" -eq 0 ]
   [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
-  grep -q '<HAMRIGMODEL>1049</HAMRIGMODEL>' "$HOME/.fldigi/fldigi_def.xml"
+  grep -q '<HAMRIGMODEL>2</HAMRIGMODEL>' "$HOME/.fldigi/fldigi_def.xml"
   grep -q '<HAMRIGBAUDRATE>9</HAMRIGBAUDRATE>' "$HOME/.fldigi/fldigi_def.xml"
 }
 
@@ -485,11 +506,39 @@ X
   [ ! -e "$HOME/.config/direwolf/direwolf.conf" ]
 }
 
-@test "render_all: cat keying without XX_RIG_NAME warns that xx-radio is needed" {
+@test "render_all: cat keying without a CAT rig warns that the radio command is needed" {
   prep_all
-  printf 'XX_PTT_METHOD=cat\nXX_RIG_MODEL=1049\n' > "$XX_CONFIG_DIR/radio.conf"
+  printf 'XX_PTT_METHOD=cat\nXX_RIG_MODEL=1\n' > "$XX_CONFIG_DIR/radio.conf"
   run template_render_all
   [ "$status" -eq 0 ]
-  grep -q 'WARN.*XX_RIG_NAME' "$XX_LOG_FILE"
+  grep -q 'WARN.*no CAT rig' "$XX_LOG_FILE"
   grep -qx 'Rig=None' "$HOME/.config/WSJT-X.ini"
+}
+
+@test "render_all: radio.conf audio names reach each app in its own format" {
+  prep_all
+  cat > "$XX_CONFIG_DIR/radio.conf" <<'C'
+XX_AUDIO_IN=plughw:CARD=Device,DEV=0
+XX_AUDIO_OUT=plughw:CARD=Device,DEV=0
+XX_AUDIO_ALSA_IN=plughw:CARD=Device,DEV=0
+XX_AUDIO_ALSA_OUT=plughw:CARD=Device,DEV=0
+XX_AUDIO_PULSE_IN=alsa_input.usb-dev.mono-fallback
+XX_AUDIO_PULSE_OUT=alsa_output.usb-dev.analog-stereo
+XX_AUDIO_PA_IN=USB PnP Sound Device: USB Audio (hw:1,0)
+XX_AUDIO_PA_OUT=USB PnP Sound Device: USB Audio (hw:1,0)
+XX_RIG_HANDSHAKE=None
+C
+  template_render_all
+  grep -qx 'ADEVICE plughw:CARD=Device,DEV=0 plughw:CARD=Device,DEV=0' "$HOME/.config/direwolf/direwolf.conf"
+  grep -qx 'ARDOP_CAPTURE=plughw:CARD=Device,DEV=0' "$XX_CONFIG_DIR/ardop.env"
+  grep -qx 'SoundInName=alsa_input.usb-dev.mono-fallback' "$HOME/.config/WSJT-X.ini"
+  grep -qx 'SoundOutName=alsa_output.usb-dev.analog-stereo' "$HOME/.config/JS8Call.ini"
+  grep -q '<PORTINDEVICE>USB PnP Sound Device: USB Audio (hw:1,0)</PORTINDEVICE>' "$HOME/.fldigi/fldigi_def.xml"
+}
+
+@test "render_all: XX_RIG_HANDSHAKE is loaded from radio.conf, default None" {
+  prep_all
+  ( _tpl_load_radio; [ "$XX_RIG_HANDSHAKE" = None ] )
+  printf 'XX_RIG_HANDSHAKE=Hardware\n' > "$XX_CONFIG_DIR/radio.conf"
+  ( _tpl_load_radio; [ "$XX_RIG_HANDSHAKE" = Hardware ] )
 }

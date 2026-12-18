@@ -92,12 +92,20 @@ _tpl_expand() {
 # ---- derived values ----
 
 # _tpl_derive: from XX_RIG_* / XX_PTT_* / XX_CAT_DEV / XX_AUDIO_* build the XX_T_*
-# helper variables the templates use. Sources that are unset derive nothing (a
+# helper variables the templates use.
+# CAT ownership (station-wide rule): rigctld (the amrron-rigctld unit) is the only program
+# that opens the radio's serial port. When the radio has CAT (a real Hamlib model and a CAT
+# device) apps reach it as Hamlib's "NET rigctl" rig (model 2) on 127.0.0.1:4532.
+# Audio: XX_AUDIO_ALSA_* (plughw:CARD=...) for Dire Wolf/ardopcf, XX_AUDIO_PULSE_* (PipeWire/
+# PulseAudio node names) for WSJT-X/JS8Call, XX_AUDIO_PA_* (PortAudio names) for fldigi;
+# XX_AUDIO_IN/OUT are the older names of the ALSA pair. Sources that are unset derive nothing (a
 # template needing them then fails naming the variable). Bad values fail with a fix.
 _tpl_derive() {
   local b i=0 found=""
   unset XX_T_BAUD_IDX XX_T_PTT_CAT XX_T_PTT_RTS XX_T_PTT_ENUM XX_T_PTT_PORT \
-        XX_T_PAT_PTT XX_T_DW_PTT_LINE XX_T_ARDOP_CAT XX_T_ARDOP_PTT XX_T_RIG_NAME XX_T_FLRIG_RIG
+        XX_T_PAT_PTT XX_T_DW_PTT_LINE XX_T_ARDOP_CAT XX_T_ARDOP_PTT XX_T_RIG_NAME XX_T_FLRIG_RIG \
+        XX_T_CAT_NET XX_T_HAM_MODEL XX_T_HAM_DEV XX_T_ALSA_IN XX_T_ALSA_OUT XX_T_PULSE_IN \
+        XX_T_PULSE_OUT XX_T_PA_IN XX_T_PA_OUT
   if [ -n "${XX_RIG_BAUD:-}" ]; then
     for b in $_TPL_BAUDS; do
       if [ "$b" = "$XX_RIG_BAUD" ]; then found="$i"; fi
@@ -146,9 +154,22 @@ _tpl_derive() {
     # ardopcf -c without key strings does no PTT and would grab the port rigctld holds.
     XX_T_ARDOP_CAT=""
   fi
-  # "None" is how WSJT-X/JS8Call name the dummy rig (TransceiverFactory basic_transceiver_name_).
-  XX_T_RIG_NAME="${XX_RIG_NAME:-None}"
+  # "None" is how WSJT-X/JS8Call name the dummy rig (TransceiverFactory basic_transceiver_name_);
+  # "Hamlib NET rigctl" is Hamlib 4.7.2's model 2 (rigs/dummy/netrigctl.c: mfg "Hamlib",
+  # model "NET rigctl"), named "<mfg> <model>" like every Hamlib rig in those apps.
+  XX_T_CAT_NET=127.0.0.1:4532
+  if [ -n "${XX_RIG_MODEL:-}" ] && [ "$XX_RIG_MODEL" != 1 ] && [ "${XX_CAT_DEV:-none}" != none ]; then
+    XX_T_RIG_NAME="Hamlib NET rigctl"; XX_T_HAM_MODEL=2; XX_T_HAM_DEV="$XX_T_CAT_NET"
+  else
+    XX_T_RIG_NAME=None; XX_T_HAM_MODEL="${XX_RIG_MODEL:-1}"; XX_T_HAM_DEV="${XX_CAT_DEV:-none}"
+  fi
   XX_T_FLRIG_RIG="${XX_FLRIG_RIG:-NONE}"
+  XX_T_ALSA_IN="${XX_AUDIO_ALSA_IN:-${XX_AUDIO_IN:-default}}"
+  XX_T_ALSA_OUT="${XX_AUDIO_ALSA_OUT:-${XX_AUDIO_OUT:-default}}"
+  XX_T_PULSE_IN="${XX_AUDIO_PULSE_IN:-}"
+  XX_T_PULSE_OUT="${XX_AUDIO_PULSE_OUT:-}"
+  XX_T_PA_IN="${XX_AUDIO_PA_IN:-default}"
+  XX_T_PA_OUT="${XX_AUDIO_PA_OUT:-default}"
 }
 
 # ---- merging into an existing file (all print the merged file on stdout) ----
@@ -395,12 +416,13 @@ template_render() {
 }
 
 # _tpl_load_radio: set XX_RIG_MODEL XX_RIG_BAUD XX_CAT_DEV XX_PTT_METHOD XX_PTT_DEV
-# XX_AUDIO_IN XX_AUDIO_OUT (and optional XX_RIG_NAME, XX_FLRIG_RIG) from the
-# environment, else $XX_CONFIG_DIR/radio.conf (parsed, never sourced), else defaults.
+# XX_AUDIO_IN XX_AUDIO_OUT XX_RIG_HANDSHAKE (and optional XX_RIG_NAME, XX_FLRIG_RIG,
+# XX_AUDIO_{ALSA,PULSE,PA}_{IN,OUT}) from the environment, else $XX_CONFIG_DIR/radio.conf
+# (parsed, never sourced), else defaults.
 _tpl_load_radio() {
   local f="$XX_CONFIG_DIR/radio.conf" pair k v
   local -a defs=(XX_RIG_MODEL=1 XX_RIG_BAUD=9600 XX_CAT_DEV=/dev/radio-cat XX_PTT_METHOD=vox
-                 XX_PTT_DEV=none XX_AUDIO_IN=default XX_AUDIO_OUT=default)
+                 XX_PTT_DEV=none XX_AUDIO_IN=default XX_AUDIO_OUT=default XX_RIG_HANDSHAKE=None)
   for pair in "${defs[@]}"; do
     k="${pair%%=*}"
     if [ -n "${!k:-}" ]; then continue; fi
@@ -410,7 +432,8 @@ _tpl_load_radio() {
       printf -v "$k" '%s' "${pair#*=}"
     fi
   done
-  for k in XX_RIG_NAME XX_FLRIG_RIG; do
+  for k in XX_RIG_NAME XX_FLRIG_RIG XX_AUDIO_ALSA_IN XX_AUDIO_ALSA_OUT XX_AUDIO_PULSE_IN \
+           XX_AUDIO_PULSE_OUT XX_AUDIO_PA_IN XX_AUDIO_PA_OUT; do
     if [ -z "${!k:-}" ] && v="$(_kv_get "$f" "$k")"; then printf -v "$k" '%s' "$v"; fi
   done
 }
@@ -437,8 +460,8 @@ _tpl_render_all() {
   fi
   _tpl_load_radio
   _tpl_derive || return 1
-  if [ "$XX_PTT_METHOD" = cat ] && [ -z "${XX_RIG_NAME:-}" ]; then
-    log_warn "radio.conf has no XX_RIG_NAME, so WSJT-X and JS8Call keep the rig 'None' and cannot key the radio over CAT. Run '${XX_PREFIX:-xx}-radio' again to fill it in."
+  if [ "$XX_PTT_METHOD" = cat ] && [ "$XX_T_RIG_NAME" = None ]; then
+    log_warn "radio.conf asks for keying over CAT but has no CAT rig (XX_RIG_MODEL is 1 or XX_CAT_DEV is none), so the apps cannot key the radio. Run '${XX_PREFIX:-xx}-radio' again."
   fi
   if XX_WINLINK_PASS="$(secret_get winlink)"; then
     :

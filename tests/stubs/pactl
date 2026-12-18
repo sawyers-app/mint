@@ -1,0 +1,10 @@
+#!/bin/bash
+# pactl stub: logs argv. `list sources` prints $PACTL_STUB_SOURCES, `list sinks` prints
+# $PACTL_STUB_SINKS (long `pactl list` format). PACTL_STUB_RC forces the exit code.
+printf 'pactl %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+[ "${PACTL_STUB_RC:-0}" = 0 ] || exit "$PACTL_STUB_RC"
+case "$*" in
+  "list sources") [ -z "${PACTL_STUB_SOURCES:-}" ] || printf '%s\n' "$PACTL_STUB_SOURCES" ;;
+  "list sinks") [ -z "${PACTL_STUB_SINKS:-}" ] || printf '%s\n' "$PACTL_STUB_SINKS" ;;
+esac
+exit 0

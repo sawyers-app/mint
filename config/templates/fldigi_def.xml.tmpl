@@ -1,5 +1,7 @@
 {{! Upstream checked: https://github.com/w1hkj/fldigi  src/include/configuration.h (CONFIG_LIST element names) and src/misc/configuration.cxx (root element FLDIGI_DEFS). }}
 {{! HAMRIGMODEL is the Hamlib model number; HAMRIGBAUDRATE is an INDEX (0=300 ... 5=9600 ... 11=460800); AUDIOIO 1 = PortAudio. }}
+{{! CAT goes through rigctld: with CAT, HAMRIGMODEL is 2 (Hamlib NET rigctl) and HAMRIGDEVICE 127.0.0.1:4532 (src/rigcontrol/hamlib.cxx passes it as rig_pathname). }}
+{{! Sound: AUDIOIO 1 = PortAudio, the only fldigi backend that picks a card (PulseAudio uses the default device); PORTIN/OUTDEVICE are PortAudio ALSA names "<card>: <pcm> (hw:N,D)" (src/soundcard/sound.cxx matches the name exactly). }}
 {{! MYQTH is deliberately not managed: it is free text the operator owns. }}
 <FLDIGI_DEFS>
 
@@ -9,15 +11,15 @@
 <CHKUSEHAMLIBIS>1</CHKUSEHAMLIBIS>
 <CHKUSERIGCATIS>0</CHKUSERIGCATIS>
 <CHKUSEXMLRPCIS>0</CHKUSEXMLRPCIS>
-<HAMRIGMODEL>{{XX_RIG_MODEL}}</HAMRIGMODEL>
-<HAMRIGDEVICE>{{XX_CAT_DEV}}</HAMRIGDEVICE>
+<HAMRIGMODEL>{{XX_T_HAM_MODEL}}</HAMRIGMODEL>
+<HAMRIGDEVICE>{{XX_T_HAM_DEV}}</HAMRIGDEVICE>
 <HAMRIGBAUDRATE>{{XX_T_BAUD_IDX}}</HAMRIGBAUDRATE>
 <HAMLIBCMDPTT>{{XX_T_PTT_CAT}}</HAMLIBCMDPTT>
 <TTYPTT>{{XX_T_PTT_RTS}}</TTYPTT>
 <RTSPTT>{{XX_T_PTT_RTS}}</RTSPTT>
 <PTTDEV>{{XX_PTT_DEV}}</PTTDEV>
 <AUDIOIO>1</AUDIOIO>
-<PORTINDEVICE>{{XX_AUDIO_IN}}</PORTINDEVICE>
-<PORTOUTDEVICE>{{XX_AUDIO_OUT}}</PORTOUTDEVICE>
+<PORTINDEVICE>{{XX_T_PA_IN}}</PORTINDEVICE>
+<PORTOUTDEVICE>{{XX_T_PA_OUT}}</PORTOUTDEVICE>
 
 </FLDIGI_DEFS>

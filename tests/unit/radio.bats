@@ -3,9 +3,12 @@ load '../helpers'
 bats_require_minimum_version 1.5.0
 
 DIGIRIG_ID="usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_a1b2c3d4e5f6-if00-port0"
+DIGIRIG2_ID="usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_ffff0000eeee-if00-port0"
 FT891_CAT="usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_01A2B3C4-if00-port0"
 FT891_STD="usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_01A2B3C4-if01-port0"
 IC7300_CAT="usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_IC-7300_02038316-if00-port0"
+CM108_SRC="alsa_input.usb-C-Media_Electronics_Inc._USB_PnP_Sound_Device-00.mono-fallback"
+CM108_SINK="alsa_output.usb-C-Media_Electronics_Inc._USB_PnP_Sound_Device-00.analog-stereo"
 
 setup() {
   setup_sandbox
@@ -16,24 +19,37 @@ setup() {
   export XX_SERIAL_BYID_DIR="$BATS_TEST_TMPDIR/by-id"
   export XX_UDEV_DIR="$BATS_TEST_TMPDIR/udev"
   export XX_MODPROBE_DIR="$BATS_TEST_TMPDIR/modprobe"
+  export XX_SOUND_SYSFS="$BATS_TEST_TMPDIR/sound"
   export UDEVADM_STUB_DIR="$BATS_TEST_TMPDIR/udevprops"
   mkdir -p "$XX_SERIAL_BYID_DIR" "$UDEVADM_STUB_DIR"
   CONF="$XX_CONFIG_DIR/radio.conf"
 }
 
-# fake_serial <by-id name> <vid> <pid> <serial> <ifnum>
+# fake_serial <by-id name> <vid> <pid> <serial> <ifnum> [ID_PATH]
 fake_serial() {
   ln -s ../../ttyUSB9 "$XX_SERIAL_BYID_DIR/$1"
-  printf 'ID_VENDOR_ID=%s\nID_MODEL_ID=%s\nID_SERIAL_SHORT=%s\nID_USB_INTERFACE_NUM=%s\n' "$2" "$3" "$4" "$5" \
-    > "$UDEVADM_STUB_DIR/$1"
+  {
+    printf 'ID_VENDOR_ID=%s\nID_MODEL_ID=%s\nID_USB_INTERFACE_NUM=%s\n' "$2" "$3" "$5"
+    [ -z "$4" ] || printf 'ID_SERIAL_SHORT=%s\n' "$4"
+    [ -z "${6:-}" ] || printf 'ID_PATH=%s\n' "$6"
+  } > "$UDEVADM_STUB_DIR/$1"
+}
+# fake_card_path <card-num> <ID_PATH>: what udev says about /sys/class/sound/card<N>.
+fake_card_path() {
+  printf 'ID_VENDOR_ID=0d8c\nID_MODEL_ID=0012\nID_PATH=%s\n' "$2" > "$UDEVADM_STUB_DIR/card$1"
 }
 fake_digirig() { fake_serial "$DIGIRIG_ID" 10c4 ea60 a1b2c3d4e5f6 00; }
 fake_ft891() {
   fake_serial "$FT891_CAT" 10c4 ea70 01A2B3C4 00
   fake_serial "$FT891_STD" 10c4 ea70 01A2B3C4 01
 }
+cards_none() { export ARECORD_STUB_LIST=$'card 0: PCH [HDA Intel PCH], device 0: ALC269VC Analog [ALC269VC Analog]'; }
 cards_digirig() {
   export ARECORD_STUB_LIST=$'card 0: PCH [HDA Intel PCH], device 0: ALC269VC Analog [ALC269VC Analog]\ncard 1: Device [USB PnP Sound Device], device 0: USB Audio [USB Audio]'
+}
+pulse_card1() {
+  export PACTL_STUB_SOURCES=$'Source #40\n\tState: SUSPENDED\n\tName: alsa_output.usb-C-Media_Electronics_Inc._USB_PnP_Sound_Device-00.analog-stereo.monitor\n\tProperties:\n\t\talsa.card = "1"\nSource #41\n\tName: alsa_input.pci-0000_00_1f.3.analog-stereo\n\tProperties:\n\t\talsa.card = "0"\nSource #42\n\tName: '"$CM108_SRC"$'\n\tDescription: USB PnP Sound Device Mono\n\tProperties:\n\t\talsa.card = "1"'
+  export PACTL_STUB_SINKS=$'Sink #50\n\tName: alsa_output.pci-0000_00_1f.3.analog-stereo\n\tProperties:\n\t\talsa.card = "0"\nSink #51\n\tName: '"$CM108_SINK"$'\n\tProperties:\n\t\talsa.card = "1"'
 }
 fake_ft891_digirig() { fake_digirig; fake_ft891; cards_digirig; }
 conf() { _kv_get "$CONF" "$1"; }
@@ -45,7 +61,7 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   local p k n=0
   for p in ft-891 ic-7300 ic-705 ic-9700 anytone baofeng other; do
     [ -f "$REPO_ROOT/radios/$p.conf" ]
-    for k in NAME RIG_MODEL BAUD CAT NOTE; do
+    for k in NAME RIG_MODEL BAUD CAT NOTE HANDSHAKE; do
       radio_profile_get "$p" "$k" >/dev/null || { echo "$p lacks $k"; return 1; }
     done
     [[ "$(radio_profile_get "$p" RIG_MODEL)" =~ ^[1-9][0-9]*$ ]]
@@ -62,13 +78,16 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
 
 @test "every interface profile loads and has the required keys" {
   local i k
-  for i in digirig signalink builtin none; do
+  for i in digirig dr-891 signalink builtin none; do
     [ -f "$REPO_ROOT/radios/iface-$i.conf" ]
-    for k in NAME PTT_METHOD USB_MATCH AUDIO_MATCH NOTE; do
+    for k in NAME PTT_METHOD USB_MATCH AUDIO_MATCH NOTE CAT_USE; do
       radio_iface_get "$i" "$k" >/dev/null || { echo "$i lacks $k"; return 1; }
     done
     case "$(radio_iface_get "$i" PTT_METHOD)" in cat|rts|vox) ;; *) echo "$i PTT"; return 1 ;; esac
+    case "$(radio_iface_get "$i" CAT_USE)" in required|optional|none) ;; *) echo "$i CAT_USE"; return 1 ;; esac
   done
+  [ "$(radio_iface_get signalink PTT_METHOD)" = vox ]
+  [ "$(radio_iface_get signalink CAT_USE)" = optional ]
 }
 
 @test "Hamlib model numbers match Hamlib 4.7.2 riglist.h" {
@@ -79,6 +98,7 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   [ "$(radio_profile_get baofeng RIG_MODEL)" = 1 ]
   [ "$(radio_profile_get anytone RIG_MODEL)" = 1 ]
   [ "$(radio_profile_get ft-891 RIG_NAME)" = "Yaesu FT-891" ]
+  [ "$(radio_profile_get ft-891 HANDSHAKE)" = None ]
   [ "$(radio_profile_get ic-7300 FLRIG_RIG)" = "IC-7300" ]
   grep -q 'riglist.h' "$REPO_ROOT/radios/ft-891.conf"
 }
@@ -95,7 +115,7 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
 
 # ---- detection ----
 
-@test "radio_detect_devices lists USB serial ids and sound cards" {
+@test "radio_detect_devices lists USB serial ids and sound cards, and untested profiles" {
   fake_ft891_digirig
   run radio_detect_devices
   assert_success
@@ -103,27 +123,39 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   assert_output --partial "$DIGIRIG_ID"
   assert_output --partial "10c4:ea70"
   assert_output --partial "USB PnP Sound Device"
+  assert_output --partial "ic-705"
+  assert_output --partial "tested on hardware: no"
+  refute_output --partial "ft-891 (Yaesu FT-891): tested on hardware: no"
 }
 
-# ---- radio_apply ----
+# ---- radio_apply: refusals ----
 
-@test "Digirig absent: apply fails naming the Digirig and writes nothing" {
+@test "Digirig absent (no serial port, no sound card): apply fails naming the Digirig and writes nothing" {
   fake_ft891
-  cards_digirig
+  cards_none
   run --separate-stderr radio_apply ft-891 digirig
   assert_failure
   [[ "$stderr" == *Digirig* ]]
-  [[ "$stderr" == *"/dev/serial/by-id"* ]]
+  [[ "$stderr" == *"arecord -l"* ]]
   [ ! -e "$CONF" ]
   [ ! -e "$XX_UDEV_DIR" ]
   [ "$(journal_list | wc -l | tr -d ' ')" = 0 ]
   run ! grep -q usermod "$STUB_LOG"
 }
 
-@test "Digirig sound card missing: apply fails and writes nothing" {
+@test "Baofeng with a Digirig whose serial port is missing: refused, nothing written" {
+  cards_digirig
+  run --separate-stderr radio_apply baofeng digirig
+  assert_failure
+  [[ "$stderr" == *Digirig* ]]
+  [[ "$stderr" == *"/dev/serial/by-id"* ]]
+  [ ! -e "$CONF" ]
+}
+
+@test "Baofeng with a Digirig whose sound card is missing: refused, nothing written" {
   fake_digirig
-  fake_ft891
-  run --separate-stderr radio_apply ft-891 digirig
+  cards_none
+  run --separate-stderr radio_apply baofeng digirig
   assert_failure
   [[ "$stderr" == *Digirig* ]]
   [[ "$stderr" == *"sound card"* ]]
@@ -148,16 +180,19 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   [[ "$stderr" == *Digirig* ]]
 }
 
-@test "devices present: installs udev rules, journals 3 groups, writes radio.conf" {
+# ---- radio_apply: success ----
+
+@test "FT-891 + Digirig: CAT on the radio's USB, Digirig serial not needed, 3 groups, radio.conf" {
   fake_ft891_digirig
+  pulse_card1
   run radio_apply ft-891 digirig
   assert_success
   assert_output --partial "Log out"
-  local dr="$XX_UDEV_DIR/60-amrron-digirig.rules" rr="$XX_UDEV_DIR/60-amrron-radio.rules"
-  [ -f "$dr" ] && [ -f "$rr" ]
-  grep -q 'ENV{ID_SERIAL_SHORT}=="a1b2c3d4e5f6"' "$dr"
-  grep -q 'SYMLINK+="digirig"' "$dr"
+  local rr="$XX_UDEV_DIR/60-amrron-radio.rules"
+  [ -f "$rr" ]
+  [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
   grep -q 'ENV{ID_MODEL_ID}=="ea70"' "$rr"
+  grep -q 'ENV{ID_SERIAL_SHORT}=="01A2B3C4"' "$rr"
   grep -q 'ENV{ID_USB_INTERFACE_NUM}=="00"' "$rr"
   grep -q 'SYMLINK+="radio-cat"' "$rr"
   [ "$(groups_journaled)" = 3 ]
@@ -165,7 +200,7 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   grep -q '^usermod -aG audio tester$' "$STUB_LOG"
   grep -q '^usermod -aG plugdev tester$' "$STUB_LOG"
   grep -q '^sudo udevadm control --reload$' "$STUB_LOG"
-  grep -q '^sudo udevadm trigger' "$STUB_LOG"
+  grep -q '^sudo udevadm trigger --subsystem-match=tty --subsystem-match=usb$' "$STUB_LOG"
   [ "$(stat -c %a "$CONF")" = 600 ]
   [ "$(conf XX_RADIO)" = ft-891 ]
   [ "$(conf XX_IFACE)" = digirig ]
@@ -173,11 +208,48 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   [ "$(conf XX_RIG_NAME)" = "Yaesu FT-891" ]
   [ "$(conf XX_FLRIG_RIG)" = FT-891 ]
   [ "$(conf XX_RIG_BAUD)" = 9600 ]
+  [ "$(conf XX_RIG_HANDSHAKE)" = None ]
   [ "$(conf XX_CAT_DEV)" = /dev/radio-cat ]
   [ "$(conf XX_PTT_METHOD)" = cat ]
   [ "$(conf XX_PTT_DEV)" = none ]
+  [ "$(conf XX_AUDIO_ALSA_IN)" = "plughw:CARD=Device,DEV=0" ]
+  [ "$(conf XX_AUDIO_ALSA_OUT)" = "plughw:CARD=Device,DEV=0" ]
   [ "$(conf XX_AUDIO_IN)" = "plughw:CARD=Device,DEV=0" ]
   [ "$(conf XX_AUDIO_OUT)" = "plughw:CARD=Device,DEV=0" ]
+  [ "$(conf XX_AUDIO_PULSE_IN)" = "$CM108_SRC" ]
+  [ "$(conf XX_AUDIO_PULSE_OUT)" = "$CM108_SINK" ]
+  [ "$(conf XX_AUDIO_PA_IN)" = "USB PnP Sound Device: USB Audio (hw:1,0)" ]
+  [ "$(conf XX_AUDIO_PA_OUT)" = "USB PnP Sound Device: USB Audio (hw:1,0)" ]
+}
+
+@test "FT-891 + Digirig works with only the Digirig's sound card (DR-891 style hub, no CP2102 seen)" {
+  fake_ft891
+  cards_digirig
+  run radio_apply ft-891 digirig
+  assert_success
+  [ "$(conf XX_PTT_METHOD)" = cat ]
+  [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+}
+
+@test "FT-891 + DR-891: radio's USB for CAT through the DR-891, its 'USB Audio Device' sound card" {
+  fake_ft891
+  export ARECORD_STUB_LIST=$'card 0: PCH [HDA Intel PCH], device 0: ALC [ALC]\ncard 2: Device [USB Audio Device], device 0: USB Audio [USB Audio]'
+  run radio_apply ft-891 dr-891
+  assert_success
+  [ "$(conf XX_IFACE)" = dr-891 ]
+  [ "$(conf XX_PTT_METHOD)" = cat ]
+  [ "$(conf XX_CAT_DEV)" = /dev/radio-cat ]
+  [ "$(conf XX_AUDIO_ALSA_IN)" = "plughw:CARD=Device,DEV=0" ]
+  [ -f "$XX_UDEV_DIR/60-amrron-radio.rules" ]
+  [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+}
+
+@test "no matching PipeWire/Pulse node: pulse names left empty with a note" {
+  fake_ft891_digirig
+  run radio_apply ft-891 digirig
+  assert_success
+  assert_output --partial "Settings > Audio"
+  [ "$(conf XX_AUDIO_PULSE_IN)" = "" ]
 }
 
 @test "applying again adds no groups and does not ask to log out" {
@@ -187,7 +259,7 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   assert_success
   refute_output --partial "Log out"
   [ "$(groups_journaled)" = 3 ]
-  [ "$(journal_list radio | awk -F'\t' '$3 == "file"' | wc -l | tr -d ' ')" = 2 ]
+  [ "$(journal_list radio | awk -F'\t' '$3 == "file"' | wc -l | tr -d ' ')" = 1 ]
 }
 
 @test "already in every group: no group rows and no log-out message" {
@@ -199,7 +271,7 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   [ "$(groups_journaled)" = 0 ]
 }
 
-@test "Baofeng with a Digirig: RTS keying on /dev/digirig, no CAT, no radio rule" {
+@test "Baofeng with a Digirig: RTS keying on /dev/digirig, rule matches its serial, no radio rule" {
   fake_digirig
   cards_digirig
   run radio_apply baofeng digirig
@@ -209,8 +281,38 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   [ "$(conf XX_PTT_METHOD)" = rts ]
   [ "$(conf XX_PTT_DEV)" = /dev/digirig ]
   [ "$(conf XX_CAT_DEV)" = none ]
-  [ -f "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+  grep -q 'ENV{ID_SERIAL_SHORT}=="a1b2c3d4e5f6"' "$XX_UDEV_DIR/60-amrron-digirig.rules"
+  grep -q 'SYMLINK+="digirig"' "$XX_UDEV_DIR/60-amrron-digirig.rules"
   [ ! -e "$XX_UDEV_DIR/60-amrron-radio.rules" ]
+}
+
+@test "two Digirig-like serial ports: the one on the sound card's USB hub is picked" {
+  fake_serial "$DIGIRIG_ID" 10c4 ea60 a1b2c3d4e5f6 00 "pci-0000:00:14.0-usb-0:3.2:1.0"
+  fake_serial "$DIGIRIG2_ID" 10c4 ea60 ffff0000eeee 00 "pci-0000:00:14.0-usb-0:2.2:1.0"
+  fake_card_path 1 "pci-0000:00:14.0-usb-0:2.1:1.0"
+  cards_digirig
+  run radio_apply baofeng digirig < /dev/null
+  assert_success
+  grep -q 'ENV{ID_SERIAL_SHORT}=="ffff0000eeee"' "$XX_UDEV_DIR/60-amrron-digirig.rules"
+}
+
+@test "two Digirig-like serial ports and no hub match: asks which one" {
+  fake_serial "$DIGIRIG_ID" 10c4 ea60 a1b2c3d4e5f6 00
+  fake_serial "$DIGIRIG2_ID" 10c4 ea60 ffff0000eeee 00
+  cards_digirig
+  run radio_apply baofeng digirig <<< "2"
+  assert_success
+  assert_output --partial "serial port"
+  grep -q 'ENV{ID_SERIAL_SHORT}=="ffff0000eeee"' "$XX_UDEV_DIR/60-amrron-digirig.rules"
+}
+
+@test "a Digirig without a serial number: the rule falls back and the user is told" {
+  fake_serial "$DIGIRIG_ID" 10c4 ea60 "" 00
+  cards_digirig
+  run --separate-stderr radio_apply baofeng digirig
+  assert_success
+  [[ "$output" == *"no serial number"* ]]
+  run ! grep -q 'ID_SERIAL_SHORT' "$XX_UDEV_DIR/60-amrron-digirig.rules"
 }
 
 @test "IC-7300 over its own USB: CAT keying, Icom sound card" {
@@ -223,19 +325,34 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   [ "$(conf XX_AUDIO_IN)" = "plughw:CARD=CODEC,DEV=0" ]
   [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
   grep -q 'ENV{ID_SERIAL_SHORT}=="IC-7300_02038316"' "$XX_UDEV_DIR/60-amrron-radio.rules"
-  grep -q 'SYMLINK+="radio-cat"' "$XX_UDEV_DIR/60-amrron-radio.rules"
 }
 
-@test "switching from Digirig to SignaLink removes the Digirig rule" {
-  fake_ft891_digirig
-  radio_apply ft-891 digirig
+@test "SignaLink: always VOX; uses the radio's USB for CAT when plugged in; switching removes the Digirig rule" {
+  fake_digirig
+  cards_digirig
+  radio_apply baofeng digirig
+  [ -f "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+  fake_ft891
   export ARECORD_STUB_LIST=$'card 1: CODEC [USB Audio CODEC], device 0: USB Audio [USB Audio]'
   run radio_apply ft-891 signalink
   assert_success
   [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
   [ -f "$XX_UDEV_DIR/60-amrron-radio.rules" ]
   [ "$(conf XX_IFACE)" = signalink ]
-  [ "$(conf XX_PTT_METHOD)" = cat ]
+  [ "$(conf XX_PTT_METHOD)" = vox ]
+  [ "$(conf XX_CAT_DEV)" = /dev/radio-cat ]
+  [ "$(conf XX_RIG_MODEL)" = 1036 ]
+}
+
+@test "SignaLink without the radio's USB cable: set up anyway, no CAT, VOX" {
+  export ARECORD_STUB_LIST=$'card 1: CODEC [USB Audio CODEC], device 0: USB Audio [USB Audio]'
+  run radio_apply ft-891 signalink
+  assert_success
+  assert_output --partial "frequency"
+  [ "$(conf XX_PTT_METHOD)" = vox ]
+  [ "$(conf XX_CAT_DEV)" = none ]
+  [ "$(conf XX_RIG_MODEL)" = 1 ]
+  [ ! -e "$XX_UDEV_DIR/60-amrron-radio.rules" ]
 }
 
 @test "two matching sound cards: asks which one (plain UI reads the number)" {
@@ -245,6 +362,7 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   assert_success
   assert_output --partial "sound card"
   [ "$(conf XX_AUDIO_IN)" = "plughw:CARD=Device_1,DEV=0" ]
+  [ "$(conf XX_AUDIO_PA_IN)" = "USB PnP Sound Device: USB Audio (hw:2,0)" ]
 }
 
 @test "cancelling the sound-card choice changes nothing" {
@@ -256,36 +374,49 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   [ "$(journal_list | wc -l | tr -d ' ')" = 0 ]
 }
 
-@test "apply re-renders app configs from the new radio.conf" {
+@test "apply re-renders app configs from the new radio.conf (CAT through rigctld)" {
   fake_ft891_digirig
+  pulse_card1
   export XX_CALL=KD7ABC XX_GRID=CN87up XX_NAME_OP="Pat Smith"
   id_save
   unset XX_CALL XX_GRID XX_NAME_OP
   state_set wsjtx 2.7.0 apt ok
+  state_set direwolf 1.7 apt ok
   radio_apply ft-891 digirig
-  grep -qx 'Rig=Yaesu FT-891' "$HOME/.config/WSJT-X.ini"
-  grep -qx 'CATSerialRate=9600' "$HOME/.config/WSJT-X.ini"
+  grep -qx 'Rig=Hamlib NET rigctl' "$HOME/.config/WSJT-X.ini"
+  grep -qx 'CATNetworkPort=127.0.0.1:4532' "$HOME/.config/WSJT-X.ini"
   grep -qx 'PTTMethod=PTT_method_CAT' "$HOME/.config/WSJT-X.ini"
+  grep -qx "SoundInName=$CM108_SRC" "$HOME/.config/WSJT-X.ini"
+  grep -qx 'ADEVICE plughw:CARD=Device,DEV=0 plughw:CARD=Device,DEV=0' "$HOME/.config/direwolf/direwolf.conf"
 }
 
 # ---- amrron radio command ----
 
 @test "radio --profile/--iface works non-interactively; --undo restores rules and groups" {
   fake_ft891_digirig
-  printf 'mine' > "$BATS_TEST_TMPDIR/orig.rules"
   mkdir -p "$XX_UDEV_DIR"
-  cp "$BATS_TEST_TMPDIR/orig.rules" "$XX_UDEV_DIR/60-amrron-radio.rules"
+  printf 'mine' > "$XX_UDEV_DIR/60-amrron-radio.rules"
   run "$REPO_ROOT/bin/dispatch" radio --profile ft-891 --iface digirig
   assert_success
-  [ -f "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+  grep -q 'radio-cat' "$XX_UDEV_DIR/60-amrron-radio.rules"
   run "$REPO_ROOT/bin/dispatch" radio --undo
   assert_success
-  [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+  assert_output --partial "old device names"
+  assert_output --partial "$XX_PREFIX radio"
   [ "$(cat "$XX_UDEV_DIR/60-amrron-radio.rules")" = mine ]
   grep -q '^gpasswd -d tester dialout$' "$STUB_LOG"
   grep -q '^gpasswd -d tester audio$' "$STUB_LOG"
   grep -q '^gpasswd -d tester plugdev$' "$STUB_LOG"
   [ "$(journal_list radio | wc -l | tr -d ' ')" = 0 ]
+}
+
+@test "--undo removes the Digirig rule too" {
+  fake_digirig
+  cards_digirig
+  "$REPO_ROOT/bin/dispatch" radio --profile baofeng --iface digirig
+  [ -f "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+  "$REPO_ROOT/bin/dispatch" radio --undo
+  [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
 }
 
 @test "radio shows the Baofeng note (no CAT) and the AnyTone note (qdmr)" {
@@ -297,6 +428,13 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   run "$REPO_ROOT/bin/dispatch" radio --profile anytone --iface digirig
   assert_success
   assert_output --partial "qdmr"
+}
+
+@test "radio shows 'tested on hardware: no' for a best-guess profile" {
+  export ARECORD_STUB_LIST=$'card 1: CODEC [USB Audio CODEC], device 0: USB Audio [USB Audio]'
+  run "$REPO_ROOT/bin/dispatch" radio --profile ic-705 --iface signalink
+  assert_success
+  assert_output --partial "tested on hardware: no"
 }
 
 @test "interactive radio: pick radio and interface by number, notes shown, test declined" {
@@ -328,17 +466,20 @@ n"
   run "$REPO_ROOT/bin/dispatch" radio --detect
   assert_success
   assert_output --partial "10c4:ea60"
+  assert_output --partial "tested on hardware: no"
 }
 
 # ---- SDR ----
 
-@test "SDR: rules for RTL-SDR, HackRF and Airspy plus plugdev; blacklist only for RTL-SDR" {
+@test "SDR: rules for RTL-SDR, HackRF, Airspy and Airspy HF+ plus plugdev; blacklist only for RTL-SDR" {
   run radio_sdr_apply
   assert_success
   local r="$XX_UDEV_DIR/60-amrron-sdr.rules"
+  grep -q '"0bda".*"2832"' "$r"
   grep -q '"0bda".*"2838"' "$r"
   grep -q '"1d50".*"6089"' "$r"
   grep -q '"1d50".*"60a1"' "$r"
+  grep -q '"03eb".*"800c"' "$r"
   [ ! -e "$XX_MODPROBE_DIR/amrron-rtlsdr-blacklist.conf" ]
   [ "$(groups_journaled)" = 1 ]
   run radio_sdr_apply rtlsdr
@@ -369,7 +510,8 @@ write_conf() {
   if [ "$1" = rts ]; then ptt_dev="$BATS_TEST_TMPDIR/digirig"; fi
   _kv_write "$CONF" XX_RADIO=ft-891 XX_IFACE=digirig "XX_RIG_MODEL=$model" "XX_RIG_BAUD=9600" \
     "XX_CAT_DEV=$cat_dev" "XX_PTT_METHOD=$1" "XX_PTT_DEV=$ptt_dev" XX_RIG_HANDSHAKE=None \
-    "XX_AUDIO_IN=plughw:CARD=Device,DEV=0" "XX_AUDIO_OUT=plughw:CARD=Device,DEV=0"
+    "XX_AUDIO_IN=plughw:CARD=Device,DEV=0" "XX_AUDIO_OUT=plughw:CARD=Device,DEV=0" \
+    "XX_AUDIO_ALSA_IN=plughw:CARD=Device,DEV=0" "XX_AUDIO_ALSA_OUT=plughw:CARD=Device,DEV=0"
   cards_digirig
 }
 
@@ -387,29 +529,50 @@ raw_level() {
   run "$REPO_ROOT/bin/dispatch" test <<< "n"
   assert_success
   assert_output --partial "14.074"
-  grep -q "^rigctl -m 1036 -r $BATS_TEST_TMPDIR/cat -s 9600 -C serial_handshake=None f$" "$STUB_LOG"
+  grep -qxF "rigctl -m 1036 -r $BATS_TEST_TMPDIR/cat -s 9600 -C serial_handshake=None f" "$STUB_LOG"
   run ! grep -q 'T 1' "$STUB_LOG"
   grep -q '^arecord -D plughw:CARD=Device,DEV=0 -d 3' "$STUB_LOG"
 }
 
-@test "test: confirmed CAT PTT warns it transmits, keys and always unkeys" {
+@test "test: confirmed CAT PTT warns, keys and unkeys in one rigctl run, then unkeys again" {
   write_conf cat cat
   raw_level '\x00\x10' 200
   run "$REPO_ROOT/bin/dispatch" test <<< "y"
   assert_success
   assert_output --partial "TRANSMIT"
-  grep -q '^rigctl< T 1$' "$STUB_LOG"
-  grep -q '^rigctl< T 0$' "$STUB_LOG"
-  grep -q "^rigctl -m 1036 -r $BATS_TEST_TMPDIR/cat -s 9600 -C serial_handshake=None T 0$" "$STUB_LOG"
+  grep -qxF "rigctl -m 1036 -r $BATS_TEST_TMPDIR/cat -s 9600 -C serial_handshake=None T 1 \\pause 1 T 0" "$STUB_LOG"
+  grep -qxF "rigctl -m 1036 -r $BATS_TEST_TMPDIR/cat -s 9600 -C serial_handshake=None T 0" "$STUB_LOG"
 }
 
-@test "test: RTS keying goes through rigctl -P RTS on the Digirig port" {
+@test "test: RTS keying goes through rigctl -P RTS on the Digirig port, and the trap unkeys" {
   write_conf rts
   raw_level '\x00\x10' 200
   run "$REPO_ROOT/bin/dispatch" test <<< "y"
   assert_success
-  grep -q "^rigctl -m 1 -P RTS -p $BATS_TEST_TMPDIR/digirig$" "$STUB_LOG"
-  grep -q '^rigctl< T 1$' "$STUB_LOG"
+  grep -qxF "rigctl -m 1 -P RTS -p $BATS_TEST_TMPDIR/digirig T 1 \\pause 1 T 0" "$STUB_LOG"
+  grep -qxF "rigctl -m 1 -P RTS -p $BATS_TEST_TMPDIR/digirig T 0" "$STUB_LOG"
+}
+
+@test "test: a failed key run is reported and the trap still unkeys" {
+  write_conf rts
+  raw_level '\x00\x10' 200
+  export RIGCTL_STUB_KEY_RC=1
+  run "$REPO_ROOT/bin/dispatch" test <<< "y"
+  assert_failure
+  assert_output --partial "Keying the radio failed"
+  grep -qxF "rigctl -m 1 -P RTS -p $BATS_TEST_TMPDIR/digirig T 0" "$STUB_LOG"
+}
+
+@test "test: with amrron-rigctld running, everything goes through it on 127.0.0.1:4532" {
+  write_conf cat cat
+  rm "$BATS_TEST_TMPDIR/cat"
+  raw_level '\x00\x10' 200
+  export SYSTEMCTL_STUB_ACTIVE=amrron-rigctld.service
+  run "$REPO_ROOT/bin/dispatch" test <<< "y"
+  assert_success
+  grep -qxF "rigctl -m 2 -r 127.0.0.1:4532 f" "$STUB_LOG"
+  grep -qxF "rigctl -m 2 -r 127.0.0.1:4532 T 1 \\pause 1 T 0" "$STUB_LOG"
+  run ! grep -q -- "-r $BATS_TEST_TMPDIR/cat" "$STUB_LOG"
 }
 
 @test "test: VOX plays a 1500 Hz tone" {
@@ -429,20 +592,32 @@ raw_level() {
   run ! grep -q '^rigctl' "$STUB_LOG"
 }
 
-@test "test: audio level is judged too low, OK or too hot" {
+@test "test: audio level is judged too low (< -70), OK, or too hot (> -15) with the WSJT-X hint" {
   write_conf vox
   raw_level '\x00\x00' 200
   run "$REPO_ROOT/bin/dispatch" test <<< "n"
   assert_output --partial "too low"
+  raw_level '\x20\x00' 200
+  run "$REPO_ROOT/bin/dispatch" test <<< "n"
+  assert_output --partial "level OK (-60 dBFS"
   raw_level '\x00\x10' 200
   run "$REPO_ROOT/bin/dispatch" test <<< "n"
   assert_output --partial "level OK"
-  raw_level '\x00\x7d' 200
+  assert_output --partial "30 dB"
+  raw_level '\x00\x40' 200
   run "$REPO_ROOT/bin/dispatch" test <<< "n"
   assert_output --partial "too hot"
 }
 
-@test "test: no radio.conf points at amrron radio" {
+@test "test: a busy sound card points at stopping the running mode" {
+  write_conf vox
+  export ARECORD_STUB_RC=1
+  run "$REPO_ROOT/bin/dispatch" test <<< "n"
+  assert_failure
+  assert_output --partial "$XX_PREFIX mode off"
+}
+
+@test "test: no radio.conf points at the radio command" {
   run "$REPO_ROOT/bin/dispatch" test
   assert_failure
   assert_output --partial "$XX_PREFIX radio"
