@@ -105,7 +105,7 @@ _runner_job() {
     fi
     printf '%s\n' "$rc" > "$_RUNNER_DIR/job.rc"
     exit "$rc"
-  ) >> "$XX_LOG_FILE" 2>&1 &
+  ) {_RUNNER_OUT}>&- {_RUNNER_ERR}>&- >> "$XX_LOG_FILE" 2>&1 &
   wait $!
 }
 
@@ -149,6 +149,13 @@ _runner_finish() {
   fi
 }
 
+# _runner_check <id>: method_check in a subshell with the saved terminal fds closed
+# (they must not leak into app processes) and output sent to the log. The closing
+# happens in the child only, so the INT handler in this shell keeps its fds.
+_runner_check() {
+  ( method_check "$1" ) {_RUNNER_OUT}>&- {_RUNNER_ERR}>&- >> "$XX_LOG_FILE" 2>&1
+}
+
 # _runner_one <id> <n> <N>: handle one app.
 _runner_one() {
   local id="$1" n="$2" total="$3" name ver bad rc=0 brc=0
@@ -162,7 +169,7 @@ _runner_one() {
   esac
 
   ver="$(_runner_ver "$id")" || ver=float
-  if state_is_current "$id" "$ver" && method_check "$id" >> "$XX_LOG_FILE" 2>&1; then
+  if state_is_current "$id" "$ver" && _runner_check "$id"; then
     _runner_record "$id" current
     return 0
   fi
@@ -174,25 +181,12 @@ _runner_one() {
   _runner_finish "$id" "$rc"
 }
 
-# _runner_kill_tree <pid>: TERM a process and all its descendants (no setsid or
-# job-control process groups, so sudo can still reach the terminal).
-_runner_kill_tree() {
-  local pid="$1" kid kids=""
-  if command -v pgrep >/dev/null 2>&1; then
-    kids="$(pgrep -P "$pid")" || kids=""
-  fi
-  for kid in $kids; do
-    _runner_kill_tree "$kid"
-  done
-  kill -TERM "$pid" 2>/dev/null || log_info "Process $pid had already finished."
-}
-
 # _runner_kill_job: stop the in-flight app job and everything it started.
 _runner_kill_job() {
   local pid=""
   [ -r "$_RUNNER_DIR/job.pid" ] && pid="$(head -n 1 "$_RUNNER_DIR/job.pid")"
   [ -n "$pid" ] || return 0
-  _runner_kill_tree "$pid"
+  ui_kill_tree "$pid"
 }
 
 _runner_cleanup() {

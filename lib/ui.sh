@@ -197,6 +197,34 @@ ui_confirm() {
   case "$ans" in y|Y|yes|YES|Yes) return 0 ;; *) return 1 ;; esac
 }
 
+# ui_kill_tree <pid>: stop a process and every descendant. The tree is frozen first
+# (SIGSTOP, parent before children) so nothing can fork after it has been listed,
+# then each process gets TERM and CONT. Dead processes are ignored; a live one we
+# cannot signal (permissions) is reported on stderr.
+_UI_KT_LIST=()
+_ui_kt_stop() {
+  local pid="$1" kid kids=""
+  _UI_KT_LIST+=("$pid")
+  kill -STOP "$pid" 2>/dev/null || return 0  # already gone, or reported below
+  if command -v pgrep >/dev/null 2>&1; then
+    kids="$(pgrep -P "$pid")" || kids=""
+  fi
+  for kid in $kids; do
+    _ui_kt_stop "$kid"
+  done
+}
+ui_kill_tree() {
+  local p rc=0
+  _UI_KT_LIST=()
+  _ui_kt_stop "$1"
+  for p in "${_UI_KT_LIST[@]}"; do
+    if ! kill -TERM "$p" 2>/dev/null && kill -0 "$p" 2>/dev/null; then
+      printf 'Warning: could not stop process %s (not permitted to signal it).\n' "$p" >&2
+    fi
+    kill -CONT "$p" 2>/dev/null || rc=$?  # a dead process needs no CONT
+  done
+}
+
 # ui_spin <title> <cmd…>: run cmd (program or shell function) with a spinner;
 # return cmd's exit code. Failure is never hidden: output goes where it normally
 # goes and a ✗ line follows. Under gum the command runs as a background job and
@@ -205,7 +233,12 @@ ui_spin() {
   local title="$1" rc=0 pid grc=0
   shift
   if _ui_use_gum; then
-    "$@" &
+    if [ -n "${_RUNNER_OUT:-}" ] && [ -n "${_RUNNER_ERR:-}" ]; then
+      # The runner's saved terminal fds must not leak into the app's processes.
+      "$@" {_RUNNER_OUT}>&- {_RUNNER_ERR}>&- &
+    else
+      "$@" &
+    fi
     pid=$!
     # shellcheck disable=SC2016  # $1 is expanded by the inner bash, on purpose
     gum spin --spinner dot --title "$title" -- \
@@ -213,7 +246,7 @@ ui_spin() {
     if [ "$grc" -eq 130 ]; then
       # gum reads Ctrl+C as a key (raw tty), so no SIGINT reached us: stop the job
       # and raise the interrupt ourselves so the caller's INT trap (or the default) runs.
-      kill "$pid" 2>/dev/null || rc=$?  # the job may already be gone
+      ui_kill_tree "$pid"
       kill -INT $$
       wait "$pid" || rc=$?  # reap the killed job; its status is irrelevant here
       ui_fail "$title (interrupted)"

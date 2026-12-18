@@ -21,7 +21,7 @@ CAT
   cat > "$BATS_TEST_TMPDIR/hooks.sh" <<'HOOKS'
 _ok_install() { echo "install $1" >> "$CALLS"; : > "$MARK/$1"; }
 _chk() { [ -e "$MARK/$1" ]; }
-a::install() { [ "${A_SLOW:-}" = 1 ] && sleep 20; _ok_install a; }
+a::install() { [ "${A_SLOW:-}" = 1 ] && { sleep 20; true; }; _ok_install a; }
 a::check() { [ -e "$MARK/a" ] || return 1; [ "${A_CHECK_INT:-}" = 1 ] && kill -INT $$; return 0; }
 b::check() { _chk b; }
 b::install() {
@@ -31,8 +31,8 @@ b::install() {
     network) method_fail network "boom" ;;
     skip) method_fail user_skipped "user said no" ;;
     bare) return 1 ;;
-    int) kill -INT $$; sleep 30 ;;
-    grand) bash -c 'sleep 31; true' & kill -INT $$; sleep 30 ;;
+    int) sleep 30 & kill -INT $$; wait ;;
+    grand) bash -c 'sleep 31; true' & kill -INT $$; wait ;;
   esac
 }
 c::install() { _ok_install c; }
@@ -247,10 +247,11 @@ DRV
   [ "$(state_get a status)" = ok ]
   [ "$(state_get b status)" = failed:unknown ]
   [ "$(grep -c '^install c$' "$CALLS")" -eq 0 ]
-  ! pgrep -f 'sleep 30' >/dev/null
   [[ "$output" == *"Not started: Carrot, Delta"* ]]
   [[ "$output" == *"Retry: xx-setup --only c,d"* ]]
   [[ "$output" == *"sudo dpkg --configure -a"* ]]
+  run pgrep -f 'sleep 30'
+  [ "$status" -ne 0 ]
   : > "$CALLS"
   export B_MODE=ok
   run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" a b c d
@@ -285,7 +286,8 @@ DRV
   B_MODE=grand run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" b
   [ "$status" -eq 130 ]
   sleep 1
-  ! pgrep -f 'sleep 31' >/dev/null
+  run pgrep -f 'sleep 31'
+  [ "$status" -ne 0 ]
 }
 
 @test "gum spinner exit 130 (Ctrl+C read as a key): runner records interrupted and exits 130" {
@@ -294,6 +296,9 @@ DRV
   [ "$status" -eq 130 ]
   [[ "$output" == *"interrupted"* ]]
   [ "$(state_get a status)" = failed:unknown ]
+  sleep 1
+  run pgrep -f 'sleep 20'
+  [ "$status" -ne 0 ]
 }
 
 @test "configure hook: method_fail class is kept; bare failure is logged" {
