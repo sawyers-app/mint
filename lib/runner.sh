@@ -65,6 +65,8 @@ _runner_name() {
 _runner_record() {
   local id="$1" kind="$2" class="${3:-}" detail="${4:-}" ver method status
   [ "$_RUNNER_CUR" != "$id" ] || _RUNNER_CUR=""
+  # Section marker read by `log --failures` (cmd/log.sh); keep the two in step.
+  log_info "==== $id end: $kind${class:+ ($class)} ===="
   RUN_ORDER+=("$id")
   RUN_STATUS[$id]="$kind"
   RUN_CLASS[$id]="$class"
@@ -175,6 +177,7 @@ _runner_one() {
   fi
 
   _RUNNER_CUR="$id"
+  log_info "==== $id begin ===="
   : > "$XX_FAIL_FILE"
   rm -f "$_RUNNER_DIR/job.pid" "$_RUNNER_DIR/job.rc"
   ui_spin "[$n/$total] Installing $name…" _runner_job "$id" || rc=$?
