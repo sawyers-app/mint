@@ -1,0 +1,337 @@
+# Hardware test checklist
+
+The success test for amrron. It needs a **real Linux Mint 22 computer** (a spare
+SSD or a fresh install is best) with a **Yaesu FT-891 and a Digirig**. Items marked
+"if available" need other radios. CI cannot run any of
+this: the container has no display, sound card, USB or radio.
+
+How to use it: work top to bottom. For every item run the exact command, compare
+with **Expect**, and write what you saw under **Record**. Anything that differs is
+a bug: copy the log (`amrron log --path`) and the output of `amrron doctor` into an
+issue. Tick the box only when Expect is true.
+
+Date: ______  Machine: ______  Mint version (`cat /etc/os-release`): ______
+Installer version (`amrron --version`): ______  Commit/tag: ______
+
+Safety: use a **dummy load** (or a quiet, free frequency you may transmit on, with
+your callsign) for every transmitting step, with the power at the lowest setting
+(5 W for the first checks).
+
+---
+
+## 1. Fresh install
+
+### 1.1 The one-line bootstrap
+
+- [ ] Run, in a terminal on a fresh account (no `~/.local/share/amrron`):
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/<OWNER>/<REPO>/main/install.sh | bash
+  ```
+  (use the real project address.)
+- **Expect:** git is installed if it was missing (password asked once); text says
+  "Downloading the installer into ~/.local/share/amrron/src" and "Using version vX.Y.Z"
+  (or the main-branch warning if no tag exists); `~/.local/bin` is added to PATH if
+  needed; the `amrron setup` menu appears and takes the keyboard even though the
+  script came through a pipe.
+- Check afterwards: `ls -l ~/.local/bin/amrron` points at
+  `~/.local/share/amrron/src/bin/dispatch`; `amrron --version` prints a version;
+  a **new** terminal also finds `amrron`.
+- **Record:** version, anything confusing in the wording, did the menu accept keys?
+
+### 1.2 Refuses what it should
+
+- [ ] `sudo bash install.sh` (as root).  **Expect:** "Don't run this as root…", exit 1.
+- [ ] Optional, on a non-Mint machine: it refuses unless `--force`, with a clear message.
+- **Record:** the messages.
+
+## 2. gum menus on a real terminal
+
+The unit tests use a fake `gum`; these need the real one. Run in a normal terminal
+window (not over a pipe).
+
+### 2.1 Preselected toggles
+
+- [ ] After Easy Install (section 3), run `amrron setup`, choose **Pick categories**, open
+  a category that has an installed app.
+- **Expect:** already-installed apps are **ticked in advance**; Space toggles; Enter
+  confirms; unticking an installed app asks before removing anything ("Kept them. Nothing
+  was removed." if you say no); Esc backs out with no change.
+- **Record:** which apps were pre-ticked vs installed; any wrong ones.
+
+### 2.2 Plain menus become gum menus mid-run
+
+- [ ] On a machine where `command -v gum` prints nothing, run `amrron setup --easy`
+  (no `--yes`). (The first run can use the plain numbered/typed prompts because gum is
+  not installed yet; gum is installed as a core app during the run.)
+- **Expect:** the first questions (callsign, grid, name) work as plain prompts; once
+  gum is installed, the later questions at the end ("Set up VARA now?", "Set up your radio
+  now?") use gum's styled prompts; no garbled screen, no hang at the switch.
+- Check: `command -v gum` now prints a path.
+- **Record:** the point where the look changed; any glitch.
+
+### 2.3 Ctrl+C inside a gum spinner stops the run
+
+- [ ] With gum installed: `amrron setup --only fldigi` (a long source build) on a
+  machine where fldigi is not installed. While the spinner is turning, press **Ctrl+C**
+  once.
+- **Expect:** within a few seconds the spinner stops, a summary appears showing what was
+  not started or interrupted, the shell prompt returns, **the cursor is visible**,
+  and `echo $?` printed right after shows `130`. Nothing keeps running:
+  `pgrep -af 'make|dpkg|apt-get|curl'` prints nothing (or only other work of yours).
+- Then run `amrron setup --only fldigi` again.  **Expect:** it completes (no stuck lock,
+  no half-installed state); `amrron doctor` is clean.
+- **Record:** exit code, time to stop, leftovers from `pgrep`, whether the terminal
+  needed `reset`.
+
+## 3. Easy Install
+
+- [ ] `XX_CALL=<your call> XX_GRID=<your grid> amrron setup --easy --yes` (or without
+  the variables to be asked).
+- **Expect:** a progress line per app; exit code 0 (or 3 with a summary line and a
+  `Retry:` command for each failed app, and nothing else broken); no firewall or
+  fail2ban changes (`sudo ufw status` still says what it said before).
+- **Record:** wall time, apps that failed and the class (`amrron log --failures`).
+- [ ] Check SDR++ specifically: it must **not** be in the failed list. (In the test container its last
+  step, `udevadm control --reload`, always fails because there is no udev; on a real Mint it must work.)
+  **Record:** `amrron log --failures` output (should be empty or only things you understand).
+- [ ] Run the same command again.  **Expect:** every app says "already current"; zero
+  installs; it finishes in a minute or two.
+- [ ] `amrron doctor`  **Expect:** green ticks for System, Apps, Conky; the Radio section says
+  the radio is not set up yet (that is next). Exit 0: `echo $?`.
+- [ ] Reboot or log out/in.  **Expect:** the Conky status overlay starts by itself.
+
+### 3.1 Conky renders on Cinnamon
+
+- [ ] Look at the desktop after login (or run `conky -c ~/.config/conky/amrron.conf`).
+- **Expect:** a translucent panel at the top right showing callsign, grid, mode and radio
+  state; it stays **below** other windows, has no title bar, does not appear in the taskbar
+  or Alt-Tab, and stays on every workspace; text is readable on your wallpaper.
+- The config uses `own_window_type = 'desktop'`. If it does not show, or flickers, or
+  hides behind the wallpaper: edit `~/.config/conky/amrron.conf`, change it to
+  `own_window_type = 'normal'`, run `pkill conky; conky -d -c ~/.config/conky/amrron.conf`,
+  and note which setting works.
+- **Record:** `desktop` or `normal` needed; screenshot if wrong; any flicker.
+
+## 4. Radio setup: FT-891 + Digirig
+
+Connect the FT-891 to the Digirig as in the Digirig manual; connect the Digirig to the
+computer; the radio on.
+
+- [ ] `amrron radio --detect`  **Expect:** it lists the USB serial devices and sound
+  cards it found: the FT-891's own CP2105 ports, and the Digirig's "USB Audio Device" /
+  "USB PnP Sound Device". **Record:** the raw lines.
+- [ ] `amrron radio`, pick **Yaesu FT-891**, interface **Digirig**.
+- **Expect:** you are added to `dialout audio plugdev`; a udev rule is installed; it
+  asks you to log out and back in (do it); `ls -l /dev/radio-cat` shows a link to a
+  `ttyUSB` device.
+
+### 4.1 FT-891 CP2105 port mapping
+
+- [ ] `ls -l /dev/radio-cat && udevadm info -q property -n /dev/radio-cat | grep -E 'ID_USB_INTERFACE_NUM|ID_VENDOR_ID|ID_MODEL_ID|ID_SERIAL'`
+- **Expect:** vendor `10c4`, model `ea70` (the radio's CP2105), and
+  `ID_USB_INTERFACE_NUM=00` (the "Enhanced" port is CAT). The second port, `01`
+  ("Standard"), must **not** be `/dev/radio-cat`.
+- [ ] `rigctl -m 1036 -r /dev/radio-cat -s 9600 f` (stop `amrron mode` first)
+  **Expect:** it prints the radio's frequency in Hz.
+- **Record:** `ls -l /dev/ttyUSB*` and `ls -l /dev/serial/by-id/`; whether CAT is on
+  interface 00 or 01 on your unit; baud that works (menu 05-06 CAT RATE).
+
+### 4.2 Digirig DR-891 (if you have one) and other radios
+
+- [ ] **DR-891 ALSA card name:** `arecord -l; aplay -l` and `grep ^XX_AUDIO ~/.config/amrron/radio.conf`
+  **Expect:** one card whose name contains "USB Audio Device" (or "USB PnP Sound Device" /
+  "Digirig"), and `XX_AUDIO_ALSA_IN/OUT` use `plughw:CARD=<that name>,DEV=0`.
+  **Record:** the exact card name your DR-891 reports.
+- [ ] **IC-705 / IC-9700 (if available):** `amrron radio --detect` then
+  `lsusb | grep -i -E '0c26|icom|10c4'` and `ls -l /dev/serial/by-id/`.
+  **Expect:** the by-id names carry `IC-705` / `IC-9700`; the radio profile picks the
+  right port; `/dev/radio-cat` exists. **Record:** the by-id names (they are used for
+  the USB name patterns), CI-V address and baud that work.
+
+### 4.3 The radio test, PTT in 2 seconds
+
+- [ ] `amrron test --no-ptt` first.  **Expect:** "radio answers" with the frequency, and a
+  sound level reading from 3 seconds of recording (not silent, not clipping).
+- [ ] `amrron test` (with a dummy load), answer **yes** to the transmission.
+- **Expect:** the radio's TX light turns on for about one second and **off again**,
+  and the whole PTT step finishes within **2 seconds** (time it:
+  `time amrron test`, ignoring the time you take to type "yes"; or watch the
+  TX light). It never stays keyed after the command ends or after Ctrl+C: press
+  Ctrl+C during the transmission once to confirm the radio un-keys.
+- **Record:** the measured TX duration, whether the light stuck on, the sound level text.
+
+### 4.4 RTS keying through rigctld (Baofeng / AnyTone with a Digirig)
+
+For a radio without CAT, the Digirig's RTS line is the PTT.
+
+- [ ] `amrron radio --profile baofeng --iface digirig` (or `anytone`), then
+  `amrron mode packet` (or `aprs`); then `amrron test`.
+- **Expect:** `systemctl --user status amrron-rigctld` is active; the test (with
+  the radio on a dummy load or a free simplex channel) keys the radio for about a second
+  through rigctld (`PTT RTS`), not through any app opening the serial port itself.
+  `grep PTT ~/.config/direwolf/direwolf.conf` shows `PTT RIG 2 localhost:4532`.
+- **Record:** whether keying works; which RTS polarity if inverted; the Baofeng audio
+  levels.
+
+## 5. rigctld is the sole owner of the CAT port
+
+With a CAT radio (FT-891) and a mode running:
+
+- [ ] `amrron mode winlink-ardop` then `fuser -v /dev/radio-cat` and
+  `ss -ltnp | grep 4532`.
+- **Expect:** exactly **one** process holds `/dev/radio-cat`: `rigctld`. Nothing
+  else (no `pat`, no `ardopcf`, no `fldigi`, no `flrig`, no `wsjtx`) is listed.
+  `rigctld` listens on `127.0.0.1:4532` only.
+- [ ] Repeat for `amrron mode js8`, `amrron mode ft8`, `amrron mode fldigi`, and
+  with the app window open. **Expect:** still only `rigctld` holds the port; the app's
+  own radio settings show "Hamlib NET rigctl" at `127.0.0.1:4532` (fldigi: Rig Control,
+  Hamlib; WSJT-X/JS8Call: Radio tab).
+- [ ] Change frequency in the app. **Expect:** the radio follows; changing the dial on
+  the radio shows in the app.
+- **Record:** the `fuser -v` output for each mode.
+
+## 6. Sound devices in the apps
+
+With the radio set up (section 4) and a mode's app open:
+
+- [ ] **WSJT-X and JS8Call:** `amrron mode ft8`, open WSJT-X -> File -> Settings -> Audio.
+  **Expect:** Input and Output are the **Digirig's USB sound card** (the PipeWire/Pulse
+  device), not the laptop's built-in audio. Same for `amrron mode js8` and JS8Call.
+  Cross-check with `pactl list short sources | grep -i usb` and
+  `grep -i -E 'soundin|soundout|AudioInput|AudioOutput' ~/.config/WSJT-X.ini ~/.config/JS8Call.ini`.
+  **Record:** the device names shown in the app and in the ini file.
+- [ ] **fldigi:** `amrron mode fldigi`, Configure -> Sound Card -> Devices (PortAudio).
+  **Expect:** the PortAudio device named like the Digirig's card is selected for capture
+  and playback (the name must match an entry in the drop-down; an empty or "(none)" field is a bug).
+  **Record:** the exact PortAudio device string in `~/.fldigi/fldigi_def.xml`
+  (`grep -i portaudio ~/.fldigi/fldigi_def.xml`).
+- [ ] Receive test: tune an FT8 frequency (e.g. 14.074 MHz USB) for two minutes.
+  **Expect:** decodes appear in WSJT-X; the audio level bar sits mid-scale.
+
+## 7. Winlink over ARDOP
+
+### 7.1 `amrron mode winlink-ardop` and the Pat telnet check
+
+- [ ] `amrron user --set-winlink-password` (your Winlink account password), then
+  `amrron mode winlink-ardop`.
+- **Expect:** it reports the mode started; `amrron mode status` lists rigctld, ardop
+  and pat as running; `systemctl --user is-active amrron-rigctld amrron-ardop amrron-pat`
+  prints `active` three times.
+- [ ] **Telnet first (no RF):** open <http://localhost:8080> (Pat) -> Connect -> `telnet`.
+  or `pat connect telnet`.
+- **Expect:** it logs in to the Winlink CMS over the internet, exchanges mail, and
+  disconnects with no error; this proves your Winlink account, callsign and Pat config.
+- **Record:** error text if any (wrong password, `locator` missing).
+
+### 7.2 ARDOP over the air, to a gateway from `findardop`
+
+- [ ] `findardop` (it lists nearby ARDOP gateways for your grid; choose one in range and
+  note its call and frequency). Tune the radio to its **dial** frequency (per the
+  gateway's listing, USB), 5 W or less.
+- [ ] In Pat's web page choose **ardop**, enter the gateway's call, **Connect**
+  (or `pat connect ardop:///<GATEWAYCALL>`).
+- **Expect:** your radio keys (TX light), the ARDOP session connects ("CONNECTED"),
+  Pat exchanges messages, then disconnects; the radio un-keys. A message you sent
+  appears in the Winlink web inbox (<https://www.winlink.org>).
+- **Record:** gateway, frequency, SNR/quality reported, how many tries; see section 10.1
+  for the sound levels if it does not connect.
+
+### 7.3 ardopcf listens on all interfaces: check the firewall
+
+ardopcf's host ports are 8515 (control) and 8516 (data). They bind on **all**
+interfaces, not just localhost, so on a shared network anyone could connect to them.
+
+- [ ] `ss -ltnp | grep -E ':(8515|8516)\b'`
+- **Expect:** both ports listed, probably as `0.0.0.0:8515` / `0.0.0.0:8516` (or `*:`).
+  **Record** exactly what it shows.
+- [ ] Turn on the firewall: `amrron harden` (or `amrron setup` -> **Harden this system**) -> choose **UFW**
+  (default deny incoming). Then `sudo ufw status verbose` and, from a **second computer on
+  the same network**, `nc -vz <this-machine-ip> 8515`.
+- **Expect:** `Status: active`, default `deny (incoming)`, **no** allow rule for 8515/8516;
+  the other computer's `nc` times out or is refused, while Pat on this machine still connects
+  to ardopcf (it uses `localhost:8515`, which UFW does not block). Undo test: the hardening
+  menu's undo removes the rules (`sudo ufw status` returns to what it was).
+- **Record:** whether 8515/8516 were reachable from the other machine before and
+  after enabling UFW.
+
+## 8. JS8Call heartbeat
+
+- [ ] `amrron mode js8`; open JS8Call; check callsign and grid are already filled in
+  (Settings -> General) and the radio is "Hamlib NET rigctl" at `127.0.0.1:4532`.
+- [ ] Tune the JS8 frequency for your band (e.g. 14.078 MHz USB) and wait for a decode.
+  Use the **HB** (heartbeat) button, with a dummy load or a real antenna.
+- **Expect:** the radio keys within a few seconds of the transmit window, **un-keys**
+  after about 15 seconds of JS8 normal speed, and your heartbeat appears on
+  <https://pskreporter.info> (search your call) a few minutes later, or another
+  station answers.
+- **Record:** time to key, audio level (no ALC overdrive), whether the CAT frequency
+  display followed the dial.
+
+## 9. fldigi QSO
+
+- [ ] `amrron mode fldigi`, open fldigi; confirm callsign, name and grid are set
+  (Configure -> Operator) and the rig is Hamlib NET rigctl.
+- [ ] Choose PSK31 on 14.070 MHz USB, call CQ (or answer a station).
+- **Expect:** transmit keys the radio and sends clean PSK31; received text decodes;
+  the macros contain your call and grid; the frequency follows the radio; the waterfall
+  moves (the Digirig input level is not zero).
+- **Record:** the contact (call, report), any CAT or sound issue.
+
+## 10. VARA HF with a real zip (`amrron vara`)
+
+Download the VARA HF zip yourself from <https://rosmodem.wordpress.com/> (the
+installer will never fetch it). Install Wine first: `amrron setup --only wine` (`amrron vara` also offers to).
+
+- [ ] `amrron vara --hf --zip ~/Downloads/<VARA zip name>.zip`
+- **Expect:** it creates a Wine prefix under `~/.local/share/amrron/wine/vara`,
+  installs the 32-bit pieces, unpacks the zip (it refuses a zip with `..` or links),
+  runs the VARA installer window (click through it), then says the radio port COM1
+  points at `/dev/radio-cat`, and adds an **AmRRON VARA HF** menu entry and a launcher
+  `~/.local/share/amrron/bin/amrron-vara-hf`.
+- **Record:** time taken, any Wine dialog that needed manual clicks.
+
+### 10.1 COM mapping under HKLM and win7
+
+- [ ] `WINEPREFIX=~/.local/share/amrron/wine/vara wine reg query 'HKLM\Software\Wine\Ports'`
+  **Expect:** `COM1    REG_SZ    /dev/radio-cat`. (It is **HKLM**, not HKCU: if it only
+  exists under HKCU the mapping is a no-op.)
+- [ ] `WINEPREFIX=~/.local/share/amrron/wine/vara winecfg` -> Applications tab.
+  **Expect:** Windows version **Windows 7**.
+- [ ] `amrron mode winlink-vara`; start the VARA HF launcher; in VARA: Settings ->
+  SoundCard (Digirig's card for input and output) and Settings -> VARA Setup -> TCP
+  ports 8300/8301; PTT/COM: leave unset in VARA (Pat keys via rigctld).
+- **Expect:** VARA's window opens without stealing focus on every redraw; its
+  sound level meter moves when you receive; in Pat choose **varahf**, connect to a VARA
+  gateway; VARA connects and exchanges mail; the radio keys through rigctld.
+- **Record:** VARA version, which settings it needed, whether `fuser -v /dev/radio-cat`
+  shows only `rigctld` while VARA runs (Wine must **not** hold the port).
+- [ ] `amrron vara --undo` removes the prefix, launcher and menu entry. **Expect:**
+  those are gone; your zip file is untouched.
+
+## 11. Final health check
+
+- [ ] `amrron doctor`  **Expect:** all green with the radio plugged in; exit 0.
+- [ ] Unplug the radio and run it again. **Expect:** a red line "Radio device /dev/radio-cat
+  is missing" with a Fix line; exit 1; plug back in, green again.
+- [ ] `amrron update --check` **Expect:** says whether a newer version exists.
+- [ ] `amrron radio --undo` then `amrron doctor --journal`.  **Expect:** the radio's
+  udev rule and group changes are gone from the journal list.
+- **Record:** anything you would change about the wording of any message.
+
+## Result
+
+| Section | Pass / fail | Notes |
+|---|---|---|
+| 1 Bootstrap | | |
+| 2 gum menus | | |
+| 3 Easy Install + Conky | | |
+| 4 Radio + test | | |
+| 5 rigctld ownership | | |
+| 6 Sound devices | | |
+| 7 Winlink ARDOP + ports | | |
+| 8 JS8Call | | |
+| 9 fldigi | | |
+| 10 VARA | | |
+| 11 Doctor | | |
+
+The spec's success test is passed when sections 1, 3, 4, 5, 7.1 and 7.2 pass on the FT-891 + Digirig.

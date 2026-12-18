@@ -1,0 +1,66 @@
+# Weekly link check: every download address in apps.sh must still answer, and every
+# pinned file must still match its SHA-256. On failure, opens (or updates) ONE issue.
+name: Check download links
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+concurrency:
+  group: link-check
+  cancel-in-progress: false
+
+jobs:
+  links:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Check links
+        id: check
+        run: |
+          set -o pipefail
+          status=0
+          dev/check-links 2>&1 | tee link-report.txt || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Open or update the issue when something is broken
+        if: steps.check.outputs.status != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Broken or changed download links"
+          {
+            echo "The weekly link check found problems (run: $RUN_URL)."
+            echo
+            echo "Fix each one with \`dev/bump <id>\`, or edit \`apps.sh\` by hand. See CONTRIBUTING.md."
+            echo
+            echo '~~~~'
+            tail -n 150 link-report.txt
+            echo '~~~~'
+          } > issue-body.md
+          gh label create link-check --color D93F0B --description "Weekly link check" --force
+          number="$(gh issue list --state open --label link-check --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --title "$title" --body-file issue-body.md
+            gh issue comment "$number" --body "Still failing in $RUN_URL"
+          else
+            gh issue create --title "$title" --label link-check --body-file issue-body.md
+          fi
+
+      - name: Fail the run so it shows red
+        if: steps.check.outputs.status != '0'
+        run: exit 1

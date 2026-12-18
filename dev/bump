@@ -1,0 +1,233 @@
+#!/usr/bin/env bash
+# dev/bump: update an app's pinned version and checksum in apps.sh.
+#
+#   dev/bump <id>            look up the newest release, download it, rewrite
+#                            ver= and sha256= for that one app, print the diff
+#   dev/bump --all           the same for every app that can be checked
+#   dev/bump --all --report  only list apps that have a newer release; changes nothing
+#   dev/bump -v ...          also say why an app was skipped
+#
+# Where it looks: GitHub apps use the "latest release" API (GITHUB_TOKEN is used
+# if set, to avoid rate limits); w1hkj.org and whitemesa.net apps use the web
+# folder listing. Anything else must be bumped by hand (see CONTRIBUTING.md).
+# Only ver and sha256 are rewritten; url keeps its {ver} placeholder. Files are
+# only downloaded and hashed, never run. Exit: 0 ok, 1 a problem, 2 bad usage.
+set -Eeuo pipefail
+# shellcheck source=dev/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+usage() {
+  cat >&2 <<U
+Usage: dev/bump <app-id>
+       dev/bump --all [--report]
+Options: -v  say why an app was skipped
+U
+  exit 2
+}
+
+VERBOSE=0
+REPORT=0
+ALL=0
+ID=""
+for a in "$@"; do
+  case "$a" in
+    --all) ALL=1 ;;
+    --report) REPORT=1 ;;
+    -v) VERBOSE=1 ;;
+    -h|--help) usage ;;
+    -*) printf 'Unknown option: %s\n' "$a" >&2; usage ;;
+    *) [ -z "$ID" ] || usage; ID="$a" ;;
+  esac
+done
+if [ "$ALL" -eq 1 ] && [ -n "$ID" ]; then usage; fi
+if [ "$ALL" -eq 0 ] && [ -z "$ID" ]; then usage; fi
+if [ "$REPORT" -eq 1 ] && [ "$ALL" -eq 0 ]; then VERBOSE=1; fi
+if [ -n "$ID" ]; then VERBOSE=1; fi
+
+say_skip() { [ "$VERBOSE" -eq 0 ] || printf '%s: skipped, %s\n' "$1" "$2"; }
+
+# split_tmpl <template-piece>: sets PRE and SUF around the {ver} placeholder.
+split_tmpl() { PRE="${1%%\{ver\}*}"; SUF="${1#*\{ver\}}"; }
+
+# latest_github <url-template>: print the newest version, or return 3 (can't tell) / 1 (error).
+latest_github() {
+  local tmpl="$1" path owner repo seg json tag
+  path="${tmpl#https://github.com/}"
+  owner="${path%%/*}"; path="${path#*/}"; repo="${path%%/*}"
+  case "$path" in
+    */releases/download/*) seg="${path#*/releases/download/}"; seg="${seg%%/*}" ;;
+    */archive/refs/tags/*) seg="${path#*/archive/refs/tags/}"; seg="${seg%%/*}"; seg="${seg%.tar.gz}"; seg="${seg%.zip}" ;;
+    *) return 3 ;;
+  esac
+  case "$seg" in *"{ver}"*) ;; *) return 3 ;; esac
+  split_tmpl "$seg"
+  if ! json="$(dev_http_get "$DEV_GITHUB_API/repos/$owner/$repo/releases/latest")"; then
+    # The repository answers but has no "latest" release: it only has pre-releases.
+    if dev_http_get "$DEV_GITHUB_API/repos/$owner/$repo" >/dev/null 2>&1; then
+      printf '%s\n' "$owner/$repo has no stable release (only pre-releases, or none): bump by hand."
+      return 3
+    fi
+    return 1
+  fi
+  tag="$(printf '%s\n' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+  [ -n "$tag" ] || return 1
+  case "$tag" in "$PRE"*"$SUF") ;; *) printf '%s\n' "the repository's latest release is tagged '$tag', which is not '${PRE}{ver}${SUF}' (it may be a different product): bump by hand."; return 3 ;; esac
+  tag="${tag#"$PRE"}"; tag="${tag%"$SUF"}"
+  printf '%s\n' "$tag"
+}
+
+# latest_listing <url-template>: newest version named on the author's site.
+# w1hkj.org: the web folder listing. whitemesa.net forbids folder listings, so its
+# product page (https://www.whitemesa.net/<name>/<name>.html) is read instead.
+latest_listing() {
+  local tmpl="$1" dir file page re best="" name v seg html
+  dir="${tmpl%/*}/"; file="${tmpl##*/}"
+  case "$file" in *"{ver}"*) ;; *) return 3 ;; esac
+  split_tmpl "$file"
+  page="$dir"
+  case "$tmpl" in
+    https://www.whitemesa.net/*)
+      seg="${tmpl#https://www.whitemesa.net/}"; seg="${seg%%/*}"
+      page="https://www.whitemesa.net/$seg/$seg.html" ;;
+  esac
+  re="$(printf '%s' "$PRE" | sed 's#[][\.*^$+?(){}|/]#\\&#g')[0-9]+(\.[0-9]+)*$(printf '%s' "$SUF" | sed 's#[][\.*^$+?(){}|/]#\\&#g')"
+  html="$(dev_http_get "$page")" || return 1
+  while IFS= read -r name; do
+    v="${name#"$PRE"}"; v="${v%"$SUF"}"
+    if [ -z "$best" ] || [ "$(printf '%s\n%s\n' "$best" "$v" | sort -V | tail -n 1)" = "$v" ]; then best="$v"; fi
+  done < <(printf '%s\n' "$html" | grep -oE "$re" || test $? -eq 1)
+  [ -n "$best" ] || return 1
+  printf '%s\n' "$best"
+}
+
+# rewrite_row <id> <oldver> <newver> <oldsha> <newsha> <in> <out>: copy the file,
+# changing only the ver= and sha256= words inside that app's row.
+rewrite_row() {
+  local id="$1" ov="$2" nv="$3" os="$4" ns="$5" in="$6" out="$7"
+  local line l inrow=0 vhit=0 shit=0
+  : > "$out"
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [ "$inrow" -eq 0 ] && [[ "$line" =~ ^app[[:space:]]+"$id"([[:space:]]|\\|$) ]]; then inrow=1; fi
+    if [ "$inrow" -eq 1 ]; then
+      l=" $line "
+      case "$l" in
+        *" ver=$ov "*) l="${l/ ver=$ov / ver=$nv }"; vhit=$((vhit + 1)) ;;
+        *" ver=\"$ov\" "*) l="${l/ ver=\"$ov\" / ver=\"$nv\" }"; vhit=$((vhit + 1)) ;;
+      esac
+      case "$l" in
+        *" sha256=$os "*) l="${l/ sha256=$os / sha256=$ns }"; shit=$((shit + 1)) ;;
+        *" sha256=\"$os\" "*) l="${l/ sha256=\"$os\" / sha256=\"$ns\" }"; shit=$((shit + 1)) ;;
+      esac
+      line="${l:1:${#l}-2}"
+      # shellcheck disable=SC1003  # a literal backslash at the end of the line, not an escaped quote
+      case "$line" in *'\') ;; *) inrow=2 ;; esac
+    fi
+    printf '%s\n' "$line" >> "$out"
+  done < "$in"
+  [ "$vhit" -eq 1 ] && [ "$shit" -eq 1 ]
+}
+
+# bump_one <id>: return 0 fine (updated, current or skipped), 1 problem.
+bump_one() {
+  local id="$1" cur tmpl newv url sha oldsha tmpfile rc=0 fns mode
+  cat_load "$DEV_CATALOG" || return 1
+  if ! _cat_exists "$id"; then
+    printf "Error: there is no app '%s' in %s. Check the spelling.\n" "$id" "$DEV_CATALOG" >&2
+    return 1
+  fi
+  cur="${CAT_DATA["$id|ver"]:-}"
+  tmpl="${CAT_DATA["$id|url"]:-}"
+  oldsha="${CAT_DATA["$id|sha256"]:-}"
+  if [ -z "$tmpl" ]; then say_skip "$id" "nothing is downloaded from the web for it."; return 0; fi
+  case "$tmpl" in
+    *"{ver}"*) ;;
+    *) say_skip "$id" "its address has no {ver} (a fixed or floating file): update it by hand."; return 0 ;;
+  esac
+  if ! [[ "$oldsha" =~ ^[0-9a-fA-F]{64}$ ]]; then say_skip "$id" "it has no pinned checksum to refresh."; return 0; fi
+
+  case "$tmpl" in
+    https://github.com/*) newv="$(latest_github "$tmpl")" || rc=$? ;;
+    https://www.w1hkj.org/*|https://www.whitemesa.net/*) newv="$(latest_listing "$tmpl")" || rc=$? ;;
+    *) say_skip "$id" "no automatic source for this website: bump by hand."; return 0 ;;
+  esac
+  if [ "$rc" -eq 3 ]; then say_skip "$id" "${newv:-its address has no version tag we can follow: bump by hand.}"; return 0; fi
+  if [ "$rc" -ne 0 ]; then
+    printf "%s: could not find the newest version (the site or API did not answer, or has no matching release). Try again later, or bump by hand.\n" "$id" >&2
+    return 1
+  fi
+  if ! cat_valid_ver "$newv"; then
+    printf "%s: the newest version '%s' has unusual characters, so it was not used. Bump by hand.\n" "$id" "$newv" >&2
+    return 1
+  fi
+  if [ "$newv" = "$cur" ]; then
+    printf '%s: up to date (%s)\n' "$id" "$cur"
+    return 0
+  fi
+  if [ "$(printf '%s\n%s\n' "$cur" "$newv" | sort -V | tail -n 1)" = "$cur" ]; then
+    printf '%s: up to date (pinned %s is newer than the latest release %s)\n' "$id" "$cur" "$newv"
+    return 0
+  fi
+  if [ "$REPORT" -eq 1 ]; then
+    printf '%s: %s -> %s\n' "$id" "$cur" "$newv"
+    return 0
+  fi
+
+  url="${tmpl//\{ver\}/$newv}"
+  if ! sha="$(dev_sha_of_url "$url")"; then
+    printf "%s: could not download %s to compute its checksum, so apps.sh was not changed.\n" "$id" "$url" >&2
+    return 1
+  fi
+  # The temp file lives beside apps.sh so the final mv is atomic: apps.sh is never truncated.
+  if ! tmpfile="$(mktemp "$DEV_CATALOG.XXXXXX")"; then
+    printf "%s: could not create a temporary file next to %s (is the folder writable?), so apps.sh was not changed.\n" "$id" "$DEV_CATALOG" >&2
+    return 1
+  fi
+  if ! rewrite_row "$id" "$cur" "$newv" "$oldsha" "$sha" "$DEV_CATALOG" "$tmpfile"; then
+    rm -f "$tmpfile"
+    printf "%s: could not find 'ver=%s' and 'sha256=...' in its row to rewrite (are they quoted oddly, or on another line?). Edit it by hand.\n" "$id" "$cur" >&2
+    return 1
+  fi
+  # The new file must still load and pass lint with the right values.
+  if ! ( cat_load "$tmpfile" && [ "$(cat_get "$id" ver)" = "$newv" ] && [ "$(cat_get "$id" sha256)" = "$sha" ] && cat_lint ); then
+    rm -f "$tmpfile"
+    printf "%s: the rewritten catalog did not pass lint, so apps.sh was not changed.\n" "$id" >&2
+    return 1
+  fi
+  rc=0
+  diff -u --label "apps.sh (before)" --label "apps.sh (after)" "$DEV_CATALOG" "$tmpfile" || rc=$?
+  if [ "$rc" -gt 1 ]; then
+    rm -f "$tmpfile"
+    printf "%s: could not compare the old and new apps.sh (diff failed), so apps.sh was not changed.\n" "$id" >&2
+    return 1
+  fi
+  if ! { mode="$(stat -c %a "$DEV_CATALOG")" && chmod "$mode" "$tmpfile" && mv -f "$tmpfile" "$DEV_CATALOG"; }; then
+    rm -f "$tmpfile"
+    printf "%s: could not write the new apps.sh, so it was left as it was. Check that you can write to %s.\n" "$id" "$DEV_CATALOG" >&2
+    return 1
+  fi
+  printf '%s: %s -> %s (sha256 %s)\n' "$id" "$cur" "$newv" "$sha"
+
+  # Things the tool cannot rewrite safely: tell the maintainer.
+  fns="$(compgen -A function | grep -E "^${id}::" || test $? -eq 1)"
+  if [ -n "$fns" ]; then
+    printf '  Note: %s has an override section in apps.sh. If it pins other files (a signature, a second package), check them for the new version.\n' "$id"
+  fi
+  if grep -nF -- "$cur" "$DEV_CATALOG" | grep -v "^[0-9]*:#" | head -n 5 | grep -q .; then
+    printf '  Note: the old version %s also appears elsewhere in apps.sh (build lines, other apps); check these:\n' "$cur"
+    grep -nF -- "$cur" "$DEV_CATALOG" | grep -v "^[0-9]*:#" | head -n 5 | cut -c1-140 | sed 's/^/    /'
+  fi
+  printf '  Next: run tests/run.sh unit, then tests/run.sh smoke %s\n' "$id"
+}
+
+[ -f "$DEV_CATALOG" ] || dev_die "the catalog $DEV_CATALOG was not found."
+bad=0
+if [ "$ALL" -eq 1 ]; then
+  cat_load "$DEV_CATALOG" || dev_die "could not load $DEV_CATALOG."
+  mapfile -t ids < <(cat_ids)
+  for id in "${ids[@]}"; do
+    bump_one "$id" || bad=1
+  done
+else
+  bump_one "$ID" || bad=1
+fi
+exit "$bad"

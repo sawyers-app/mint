@@ -1,5 +1,5 @@
 # Apps that install fine in the test container but whose runtime behaviour cannot be fully checked there.
-# Format: <id> | <reason>   (one line per app). Every app listed DID install and pass its check (except the manual apps, which are skipped: see their reason).
+# Format: <id> | <reason>   (one line per app). Every app listed installed and passed its check, except the manual apps (skipped) and sdrpp (its udev-reload step fails in the container; see its reason).
 
 fldigi | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
 flrig | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
@@ -12,7 +12,7 @@ yaac | GUI program: the container has no display or sound card, so the smoke che
 js8call | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
 js8call-improved | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
 wsjtx | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
-sdrpp | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+sdrpp | The .deb installs, but its last step (reloading udev rules with `udevadm`) fails because the container has no udev or systemd. Recorded as failed in the container only; on a real Mint desktop `udevadm` exists. GUI program too: no display.
 garim | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
 varim | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
 data2g | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.

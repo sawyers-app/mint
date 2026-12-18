@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# dev/gen-readme-easy: keep two generated parts of README.md in step with the code.
+#   1. The "what Easy Install installs" list: every app with easy=yes in apps.sh,
+#      grouped by menu group, between these marker lines:
+#        <!-- easy-install:start -->   ...   <!-- easy-install:end -->
+#   2. The command table, from the "# summary:" line of each cmd/*.sh, between:
+#        <!-- commands:start -->   ...   <!-- commands:end -->
+#      (optional: skipped when README.md has no such markers)
+#
+#   dev/gen-readme-easy --write   rewrite the block
+#   dev/gen-readme-easy --check   exit 1 if the block is out of date (changes nothing)
+# README path: $XX_README (default README.md next to dev/).
+set -Eeuo pipefail
+# shellcheck source=dev/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+README="${XX_README:-$DEV_ROOT/README.md}"
+
+mode="${1:-}"
+case "$mode" in --write|--check) ;; *) printf 'Usage: dev/gen-readme-easy --write | --check\n' >&2; exit 2 ;; esac
+[ -f "$README" ] || dev_die "$README was not found."
+if ! { grep -qxF '<!-- easy-install:start -->' "$README" && grep -qxF '<!-- easy-install:end -->' "$README"; }; then
+  dev_die "$README needs the two marker lines <!-- easy-install:start --> and <!-- easy-install:end --> around the Easy Install list."
+fi
+cat_load "$DEV_CATALOG"
+
+title_for() {
+  case "$1" in
+    digital) printf 'Digital modes' ;; winlink) printf 'Winlink (email over radio)' ;;
+    packet) printf 'Packet radio and APRS' ;; sdr) printf 'Software-defined radio' ;;
+    mesh) printf 'Mesh networking' ;; programming) printf 'Radio programming' ;;
+    propagation) printf 'Propagation' ;; comms) printf 'Chat, voice and video' ;;
+    email) printf 'Email' ;; security) printf 'Security and privacy' ;;
+    utilities) printf 'Helpers' ;; desktop) printf 'Desktop' ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+# Block bodies (what goes between the markers).
+easy_body() {
+  local c id n d
+  printf '%s\n' '<!-- Generated from apps.sh by dev/gen-readme-easy. Do not edit between these markers. -->'
+  for c in $CAT_VALID_CATS; do
+    local -a ids=()
+    mapfile -t ids < <(for id in $(cat_ids_where cat "$c"); do
+      if [ "$(cat_get "$id" easy)" = yes ]; then printf '%s\n' "$id"; fi
+    done)
+    [ "${#ids[@]}" -gt 0 ] || continue
+    printf '\n**%s**\n\n' "$(title_for "$c")"
+    for id in "${ids[@]}"; do
+      n="$(cat_get "$id" name)"; d="$(cat_get "$id" desc)"
+      printf -- '- %s: %s\n' "$n" "$d"
+    done
+  done
+}
+
+commands_body() {
+  local f name desc
+  printf '%s\n\n' '<!-- Generated from the "# summary:" lines in cmd/*.sh by dev/gen-readme-easy. Do not edit between these markers. -->'
+  printf '| Command | What it does |\n|---|---|\n'
+  for f in "$DEV_ROOT"/cmd/*.sh; do
+    name="${f##*/}"; name="${name%.sh}"
+    desc="$(sed -n 's/^# summary: *//p' "$f" | head -n 1)"
+    desc="$(printf '%s' "${desc:0:1}" | tr '[:lower:]' '[:upper:]')${desc:1}"
+    # shellcheck disable=SC2016  # the backticks are Markdown, not a command
+    printf '| `%s %s` | %s |\n' "$XX_PREFIX" "$name" "$desc"
+  done
+}
+
+# splice <name> <body-function> <in> <out>: replace what is between the markers.
+splice() {
+  local name="$1" fn="$2" in="$3" out="$4" body
+  body="$(mktemp "${TMPDIR:-/tmp}/amrron-body.XXXXXX")"
+  "$fn" > "$body"
+  awk -v s="<!-- $name:start -->" -v e="<!-- $name:end -->" -v bf="$body" '
+    $0 == s { print; while ((getline l < bf) > 0) print l; skip = 1; next }
+    $0 == e { skip = 0 }
+    !skip { print }
+  ' "$in" > "$out"
+  rm -f "$body"
+}
+
+new="$(mktemp "${TMPDIR:-/tmp}/amrron-readme.XXXXXX")"
+mid="$(mktemp "${TMPDIR:-/tmp}/amrron-readme.XXXXXX")"
+trap 'rm -f "$new" "$mid"; _dev_cleanup' EXIT
+splice easy-install easy_body "$README" "$mid"
+if grep -qxF '<!-- commands:start -->' "$README" && grep -qxF '<!-- commands:end -->' "$README"; then
+  splice commands commands_body "$mid" "$new"
+else
+  cp "$mid" "$new"
+fi
+
+if [ "$mode" = --check ]; then
+  if cmp -s "$new" "$README"; then
+    exit 0
+  fi
+  printf 'The generated parts of %s (Easy Install list, command table) are out of date. Run: dev/gen-readme-easy --write\n' "$README" >&2
+  exit 1
+fi
+cat "$new" > "$README"
+printf 'Updated the generated parts of %s.\n' "$README"

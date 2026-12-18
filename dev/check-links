@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# dev/check-links: make sure every address in apps.sh still works.
+#
+#   dev/check-links            full check (downloads each pinned file and re-verifies its SHA-256)
+#   dev/check-links --quick    only check that each address answers (no downloads)
+#   dev/check-links <id>...    only those apps
+#
+# For every app with a url: pinned files (a 64-character sha256) are downloaded
+# and hashed again, so a file the author replaced is caught; other addresses
+# (floating checksum, bookmarks, git repositories) must simply answer. Apt-repo
+# key addresses are checked too. It also runs the catalog lint (which includes
+# the every-platform-has-an-easy-app rule) and, on the real catalog, checks that
+# the Easy Install list in README.md is current. Files are only hashed, never run.
+# Prints one line per app and a list of problems at the end; exits 1 if any.
+set -Eeuo pipefail
+# shellcheck source=dev/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+QUICK=0
+want=()
+for a in "$@"; do
+  case "$a" in
+    --quick) QUICK=1 ;;
+    -h|--help) printf 'Usage: dev/check-links [--quick] [app-id...]\n'; exit 0 ;;
+    -*) printf 'Unknown option: %s\nUsage: dev/check-links [--quick] [app-id...]\n' "$a" >&2; exit 2 ;;
+    *) want+=("$a") ;;
+  esac
+done
+
+[ -f "$DEV_CATALOG" ] || dev_die "the catalog $DEV_CATALOG was not found."
+cat_load "$DEV_CATALOG"
+
+problems=()
+checked=0
+fail() { problems+=("FAIL $1: $2"); printf 'FAIL %-16s %s\n' "$1" "$2"; }
+pass() { printf 'ok   %-16s %s\n' "$1" "$2"; }
+
+# check_url <id> <url> <sha256|"">
+check_url() {
+  local id="$1" url="$2" sha="$3" rc=0 err probe name
+  checked=$((checked + 1))
+  case "$url" in
+    https://*) ;;
+    *) fail "$id" "address is not https: $url"; return 0 ;;
+  esac
+  if [ "$QUICK" -eq 0 ] && [[ "$sha" =~ ^[0-9a-fA-F]{64}$ ]]; then
+    name="${url%%\?*}"; name="${name##*/}"
+    err="$(dl_fetch "$url" "$sha" "${name:-download.bin}" 3>/dev/null 2>&1 >/dev/null)" || rc=$?
+    rm -f "$XX_CACHE_DIR/downloads/${name:-download.bin}"*
+    case "$rc" in
+      0) pass "$id" "$url (checksum verified)" ;;
+      12) fail "$id" "the file at $url no longer matches the pinned checksum (the author may have replaced it). Run: dev/bump $id" ;;
+      11) fail "$id" "$url did not download (HTTP error or a web page instead of a file; the link may have moved)" ;;
+      10) fail "$id" "$url could not be reached (network problem)" ;;
+      *) fail "$id" "$url failed to download (code $rc): ${err%%$'\n'*}" ;;
+    esac
+    return 0
+  fi
+  probe="$url"
+  case "$url" in *.git) probe="${url%/}/info/refs?service=git-upload-pack" ;; esac
+  if dev_url_ok "$probe"; then pass "$id" "$url"; else fail "$id" "$url does not answer (HTTP error or unreachable)"; fi
+}
+
+if [ "${#want[@]}" -gt 0 ]; then ids=("${want[@]}"); else mapfile -t ids < <(cat_ids); fi
+for id in "${ids[@]}"; do
+  if ! _cat_exists "$id"; then fail "$id" "no such app in the catalog"; continue; fi
+  url="$(cat_get "$id" url)"
+  [ -z "$url" ] || check_url "$id" "$url" "$(cat_get "$id" sha256)"
+  key="$(cat_get "$id" key_url)"
+  [ -z "$key" ] || check_url "$id" "$key" ""
+done
+
+if [ "${#want[@]}" -eq 0 ]; then
+  lint_out="$(cat_lint)" || {
+    while IFS= read -r l; do fail catalog "$l"; done <<< "$lint_out"
+  }
+  if [ -z "${XX_CATALOG:-}" ] || [ -n "${XX_README:-}" ]; then
+    readme_out="$("$DEV_ROOT/dev/gen-readme-easy" --check 2>&1)" || fail README.md "${readme_out%%$'\n'*}"
+  fi
+fi
+
+printf '\nChecked %s address(es).\n' "$checked"
+if [ "${#problems[@]}" -gt 0 ]; then
+  printf '\n%s problem(s):\n' "${#problems[@]}"
+  printf '  %s\n' "${problems[@]}"
+  exit 1
+fi
+printf 'Everything checks out.\n'
