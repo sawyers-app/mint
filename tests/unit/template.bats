@@ -220,13 +220,13 @@ prep_all() {
   [ "$(cat "$HOME/.config/pat/config.json")" = '{not json' ]
 }
 
-@test "pat: rts keying goes through rigctld too (rig and ptt_ctrl for ARDOP and VARA)" {
+@test "pat: rts keying goes through rigctld too (rig for ARDOP and VARA; ardopcf keys ARDOP itself)" {
   XX_WINLINK_PASS=pw1
   export XX_PTT_METHOD=rts XX_PTT_DEV=/dev/radio-ptt
   template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
   f="$HOME/.config/pat/config.json"
   [ "$(jq -r '.ardop.rig' "$f")" = amrron-radio ]
-  [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = true ]
+  [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = false ]
   [ "$(jq -r '.varahf.rig' "$f")" = amrron-radio ]
   [ "$(jq -r '.varahf.ptt_ctrl' "$f")" = true ]
   [ "$(jq -r '.varafm.rig' "$f")" = amrron-radio ]
@@ -277,6 +277,18 @@ prep_all() {
   [ "$(jq -r '.ardop.rig' "$f")" = "" ]
 }
 
+@test "pat: ARDOP keying moved to ardopcf, so an old ardop.ptt_ctrl true is switched off (no double keying)" {
+  XX_WINLINK_PASS=pw1
+  f="$HOME/.config/pat/config.json"
+  mkdir -p "$HOME/.config/pat"
+  printf '{"ardop":{"rig":"amrron-radio","ptt_ctrl":true}}\n' > "$f"
+  export XX_PTT_METHOD=cat
+  template_render "$T/pat.json.tmpl" "$f"
+  [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = false ]
+  [ "$(jq -r '.ardop.rig' "$f")" = amrron-radio ]
+  [ "$(jq -r '.varahf.ptt_ctrl' "$f")" = true ]
+}
+
 @test "pat: a value that would make new JSON invalid is refused" {
   XX_WINLINK_PASS=$'bad\x01ctl'
   run -1 template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
@@ -290,7 +302,7 @@ prep_all() {
   template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
   f="$HOME/.config/pat/config.json"
   [ "$(jq -r '.ardop.addr' "$f")" = localhost:8515 ]
-  [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = true ]
+  [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = false ]
   [ "$(jq -r '.ardop.rig' "$f")" = amrron-radio ]
   [ "$(jq -r '.hamlib_rigs["amrron-radio"].address' "$f")" = localhost:4532 ]
 }

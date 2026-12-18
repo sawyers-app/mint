@@ -5,16 +5,20 @@
 # Units are rendered from config/templates/systemd/amrron-<name>.service.tmpl into
 # ~/.config/systemd/user (user scope: no sudo) and removed again when the mode stops.
 # Only one mode is active at a time; the name is kept in $XX_STATE_DIR/mode.
+# Tri-Mode (trimode) is one mode that runs ARDOP, fldigi and JS8Call together: all three
+# are rigctld network clients and receive at once; the operator transmits with one at a time.
 #
 # Sourced, never executed. Needs core.sh, ui.sh, identity.sh (_kv_get, id_*),
 # template.sh (template_render, _tpl_load_radio) and radio.sh (radio_session_ready).
 
+# ardop-cat: socat bridge that lets ardopcf key the radio through rigctld (see _mode_ardop_args).
 declare -gA MODE_UNITS=(
-  [winlink-ardop]="rigctld ardop pat"
+  [winlink-ardop]="rigctld ardop-cat ardop pat"
   [winlink-vara]="rigctld vara-hf pat"
   [js8]="rigctld"
   [fldigi]="rigctld"
   [ft8]="rigctld"
+  [trimode]="rigctld ardop-cat ardop"
   [aprs]="rigctld direwolf"
   [packet]="rigctld direwolf"
 )
@@ -24,12 +28,13 @@ declare -gA MODE_APPS=(
   [js8]="js8call"
   [fldigi]="fldigi"
   [ft8]="wsjtx"
+  [trimode]="fldigi js8call"
   [aprs]="yaac"
   [packet]=""
 )
-MODE_ORDER=(winlink-ardop winlink-vara js8 fldigi ft8 aprs packet)
+MODE_ORDER=(winlink-ardop winlink-vara js8 fldigi ft8 trimode aprs packet)
 # Every unit a mode may use (also the ones `mode off` cleans up).
-MODE_ALL_UNITS=(rigctld ardop pat direwolf vara-hf vara-fm)
+MODE_ALL_UNITS=(rigctld ardop-cat ardop pat direwolf vara-hf vara-fm)
 
 modes_unit_dir() { printf '%s\n' "${XX_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}"; }
 _mode_file() { printf '%s\n' "$XX_STATE_DIR/mode"; }
@@ -74,6 +79,7 @@ mode_wants_rigctld() {
 
 # mode_units_for <mode>: the units this mode will run here, one per line, in start order.
 # Dire Wolf (aprs, packet) needs rigctld only to key the radio (PTT RIG 2 localhost:4532).
+# The ARDOP keying bridge (ardop-cat) runs only when rigctld keys the radio (cat or rts).
 mode_units_for() {
   local u
   for u in ${MODE_UNITS[$1]:-}; do
@@ -81,6 +87,7 @@ mode_units_for() {
       mode_wants_rigctld || continue
       case "$1" in aprs|packet) _mode_ptt_rigctld || continue ;; esac
     fi
+    if [ "$u" = ardop-cat ]; then _mode_ptt_rigctld || continue; fi
     printf '%s\n' "$u"
   done
 }
@@ -147,32 +154,92 @@ _mode_rigctld_args() {
   printf '%s\n' "$out"
 }
 
-# _mode_ardop_args: print ardopcf's arguments. Port/audio come from the rendered
-# ardop.env when there is one, else radio.conf. ardopcf gets no CAT port and no -p:
-# rigctld is the only process that opens the serial port, and Pat keys through it.
-# Run after _tpl_load_radio.
+# The pseudo serial port the ardop-cat unit makes (%t = $XDG_RUNTIME_DIR, expanded by systemd).
+_MODE_ARDOP_PTY='%t/amrron-ardop-cat'
+# ardopcf's CAT key strings, in hex: rigctld's "T 1\n" (transmit) and "T 0\n" (receive).
+# Adapted from AmRRON's AmRRON-TriMode-Setup.sh (GPL-3.0, gitlab.com/amrron/setup-scripts).
+_MODE_ARDOP_KEY='5420310A'
+_MODE_ARDOP_UNKEY='5420300A'
+
+# _mode_ardop_port: ardopcf's host port (ardop.env ARDOP_PORT, default 8515). rc 1 if not a port.
+_mode_ardop_port() {
+  local port
+  port="$(_kv_get "$XX_CONFIG_DIR/ardop.env" ARDOP_PORT)" || port=""
+  : "${port:=8515}"
+  if ! [[ "$port" =~ ^[1-9][0-9]{3,4}$ ]] || [ "$port" -gt 65534 ]; then
+    log_error "ARDOP_PORT '$port' in $XX_CONFIG_DIR/ardop.env is not a usable port (1000-65534). Fix it there, or delete the line to use 8515."
+    return 1
+  fi
+  printf '%s\n' "$port"
+}
+
+# _mode_ardop_gui_port <host-port>: the web screen's port, by ardopcf's convention the host
+# port minus one. ardopcf 1.0.4.1.3 refuses 8515 and 8516 (the default host port pair), so
+# a host port of 8516 gets 8514.
+_mode_ardop_gui_port() {
+  local g=$(( $1 - 1 ))
+  case "$g" in 8515|8516) g=8514 ;; esac
+  printf '%s\n' "$g"
+}
+
+# _mode_ardop_url: the ARDOP web screen address, from the current ardop.env.
+_mode_ardop_url() {
+  local port
+  port="$(_mode_ardop_port)" || return 1
+  printf 'http://localhost:%s\n' "$(_mode_ardop_gui_port "$port")"
+}
+
+# _mode_alsa_pulse_ok: rc 0 when the ALSA PulseAudio plugin (libasound2-plugins) is there.
+# It also works with PipeWire (through pipewire-pulse).
+_mode_alsa_pulse_ok() { [ -e "${XX_ALSA_CONF_D:-/usr/share/alsa/alsa.conf.d}/50-pulseaudio.conf" ]; }
+
+# _mode_ardop_args <mode> <keyed 0|1>: print ardopcf's arguments. Run after _tpl_load_radio.
+# Port/audio come from the rendered ardop.env when there is one, else radio.conf.
+# Keyed (cat or rts): ardopcf keys the radio by sending rigctld's T 1 / T 0 over the pseudo
+# serial port of the ardop-cat unit (socat to 127.0.0.1:4532). ardopcf 1.0.4.1.3 has no
+# network CAT target (docs/Commandline_options.md: -c is a serial port only), and its
+# undocumented "-p host:port" Hamlib PTT is never acted on in src/linux/ALSASound.c, so the
+# bridge is the only way that keeps rigctld the one process that opens the radio's port.
+# -G: ardopcf's built-in web screen (host port minus one, usually 8514).
+# Tri-Mode: ardopcf shares the sound card with fldigi and JS8Call through the desktop sound
+# system (ALSA "pulse" PCM, as AmRRON's Tri-Mode does), on the radio's device when known.
+# ardopcf copies device names into 80-byte buffers unchecked, so longer names are refused.
 _mode_ardop_args() {
-  local envf="$XX_CONFIG_DIR/ardop.env" port cap play v
-  port="$(_kv_get "$envf" ARDOP_PORT)" || port=""
-  cap="$(_kv_get "$envf" ARDOP_CAPTURE)" || cap=""
-  play="$(_kv_get "$envf" ARDOP_PLAYBACK)" || play=""
-  : "${port:=8515}" "${cap:=$XX_AUDIO_IN}" "${play:=$XX_AUDIO_OUT}"
-  for v in "$port" "$cap" "$play" "$XX_LOG_DIR"; do
+  local mode="$1" keyed="${2:-0}" envf="$XX_CONFIG_DIR/ardop.env" port cap play v out=""
+  port="$(_mode_ardop_port)" || return 1
+  if [ "$mode" = trimode ]; then
+    cap=pulse; play=pulse
+    if [ -n "${XX_AUDIO_PULSE_IN:-}" ]; then cap="pulse:DEVICE=$XX_AUDIO_PULSE_IN"; fi
+    if [ -n "${XX_AUDIO_PULSE_OUT:-}" ]; then play="pulse:DEVICE=$XX_AUDIO_PULSE_OUT"; fi
+  else
+    cap="$(_kv_get "$envf" ARDOP_CAPTURE)" || cap=""
+    play="$(_kv_get "$envf" ARDOP_PLAYBACK)" || play=""
+    : "${cap:=$XX_AUDIO_IN}" "${play:=$XX_AUDIO_OUT}"
+  fi
+  for v in "$cap" "$play" "$XX_LOG_DIR"; do
     if ! _mode_safe "$v"; then
       log_error "Audio or port setting '$v' has characters that cannot go in a service file. Run '$XX_PREFIX radio' again to pick the device."
       return 1
     fi
   done
-  printf '%s\n' "-l $XX_LOG_DIR $port $cap $play"
+  for v in "$cap" "$play"; do
+    if [ "${#v}" -gt 79 ]; then
+      log_error "The sound device name '$v' is too long for ardopcf (79 characters at most). Run '$XX_PREFIX radio' again, or set ARDOP_CAPTURE/ARDOP_PLAYBACK in $envf to a short name such as plughw:1,0."
+      return 1
+    fi
+  done
+  if [ "$keyed" = 1 ]; then out="-c $_MODE_ARDOP_PTY:38400 -k $_MODE_ARDOP_KEY -u $_MODE_ARDOP_UNKEY "; fi
+  printf '%s\n' "$out-G $(_mode_ardop_gui_port "$port") -l $XX_LOG_DIR $port $cap $play"
 }
 
-# _mode_validate <units…>: in a subshell, check the radio settings every unit will use
+# _mode_validate <mode> <units…>: in a subshell, check the radio settings every unit will use
 # and that the serial devices exist. Prints one fix per problem; rc 1 on any.
 _mode_validate() {
   local mode="$1"
   shift
   (
-    local u d
+    local u d keyed=0
+    case " $* " in *" ardop-cat "*) keyed=1 ;; esac
     _tpl_load_radio
     _tpl_derive || exit 1
     for u in "$@"; do
@@ -189,7 +256,7 @@ _mode_validate() {
               exit 1
             fi
           done ;;
-        ardop) _mode_ardop_args >/dev/null || exit 1 ;;
+        ardop) _mode_ardop_args "$mode" "$keyed" >/dev/null || exit 1 ;;
       esac
     done
   )
@@ -220,6 +287,16 @@ mode_check() {
           ui_fail "VARA is not set up yet. run: $XX_PREFIX vara first"
           bad=1
         fi ;;
+      ardop-cat)
+        if ! command -v "${XX_SOCAT_BIN:-socat}" >/dev/null 2>&1; then
+          ui_fail "socat was not found. ardopcf needs it to key the radio through rigctld. Install it with: sudo apt install socat"
+          bad=1
+        fi ;;
+      ardop)
+        if [ "$m" = trimode ] && ! _mode_alsa_pulse_ok; then
+          ui_fail "Tri-Mode shares the sound card through the desktop sound system, and its ALSA plugin is missing. Install it with: sudo apt install libasound2-plugins"
+          bad=1
+        fi ;;
     esac
   done
   [ "$bad" -eq 0 ] || return 1
@@ -231,11 +308,15 @@ mode_check() {
   _mode_validate "$m" "$@"
 }
 
-# mode_render <units…>: write the unit files (runs in a subshell, nothing leaks).
+# mode_render <mode> <units…>: write the unit files (runs in a subshell, nothing leaks).
 # shellcheck disable=SC2034  # the XX_* values set here are read by the template expander
 mode_render() {
+  local m="$1"
+  shift
   (
-    local u dir
+    local u dir keyed=0
+    case " $* " in *" ardop-cat "*) keyed=1 ;; esac
+    XX_ARDOP_KEYED="$keyed"
     dir="$(modes_unit_dir)"
     mkdir -p "$dir" || { ui_fail "Could not create $dir. Check permissions on your home folder."; exit 1; }
     _tpl_load_radio
@@ -252,7 +333,7 @@ mode_render() {
     for u in "$@"; do
       case "$u" in
         rigctld) XX_RIGCTLD_ARGS="$(_mode_rigctld_args)" || exit 1 ;;
-        ardop) XX_ARDOP_ARGS="$(_mode_ardop_args)" || exit 1 ;;
+        ardop) XX_ARDOP_ARGS="$(_mode_ardop_args "$m" "$keyed")" || exit 1 ;;
         vara-hf|vara-fm) XX_VARA_LAUNCHER="$(_mode_vara_launcher "$u")" ;;
       esac
       template_render "$(_tpl_dir)/systemd/$(_mode_unit_name "$u").tmpl" "$dir/$(_mode_unit_name "$u")" || exit 1
@@ -284,15 +365,37 @@ mode_stop_units() {
 
 _mode_app_running() { pgrep -x "$1" >/dev/null 2>&1; }
 
-# _mode_launch <app>: start a GUI app detached, unless it is already running.
+# _mode_launch <app> [VAR=value…]: start a GUI app detached (with those environment
+# variables), unless it is already running.
 _mode_launch() {
-  if _mode_app_running "$1"; then ui_note "$1 is already running."; return 0; fi
-  if ! command -v "$1" >/dev/null 2>&1; then
-    ui_fail "$1 is not installed. Install it with: $XX_PREFIX setup --only $1"
+  local app="$1"
+  shift
+  if _mode_app_running "$app"; then ui_note "$app is already running."; return 0; fi
+  if ! command -v "$app" >/dev/null 2>&1; then
+    ui_fail "$app is not installed. Install it with: $XX_PREFIX setup --only $app"
     return 1
   fi
-  setsid -f "$1" >/dev/null 2>&1 < /dev/null || { ui_fail "Could not start $1."; return 1; }
-  ui_ok "Started $1."
+  setsid -f env "$@" "$app" >/dev/null 2>&1 < /dev/null || { ui_fail "Could not start $app."; return 1; }
+  ui_ok "Started $app."
+}
+
+# _mode_app_env <mode>: print VAR=value lines for the apps this mode launches. Tri-Mode:
+# PULSE_SOURCE/PULSE_SINK point programs that use the desktop sound system's default device
+# (fldigi set to PulseAudio) at the radio's sound card.
+_mode_app_env() {
+  local v
+  [ "$1" = trimode ] || return 0
+  v="$(_mode_conf XX_AUDIO_PULSE_IN)" || v=""
+  if [ -n "$v" ] && _mode_safe "$v"; then printf 'PULSE_SOURCE=%s\n' "$v"; fi
+  v="$(_mode_conf XX_AUDIO_PULSE_OUT)" || v=""
+  if [ -n "$v" ] && _mode_safe "$v"; then printf 'PULSE_SINK=%s\n' "$v"; fi
+}
+
+# _mode_fldigi_direct: rc 0 when fldigi is set to open a sound card directly (PortAudio
+# "(hw:N,D)"), which keeps the card from JS8Call and ardopcf in Tri-Mode.
+_mode_fldigi_direct() {
+  local f="$HOME/.fldigi/fldigi_def.xml"
+  [ -f "$f" ] && grep -q '<AUDIOIO>1</AUDIOIO>' "$f" && grep -Eq '<PORT(IN|OUT)DEVICE>.*\(hw:[0-9]' "$f"
 }
 
 # _mode_confirm <question>: yes automatically under XX_YES=1.
@@ -377,7 +480,7 @@ mode_start() {
   if [ -e "$(_mode_file)" ]; then rm -f "$(_mode_file)" || { ui_fail "Could not clear $(_mode_file)."; return 1; }; fi
   mode_stop_units "${stop[@]}" || return 1
   if [ "${#new[@]}" -gt 0 ]; then
-    mode_render "${new[@]}" || return 1
+    mode_render "$m" "${new[@]}" || return 1
     _mode_systemctl daemon-reload || return 1
     for u in "${new[@]}"; do
       names+=("$(_mode_unit_name "$u")")
@@ -392,15 +495,59 @@ mode_start() {
   mkdir -p "$XX_STATE_DIR" || return 1
   printf '%s\n' "$m" > "$(_mode_file)" || { ui_fail "Could not record the mode in $(_mode_file)."; return 1; }
   ui_ok "Mode: $m"
-  if [ "$m" = winlink-vara ]; then ui_note "$_MODE_VARA_NOTE"; fi
+  _mode_notes "$m" ui_note
   case " ${new[*]} " in
-    *" ardop "*) _mode_firewall_on || ui_note "ardopcf accepts connections from your local network; turn on the firewall with \`$XX_PREFIX harden\`." ;;
+    *" ardop "*)
+      _mode_firewall_on || ui_note "ardopcf accepts connections from your local network; turn on the firewall with \`$XX_PREFIX harden\`."
+      ui_note "ARDOP's own screen (signal, levels): $(_mode_ardop_url) or run: $XX_PREFIX mode gui" ;;
   esac
+  if [ "$m" = trimode ]; then
+    if [ -z "$(_mode_conf XX_AUDIO_PULSE_IN)" ]; then
+      ui_note "ardopcf uses your default sound device. Open Sound settings (or pavucontrol), and under Applications move ardopcf to the radio's sound card. It is remembered."
+    fi
+    if _mode_fldigi_direct; then
+      ui_note "fldigi is set to open the sound card directly, which keeps it from JS8Call and ardopcf. Fix: in fldigi open Configure > Sound Card > Devices, choose PulseAudio (leave the server box empty) and Save."
+    fi
+  fi
   read -r -a apps <<< "${MODE_APPS[$m]}"
-  for app in "${apps[@]}"; do _mode_launch "$app" || return 1; done
+  local -a env=()
+  while IFS= read -r a; do [ -z "$a" ] || env+=("$a"); done < <(_mode_app_env "$m")
+  for app in "${apps[@]}"; do _mode_launch "$app" "${env[@]}" || return 1; done
 }
 
 _MODE_VARA_NOTE="In VARA, set PTT to none/VOX: Pat keys the radio through rigctld."
+_MODE_TRIMODE_NOTE="Tri-Mode: ARDOP (for ARIM and gARIM on localhost:8515), fldigi and JS8Call all listen at once. Transmit with one program at a time: wait until the others are quiet. For Winlink with Pat use: $XX_PREFIX mode winlink-ardop"
+_MODE_PACKET_NOTE="Packet: Dire Wolf is your TNC. Programs such as QtTermTCP connect to it over KISS on TCP port 8001 or AGW on port 8000.
+  For the Linux AX.25 tools (sudo apt install ax25-tools ax25-apps):
+    1. Once: add a port line to /etc/ax25/axports, for example: radio YOURCALL-1 1200 255 2 Packet
+    2. Each time: sudo kissattach /tmp/kisstnc radio   (/tmp/kisstnc is Dire Wolf's KISS serial port)
+    3. Connect: axcall radio THEIRCALL-SSID"
+
+# _mode_notes <mode> <printer>: the mode's standing notes (start and status).
+_mode_notes() {
+  case "$1" in
+    winlink-vara) "$2" "$_MODE_VARA_NOTE" ;;
+    trimode) "$2" "$_MODE_TRIMODE_NOTE" ;;
+    packet) "$2" "$_MODE_PACKET_NOTE" ;;
+  esac
+}
+
+_mode_print_note() { printf '  Note: %s\n' "$1"; }
+
+# mode_gui: open ARDOP's web screen in the browser (an ARDOP mode must be running).
+mode_gui() {
+  local url
+  if [ ! -e "$(modes_unit_dir)/$(_mode_unit_name ardop)" ]; then
+    ui_fail "ARDOP is not running. Start it with: $XX_PREFIX mode winlink-ardop (or: $XX_PREFIX mode trimode)"
+    return 1
+  fi
+  url="$(_mode_ardop_url)" || return 1
+  if command -v xdg-open >/dev/null 2>&1 && xdg-open "$url" >/dev/null 2>&1; then
+    ui_ok "Opened ARDOP's screen: $url"
+    return 0
+  fi
+  ui_note "Could not open a web browser from here. Open this address in your browser: $url"
+}
 
 # mode_off: stop everything we started and clear the mode.
 mode_off() {
@@ -454,7 +601,10 @@ mode_status() {
     printf '  %-26s %s\n' "$(_mode_unit_name "$u")" "$st"
   done < <(mode_units_for "$m")
   if [ -n "${MODE_APPS[$m]}" ]; then printf '  apps: %s\n' "${MODE_APPS[$m]}"; fi
-  if [ "$m" = winlink-vara ]; then printf '  Note: %s\n' "$_MODE_VARA_NOTE"; fi
+  case " $(mode_units_for "$m" | tr '\n' ' ') " in
+    *" ardop "*) printf '  ARDOP screen: %s (open it with: %s mode gui)\n' "$(_mode_ardop_url || printf 'see ardop.env')" "$XX_PREFIX" ;;
+  esac
+  _mode_notes "$m" _mode_print_note
 }
 
 # ---- grid ----
