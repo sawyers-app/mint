@@ -212,11 +212,20 @@ With the radio set up (section 4) and a mode's app open:
 
 ### 7.1 `amrron mode winlink-ardop` and the Pat telnet check
 
+- [ ] Start from a fresh Pat config: `amrron mode off`, then
+  `mv ~/.config/pat/config.json ~/.config/pat/config.json.before-test` (if it exists).
 - [ ] `amrron user --set-winlink-password` (your Winlink account password), then
   `amrron mode winlink-ardop`.
-- **Expect:** it reports the mode started; `amrron mode status` lists rigctld, ardop
+- **Expect:** Pat starts on the **first try**: the mode reports `Mode: winlink-ardop`
+  with no "did not stay running" error; `amrron mode status` lists rigctld, ardop
   and pat as running; `systemctl --user is-active amrron-rigctld amrron-ardop amrron-pat`
-  prints `active` three times.
+  prints `active` three times; `journalctl --user -u amrron-pat -n 20 --no-pager` shows
+  no restart and no `invalid addr format`.
+- [ ] `ss -ltnp | grep 8080`
+- **Expect:** Pat's web page listens on `127.0.0.1:8080` only (this computer; a
+  `[::1]:8080` loopback line is fine too). **Fail** if it shows `0.0.0.0:8080`, `*:8080`
+  or `[::]:8080`.
+  **Record:** the line, and `jq .http_addr ~/.config/pat/config.json` (expect `"localhost:8080"`).
 - [ ] **Telnet first (no RF):** open <http://localhost:8080> (Pat) -> Connect -> `telnet`.
   or `pat connect telnet`.
 - **Expect:** it logs in to the Winlink CMS over the internet, exchanges mail, and
