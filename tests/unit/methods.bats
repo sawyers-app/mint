@@ -256,7 +256,7 @@ repo_cat() {
   cat_from "app r name=\"R\" cat=utilities platform=none easy=no method=apt-repo pkg=rpkg key_url=\"$U/repo-key.asc\" key_fpr=\"$REPO_FPR\" sources=\"Types: deb\\nSigned-By: /evil/key.gpg\\nSuites: stable\" desc=\"d\""
   GPG_STUB_FPR="$REPO_FPR" method_install r
   f="$XX_APT_DIR/sources.list.d/r.sources"
-  ! grep -q evil "$f"
+  run -1 grep -q evil "$f"
   [ "$(grep -c '^Signed-By:' "$f")" = 1 ]
   grep -q "^Signed-By: $XX_APT_DIR/keyrings/r.gpg" "$f"
 }
@@ -462,7 +462,7 @@ source_cat() {
   source_cat '/usr/bin/id -u > "$HOME/build-uid"; mkdir -p "$DESTDIR$PREFIX"'
   method_install hello
   [ "$(cat "$HOME/build-uid")" = "$(/usr/bin/id -u)" ]
-  ! grep -q 'sudo bash -c' "$STUB_LOG"
+  run -1 grep -q 'sudo bash -c' "$STUB_LOG"
 }
 
 @test "source build failure is class build and nothing is stowed" {
@@ -622,7 +622,7 @@ bm_cat() {
   method_install w
   DPKG_STUB_ARCH_OUT=$'amd64\ni386' run journal_undo install
   [ "$status" -eq 0 ]
-  ! grep -q '^dpkg --remove-architecture i386' "$STUB_LOG"
+  run -1 grep -q '^dpkg --remove-architecture i386' "$STUB_LOG"
   [ -z "$(journal_list install)" ]
   grep -q 'Kept 32-bit' "$XX_LOG_FILE"
 }

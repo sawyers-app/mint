@@ -168,7 +168,7 @@ setup() {
   unset XX_UI
   run --separate-stderr ui_choose "Pick" a b c <<< "3"
   assert_output "c"
-  ! grep -q 'gum choose' "$STUB_LOG"
+  run -1 grep -q 'gum choose' "$STUB_LOG"
 }
 
 @test "colour: accent ANSI emitted on every glyph when forced" {

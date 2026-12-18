@@ -38,7 +38,7 @@ setup() {
   grep -q 'undecorated,below,sticky,skip_taskbar,skip_pager' "$CONF"
   grep -q 'own_window_argb_value' "$CONF"
   grep -q "alignment = 'top_right'" "$CONF"
-  ! grep -q '{{' "$CONF"
+  run -1 grep -q '{{' "$CONF"
 }
 
 @test "configure: autostart entry with a 10 second delay" {
@@ -54,7 +54,7 @@ setup() {
 @test "configure: starts conky when a display is present, not otherwise" {
   run conky::configure
   [ "$status" -eq 0 ]
-  ! grep -q '^conky' "$STUB_LOG"
+  run -1 grep -q '^conky' "$STUB_LOG"
   DISPLAY=:0 run conky::configure
   [ "$status" -eq 0 ]
   grep -q '^conky -d -c .*'"$XX_NAME"'.conf' "$STUB_LOG"
@@ -74,9 +74,9 @@ setup() {
   printf '# mine\nMode|mode\nCallsign|call\nBogus|nope\n' > "$SECT"
   run conky::configure
   [ "$status" -eq 0 ]
-  ! grep -q 'status.sh. grid' "$CONF"
-  ! grep -q 'status.sh. radio' "$CONF"
-  ! grep -q 'status.sh. nope' "$CONF"
+  run -1 grep -q 'status.sh. grid' "$CONF"
+  run -1 grep -q 'status.sh. radio' "$CONF"
+  run -1 grep -q 'status.sh. nope' "$CONF"
   m="$(grep -n 'status.sh. mode' "$CONF" | cut -d: -f1)"
   c="$(grep -n 'status.sh. call' "$CONF" | cut -d: -f1)"
   [ "$m" -lt "$c" ]
@@ -152,13 +152,13 @@ setup() {
   printf 'XX_CALL=${exec touch x}\n' > "$XX_CONFIG_DIR/user.conf"
   conky::configure
   grep -q 'execi 5 ' "$CONF"
-  ! grep -q 'execpi' "$CONF"
+  run -1 grep -q 'execpi' "$CONF"
 }
 
 @test "fix: accent is the project accent FF8C00 and title comes from the brand" {
   conky::configure
   grep -q "color1 = 'FF8C00'" "$CONF"
-  ! grep -qi 'F2A900' "$CONF"
+  run -1 grep -qi 'F2A900' "$CONF"
   grep -q "AmRRON Station" "$CONF"
 }
 
@@ -166,7 +166,7 @@ setup() {
   conky::configure
   printf 'Bad]]|call\nOk|mode\n' > "$SECT"
   conky::configure
-  ! grep -q 'status.sh. call' "$CONF"
+  run -1 grep -q 'status.sh. call' "$CONF"
   grep -q 'status.sh. mode' "$CONF"
 }
 

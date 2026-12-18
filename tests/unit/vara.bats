@@ -24,7 +24,7 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   run vara --hf --zip ''
   [ "$status" -eq 0 ]
   grep -qP '^vara-hf\t.*\tfailed:user_skipped\t' "$STATE"
-  ! grep -q '^winetricks' "$STUB_LOG"
+  run -1 grep -q '^winetricks' "$STUB_LOG"
 }
 
 @test "no zip given and nothing typed: user_skipped, exit 0" {
@@ -122,14 +122,14 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   run vara --hf --zip "$BATS_TEST_TMPDIR/bad.zip"
   [ "$status" -ne 0 ]
   [[ "$output" == *"rosmodem.wordpress.com"* ]]
-  ! grep -q '^winetricks' "$STUB_LOG"
+  run -1 grep -q '^winetricks' "$STUB_LOG"
 }
 
 @test "winetricks failure stops before installing VARA" {
   export WINETRICKS_STUB_RC=1
   run vara --hf --zip "$ZIP"
   [ "$status" -ne 0 ]
-  ! grep -q '/VERYSILENT' "$STUB_LOG"
+  run -1 grep -q '/VERYSILENT' "$STUB_LOG"
   grep -qP '^vara-hf\t.*\tfailed:' "$STATE"
 }
 
@@ -138,7 +138,7 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   run vara --hf --zip "$ZIP"
   [ "$status" -ne 0 ]
   [[ "$output" == *"normal user"* ]]
-  ! grep -q '^winetricks' "$STUB_LOG"
+  run -1 grep -q '^winetricks' "$STUB_LOG"
 }
 
 @test "unknown option exits 2 with usage" {
@@ -216,14 +216,14 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   run vara --hf --zip "$BATS_TEST_TMPDIR/VARA HF link.zip"
   [ "$status" -ne 0 ]
   [[ "$output" == *"rosmodem.wordpress.com"* ]]
-  ! grep -q '^winetricks' "$STUB_LOG"
+  run -1 grep -q '^winetricks' "$STUB_LOG"
 }
 
 @test "zip with a .. path entry is refused before anything runs" {
   cp "$REPO_ROOT/tests/fixtures/vara-dotdot.zip" "$BATS_TEST_TMPDIR/VARA HF dots.zip"
   run vara --hf --zip "$BATS_TEST_TMPDIR/VARA HF dots.zip"
   [ "$status" -ne 0 ]
-  ! grep -q '^winetricks' "$STUB_LOG"
+  run -1 grep -q '^winetricks' "$STUB_LOG"
   [ ! -e "$BATS_TEST_TMPDIR/evil.exe" ]
 }
 
@@ -251,7 +251,7 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   run vara --hf
   [ "$status" -eq 0 ]
   grep -qP '^vara-hf\t.*\tfailed:user_skipped\t' "$STATE"
-  ! grep -q '^gum input' "$STUB_LOG"
+  run -1 grep -q '^gum input' "$STUB_LOG"
 }
 
 @test "tells the user to use only the official page zip" {

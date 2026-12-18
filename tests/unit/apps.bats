@@ -146,8 +146,8 @@ PART_A_IDS="hamlib fldigi flrig flmsg flamp flwrap amrron-forms flmsgviewer js8c
   local id
   for id in fldigi js8call wsjtx pat direwolf; do
     cat_has_fn "$id" check
-    ! cat_has_fn "$id" install
-    ! cat_has_fn "$id" configure
+    run -1 cat_has_fn "$id" install
+    run -1 cat_has_fn "$id" configure
   done
 }
 
@@ -593,7 +593,7 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
   APT_STUB_RC=100 APT_STUB_RC_FOR=install run method_install wireshark
   [ "$status" -ne 0 ]
   [ "$(cat "$XX_FAIL_FILE")" = dependency ]
-  ! grep -q 'usermod' "$STUB_LOG"
+  run -1 grep -q 'usermod' "$STUB_LOG"
 }
 
 @test "protonmail installs the stable deb after checking the vendor's SHA-512" {
@@ -610,7 +610,7 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
   run method_install protonmail
   [ "$status" -ne 0 ]
   [ "$(cat "$XX_FAIL_FILE")" = checksum ]
-  ! grep -q 'apt-get install -y ./' "$STUB_LOG"
+  run -1 grep -q 'apt-get install -y ./' "$STUB_LOG"
 }
 
 @test "protonmail: a manifest with no stable deb is class download" {
@@ -618,7 +618,7 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
   run method_install protonmail
   [ "$status" -ne 0 ]
   [ "$(cat "$XX_FAIL_FILE")" = download ]
-  ! grep -q 'apt-get install -y ./' "$STUB_LOG"
+  run -1 grep -q 'apt-get install -y ./' "$STUB_LOG"
 }
 
 # veracrypt: pinned deb, plus a detached signature checked against the pinned key
@@ -648,7 +648,7 @@ veracrypt_fixture() {
   GPG_STUB_VERIFY_RC=1 run method_install veracrypt
   [ "$status" -ne 0 ]
   [ "$(cat "$XX_FAIL_FILE")" = checksum ]
-  ! grep -q 'apt-get install -y ./veracrypt' "$STUB_LOG"
+  run -1 grep -q 'apt-get install -y ./veracrypt' "$STUB_LOG"
 }
 
 @test "veracrypt: a key with the wrong fingerprint is class checksum and nothing is verified or installed" {
@@ -656,8 +656,8 @@ veracrypt_fixture() {
   GPG_STUB_FPR=ABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCD run method_install veracrypt
   [ "$status" -ne 0 ]
   [ "$(cat "$XX_FAIL_FILE")" = checksum ]
-  ! grep -q -- '--verify' "$STUB_LOG"
-  ! grep -q 'apt-get install -y ./veracrypt' "$STUB_LOG"
+  run -1 grep -q -- '--verify' "$STUB_LOG"
+  run -1 grep -q 'apt-get install -y ./veracrypt' "$STUB_LOG"
 }
 
 @test "veracrypt: a signature made by some other key is class checksum" {
@@ -665,7 +665,7 @@ veracrypt_fixture() {
   GPG_STUB_SIGNER=ABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCD run method_install veracrypt
   [ "$status" -ne 0 ]
   [ "$(cat "$XX_FAIL_FILE")" = checksum ]
-  ! grep -q 'apt-get install -y ./veracrypt' "$STUB_LOG"
+  run -1 grep -q 'apt-get install -y ./veracrypt' "$STUB_LOG"
 }
 
 # opensnitch: two debs, daemon off until Hardening
@@ -691,7 +691,7 @@ opensnitch_fixture() {
   export XX_SYSTEMD_DIR="$BATS_TEST_TMPDIR/no-systemd"
   method_install opensnitch
   grep -q 'systemctl --root=/ disable opensnitch.service' "$STUB_LOG"
-  ! grep -q 'systemctl disable --now' "$STUB_LOG"
+  run -1 grep -q 'systemctl disable --now' "$STUB_LOG"
 }
 
 @test "opensnitch: a UI deb with the wrong checksum is class checksum and apt never installs" {
@@ -700,7 +700,7 @@ opensnitch_fixture() {
   run method_install opensnitch
   [ "$status" -ne 0 ]
   [ "$(cat "$XX_FAIL_FILE")" = checksum ]
-  ! grep -q 'apt-get install -y ./opensnitch' "$STUB_LOG"
+  run -1 grep -q 'apt-get install -y ./opensnitch' "$STUB_LOG"
 }
 
 @test "opensnitch counts as installed only when both packages are" {
@@ -853,7 +853,7 @@ wine_fixture() {
   run method_install protonmail
   [ "$status" -ne 0 ]
   [ "$(cat "$XX_FAIL_FILE")" = checksum ]
-  ! grep -q 'apt-get install -y ./' "$STUB_LOG"
+  run -1 grep -q 'apt-get install -y ./' "$STUB_LOG"
 }
 
 @test "protonmail accepts a newer stable version than the floor" {
