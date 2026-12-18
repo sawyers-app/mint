@@ -23,6 +23,7 @@
 
 VARA_OFFICIAL_PAGE="https://rosmodem.wordpress.com/"
 VARA_COM_TARGET="/dev/radio-cat"
+VARA_UNZIP="${XX_UNZIP:-unzip}"  # XX_UNZIP: test hook
 
 _vara_usage() {
   cat <<U
@@ -49,13 +50,15 @@ _vara_record() {
 
 # _vara_skip <flavor|both> <why>: a skip is not a failure; exit status stays 0.
 _vara_skip() {
-  local f="$1" why="$2"
-  if [ "$f" = both ]; then
-    _vara_record hf float failed:user_skipped || return 1
-    _vara_record fm float failed:user_skipped || return 1
-  else
-    _vara_record "$f" float failed:user_skipped || return 1
-  fi
+  local f="$1" why="$2" x
+  for x in hf fm; do
+    [ "$f" = both ] || [ "$f" = "$x" ] || continue
+    # Never overwrite a working install with "skipped".
+    if [ "$(state_get "$(_vara_id "$x")" status 2>/dev/null)" = ok ]; then
+      continue
+    fi
+    _vara_record "$x" float failed:user_skipped || return 1
+  done
   ui_skip "$why"
   ui_note "No problem. Run '${XX_PREFIX} vara' whenever you have the VARA zip."
   return 0
@@ -83,6 +86,7 @@ _vara_intro() {
   ui_note "VARA is a sound-card radio modem by EA5HVK. It is not free software and we are not allowed to hand it out, so you download it yourself."
   ui_note "Official page: ${VARA_OFFICIAL_PAGE}  (open it in your web browser)"
   ui_note "The Winlink download server blocks scripts, so a browser download is the only way."
+  ui_note "Only use a zip from that official page. A zip from anywhere else could contain anything."
   ui_note "Save the zip for HF (or FM) in your Downloads folder. We do the rest."
 }
 
@@ -115,12 +119,22 @@ _vara_find_download() {
   printf '%s\n' "$out"
 }
 
+_vara_need_unzip() {
+  command -v "$VARA_UNZIP" >/dev/null 2>&1 && command -v zipinfo >/dev/null 2>&1
+}
+
+# _vara_zip_safe <zip>: 0 only if no entry is a symlink, absolute, or has a ".." component.
+_vara_zip_safe() {
+  local listing names
+  listing="$(zipinfo "$1")" || return 1
+  names="$(zipinfo -1 "$1")" || return 1
+  if printf '%s\n' "$listing" | grep -q '^l'; then return 1; fi
+  if printf '%s\n' "$names" | grep -Eq '(^|[/\\])\.\.([/\\]|$)|^[/\\]'; then return 1; fi
+  return 0
+}
+
 _vara_ensure_tools() {
   local c
-  if ! command -v unzip >/dev/null 2>&1; then
-    log_error "The 'unzip' tool is missing. Run: sudo apt install unzip   then run '${XX_PREFIX} vara' again."
-    return 1
-  fi
   if command -v wine >/dev/null 2>&1 && command -v winetricks >/dev/null 2>&1 \
     && command -v wineboot >/dev/null 2>&1; then
     return 0
@@ -157,7 +171,7 @@ _vara_ensure_prefix() {
 # _vara_unpack_setup <zip> <workdir>: unzip and print the path of the setup program.
 _vara_unpack_setup() {
   local zip="$1" work="$2" found
-  run_logged unzip -q -o "$zip" -d "$work" || return 1
+  run_logged "$VARA_UNZIP" -q -o -d "$work" "$zip" || return 1
   found="$(find "$work" -maxdepth 2 -type f -iname '*setup*.exe' | sort | sed -n 1p)" || return 1
   [ -n "$found" ] || return 1
   printf '%s\n' "$found"
@@ -169,12 +183,14 @@ _vara_install_exe() {
   dir="$(_vara_dir "$f")"
   exe="$(_vara_exe "$f")"
   p="$(vara_prefix)"
-  if ui_spin "Installing $(_vara_label "$f") quietly" \
+  if ! ui_spin "Installing $(_vara_label "$f") quietly" \
     _vara_logged env WINEDLLOVERRIDES=winemenubuilder.exe=d \
     wine "$setup" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/DIR=C:\\$dir"; then
-    # Inno Setup can hand over to a second process; wait until Wine is idle.
-    _vara_logged wineserver -w || log_warn "Wine did not report idle; continuing."
+    log_warn "The quiet install reported an error; checking what was installed."
   fi
+  # Inno Setup can hand over to a second process; wait until Wine is idle
+  # before judging the result or starting another installer in the same prefix.
+  _vara_logged wineserver -w || log_warn "Wine did not report idle; continuing."
   if [ ! -f "$p/drive_c/$dir/$exe" ]; then
     ui_note "The quiet install did not finish. Opening VARA's own installer window instead."
     ui_note "Click through it and keep the default folder (C:\\$dir). Close it when it says it is done."
@@ -279,7 +295,7 @@ _vara_choose_flavor() {
 }
 
 cmd_main() {
-  local flavor="" zip="" have_zip=0 undo=0 cand work setup ver rc=0 dir
+  local flavor="" zip="" have_zip=0 undo=0 pick cand work setup ver rc=0 dir
   while [ $# -gt 0 ]; do
     case "$1" in
       --hf) flavor=hf ;;
@@ -324,8 +340,12 @@ cmd_main() {
     flavor="$(_vara_choose_flavor)" || { _vara_skip both "Cancelled."; return; }
   fi
   if [ "$have_zip" = 0 ]; then
-    if cand="$(_vara_find_download "$flavor")" \
-      && ui_confirm "Found ${cand##*/} in your Downloads folder. Use it?"; then
+    pick=""
+    if cand="$(_vara_find_download "$flavor")"; then
+      pick="$(ui_choose "Found ${cand##*/} in your Downloads folder." "Use this file" "Choose a different file")" \
+        || { _vara_skip "$flavor" "Cancelled."; return; }
+    fi
+    if [ "$pick" = "Use this file" ]; then
       zip="$cand"
     else
       zip="$(ui_input "Full path to the $(_vara_label "$flavor") zip you downloaded (Enter to skip)")" || zip=""
@@ -336,8 +356,18 @@ cmd_main() {
       fi
     fi
   fi
-  if [ ! -f "$zip" ] || ! unzip -tq "$zip" >/dev/null 2>&1; then
+  # Info-ZIP tools do not understand "--", so make the path absolute: it can then never start with "-".
+  case "$zip" in /*) ;; *) zip="$PWD/$zip" ;; esac
+  if ! _vara_need_unzip; then
+    _vara_fail "$flavor" dependency "The 'unzip' tool is missing. Run: sudo apt install unzip   then run: ${XX_PREFIX} vara --${flavor} --zip \"$zip\""
+    return 1
+  fi
+  if [ ! -f "$zip" ] || ! "$VARA_UNZIP" -tq "$zip" >/dev/null 2>&1; then
     log_error "'$zip' is not a usable zip file. A saved web page or a half-finished download looks like this. Download the $(_vara_label "$flavor") zip again in your browser from ${VARA_OFFICIAL_PAGE} and run: ${XX_PREFIX} vara --${flavor} --zip <path>"
+    return 1
+  fi
+  if ! _vara_zip_safe "$zip"; then
+    log_error "'$zip' contains links or paths that point outside its own folder, which a real VARA zip never does. Do not use it. Download the $(_vara_label "$flavor") zip again from ${VARA_OFFICIAL_PAGE} and run: ${XX_PREFIX} vara --${flavor} --zip <path>"
     return 1
   fi
   ver="$(_vara_ver_from_name "$zip")"
@@ -353,6 +383,10 @@ cmd_main() {
   ui_note "Installing the Visual Basic 6 runtime that VARA needs (winetricks downloads it from Microsoft; a few minutes)."
   if ! ui_spin "Installing vb6run and sound=pulse" _vara_logged winetricks -q vb6run sound=pulse; then
     _vara_fail "$flavor" unknown "winetricks could not finish (often a dropped internet connection). Check your internet, then run: ${XX_PREFIX} vara --${flavor} --zip \"$zip\"   Details: ${XX_PREFIX} log"
+    return 1
+  fi
+  if ! ui_spin "Setting the Windows version to 7" _vara_logged winetricks -q win7; then
+    _vara_fail "$flavor" unknown "winetricks could not set the Windows version. Check your internet, then run: ${XX_PREFIX} vara --${flavor} --zip \"$zip\"   Details: ${XX_PREFIX} log"
     return 1
   fi
 
@@ -377,7 +411,7 @@ cmd_main() {
   ui_ok "$(_vara_label "$flavor") installed in C:\\$dir"
 
   # 5. COM port to the radio's stable name, and the focus-stealing fix.
-  if ! _vara_logged wine reg add 'HKCU\Software\Wine\Ports' /v COM1 /t REG_SZ /d "$VARA_COM_TARGET" /f; then
+  if ! _vara_logged wine reg add 'HKLM\Software\Wine\Ports' /v COM1 /t REG_SZ /d "$VARA_COM_TARGET" /f; then
     _vara_fail "$flavor" unknown "Could not map the radio port in Wine. Run '${XX_PREFIX} vara --${flavor} --zip \"$zip\"' to retry."
     return 1
   fi

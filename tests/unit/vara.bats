@@ -55,11 +55,13 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   b="$(logline '/VERYSILENT')"
   c="$(logline '/dev/radio-cat')"
   [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ]
+  w="$(logline 'winetricks -q win7')"
+  [ -n "$w" ] && [ "$a" -lt "$w" ] && [ "$w" -lt "$b" ]
   [ "$a" -lt "$b" ]
   [ "$b" -lt "$c" ]
   grep -qF '/SUPPRESSMSGBOXES' "$STUB_LOG"
   grep -qF '/DIR=C:\VARA' "$STUB_LOG"
-  grep -qF 'HKCU\Software\Wine\Ports' "$STUB_LOG"
+  grep -qF 'HKLM\Software\Wine\Ports' "$STUB_LOG"
   grep -qF 'UseTakeFocus' "$STUB_LOG"
   grep -q 'WINEDLLOVERRIDES=winemenubuilder.exe=d' "$STUB_LOG"
   grep -q "WINEPREFIX=$PREFIX_DIR WINEARCH=win32 WINEDEBUG=-all" "$STUB_LOG"
@@ -100,6 +102,11 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   grep -qP '^vara-hf\t.*\tok\t' "$STATE"
   # a second setup run happened without /VERYSILENT
   [ "$(grep -c '^wine .*setup.*\.exe' "$STUB_LOG")" -eq 2 ]
+  # Wine is waited on after the silent run and before the interactive one
+  first="$(grep -n -m1 '^wine .*VERYSILENT' "$STUB_LOG" | cut -d: -f1)"
+  second="$(grep -n '^wine .*setup.*\.exe' "$STUB_LOG" | sed -n 2p | cut -d: -f1)"
+  ws="$(grep -n -m1 '^wineserver -w' "$STUB_LOG" | cut -d: -f1)"
+  [ "$first" -lt "$ws" ] && [ "$ws" -lt "$second" ]
 }
 
 @test "setup that installs nothing is reported as a failure with a fix" {
@@ -149,7 +156,7 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
 @test "finds a matching zip in ~/Downloads after a confirm" {
   mkdir -p "$HOME/Downloads"
   cp "$ZIP" "$HOME/Downloads/"
-  run bash -c "echo y | '$REPO_ROOT/bin/dispatch' vara --hf"
+  run bash -c "echo 1 | '$REPO_ROOT/bin/dispatch' vara --hf"
   [ "$status" -eq 0 ]
   grep -qP '^vara-hf\t.*\tok\t' "$STATE"
 }
@@ -157,7 +164,7 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
 @test "declining the ~/Downloads zip then typing nothing skips" {
   mkdir -p "$HOME/Downloads"
   cp "$ZIP" "$HOME/Downloads/"
-  run bash -c "printf 'n\n\n' | '$REPO_ROOT/bin/dispatch' vara --hf"
+  run bash -c "printf '2\n\n' | '$REPO_ROOT/bin/dispatch' vara --hf"
   [ "$status" -eq 0 ]
   grep -qP '^vara-hf\t.*\tfailed:user_skipped\t' "$STATE"
 }
@@ -189,4 +196,65 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   [ "$status" -eq 1 ]
   run grep -nE '(wget|curl|dl_fetch)' "$REPO_ROOT/cmd/vara.sh"
   [ "$status" -eq 1 ]
+}
+
+@test "a skip never overwrites an installed (ok) state" {
+  run vara --hf --zip "$ZIP"
+  [ "$status" -eq 0 ]
+  run vara --hf --zip ''
+  [ "$status" -eq 0 ]
+  grep -qP '^vara-hf\t.*\tok\t' "$STATE"
+  export XX_UI=gum GUM_STUB_ESC=1
+  run vara
+  [ "$status" -eq 0 ]
+  grep -qP '^vara-hf\t.*\tok\t' "$STATE"
+  grep -qP '^vara-fm\t.*\tfailed:user_skipped\t' "$STATE"
+}
+
+@test "zip with a symlink entry is refused before anything runs" {
+  cp "$REPO_ROOT/tests/fixtures/vara-symlink.zip" "$BATS_TEST_TMPDIR/VARA HF link.zip"
+  run vara --hf --zip "$BATS_TEST_TMPDIR/VARA HF link.zip"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"rosmodem.wordpress.com"* ]]
+  ! grep -q '^winetricks' "$STUB_LOG"
+}
+
+@test "zip with a .. path entry is refused before anything runs" {
+  cp "$REPO_ROOT/tests/fixtures/vara-dotdot.zip" "$BATS_TEST_TMPDIR/VARA HF dots.zip"
+  run vara --hf --zip "$BATS_TEST_TMPDIR/VARA HF dots.zip"
+  [ "$status" -ne 0 ]
+  ! grep -q '^winetricks' "$STUB_LOG"
+  [ ! -e "$BATS_TEST_TMPDIR/evil.exe" ]
+}
+
+@test "a zip whose name starts with a dash is handled (path made absolute)" {
+  cd "$BATS_TEST_TMPDIR"
+  cp "$ZIP" ./-VARA-HF-v4.9.3.zip
+  run vara --hf --zip ./-VARA-HF-v4.9.3.zip
+  [ "$status" -eq 0 ]
+  run vara --hf --zip -VARA-HF-v4.9.3.zip
+  [ "$status" -eq 0 ]
+}
+
+@test "missing unzip records failed:dependency" {
+  export XX_UNZIP=/nonexistent/unzip
+  run vara --hf --zip "$ZIP"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"apt install unzip"* ]]
+  grep -qP '^vara-hf\t.*\tfailed:dependency\t' "$STATE"
+}
+
+@test "Esc at the Downloads-zip question cancels with one Esc" {
+  mkdir -p "$HOME/Downloads"
+  cp "$ZIP" "$HOME/Downloads/"
+  export XX_UI=gum GUM_STUB_ESC=1
+  run vara --hf
+  [ "$status" -eq 0 ]
+  grep -qP '^vara-hf\t.*\tfailed:user_skipped\t' "$STATE"
+  ! grep -q '^gum input' "$STUB_LOG"
+}
+
+@test "tells the user to use only the official page zip" {
+  run vara --hf --zip ''
+  [[ "$output" == *"Only use a zip from that official page"* ]]
 }
