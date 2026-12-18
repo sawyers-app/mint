@@ -170,10 +170,51 @@ mode_of() { stat -c %a "$1"; }
   [ "$status" -eq 2 ]
   [[ "$output" == *"amrron user"* ]]
 }
-@test "amrron with no args prints usage with summaries, exit 2" {
-  run "$BATS_TEST_TMPDIR/bin/amrron"
-  [ "$status" -eq 2 ]
+@test "amrron with no args prints usage on stdout with summaries, exit 0" {
+  run --separate-stderr "$BATS_TEST_TMPDIR/bin/amrron"
+  [ "$status" -eq 0 ]
   [[ "$output" == *"amrron user"*"show or change"* ]]
+  [ -z "$stderr" ]
+}
+@test "amrron help / --version create no folders" {
+  fresh="$BATS_TEST_TMPDIR/fresh"
+  for a in help -h --help --version; do
+    run env HOME="$fresh/h" XDG_CONFIG_HOME="$fresh/c" XDG_DATA_HOME="$fresh/d" \
+      XDG_STATE_HOME="$fresh/s" XDG_CACHE_HOME="$fresh/k" "$BATS_TEST_TMPDIR/bin/amrron" "$a"
+    [ "$status" -eq 0 ]
+  done
+  [ ! -e "$fresh" ]
+}
+@test "amrron help <command> shows that command's own help; unknown topic shows the list" {
+  run "$BATS_TEST_TMPDIR/bin/amrron" help update
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Usage: amrron update"* ]]
+  run "$BATS_TEST_TMPDIR/bin/amrron" help nonesuch
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Commands:"* ]]
+}
+@test "amrron rejects a leading dash with Unknown option, exit 2" {
+  run "$BATS_TEST_TMPDIR/bin/amrron" --bogus
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Unknown option: --bogus"* ]]
+  run "$BATS_TEST_TMPDIR/bin/amrron" -x
+  [ "$status" -eq 2 ]
+}
+@test "usage columns line up on the longest command name" {
+  run "$BATS_TEST_TMPDIR/bin/amrron" help
+  longest=0
+  for f in "$REPO_ROOT"/cmd/*.sh; do n="${f##*/}"; n="${n%.sh}"; [ "${#n}" -le "$longest" ] || longest="${#n}"; done
+  # every summary starts at the same column: prefix + longest name + 2 spaces
+  while IFS= read -r l; do
+    [[ "$l" == "  amrron "* ]] || continue
+    d="${l:$((2 + 7 + longest + 2))}"
+    [ "${d:0:1}" != " " ] && [ -n "$d" ]
+  done <<< "$output"
+}
+@test "every cmd/*.sh has a '# summary:' comment on line 2" {
+  for f in "$REPO_ROOT"/cmd/*.sh; do
+    [[ "$(sed -n 2p "$f")" == "# summary: "?* ]] || { echo "no summary on line 2 of $f"; return 1; }
+  done
 }
 @test "amrron help / -h / --help print usage and exit 0" {
   for a in help -h --help; do
