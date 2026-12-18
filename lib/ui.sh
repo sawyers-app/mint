@@ -288,5 +288,15 @@ _ui_status() {
 
 ui_ok()   { _ui_status 1 '✓' "$@"; }
 ui_skip() { _ui_status 1 '↷' "$@"; }
-ui_note() { _ui_status 1 '•' "$@"; }
+# ui_note <msg…>: "• msg" on stdout. Inside an install job the runner sets
+# XX_NOTES_FILE, because a job's output only reaches the log: the note is then also
+# saved there and the summary shows it under "Things to do next".
+ui_note() {
+  _ui_status 1 '•' "$@"
+  [ -n "${XX_NOTES_FILE:-}" ] || return 0
+  printf '%s\n' "$*" >> "$XX_NOTES_FILE" \
+    || printf 'Warning: could not save this note for the summary: %s\n' "$*" >&2
+}
+# ui_notes_captured: 0 when ui_note text is kept for the summary (see ui_note).
+ui_notes_captured() { [ -n "${XX_NOTES_FILE:-}" ]; }
 ui_fail() { _ui_status 2 '✗' "$@"; }

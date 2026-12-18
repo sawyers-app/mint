@@ -225,3 +225,14 @@ setup() {
   assert_success
   [[ "$output" == *hello* ]]
 }
+
+@test "I3: ui_note also saves the note for the summary when XX_NOTES_FILE is set" {
+  unset XX_NOTES_FILE
+  run ui_note "not saved"
+  assert_output --partial "• not saved"
+  [ ! -e "$BATS_TEST_TMPDIR/notes" ]
+  export XX_NOTES_FILE="$BATS_TEST_TMPDIR/notes"
+  run ui_note "Log out and back in once."
+  assert_output --partial "• Log out and back in once."
+  [ "$(cat "$XX_NOTES_FILE")" = "Log out and back in once." ]
+}

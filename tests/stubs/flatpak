@@ -1,6 +1,7 @@
 #!/bin/bash
 # flatpak stub: logs argv. `remotes` prints $FLATPAK_STUB_REMOTES; `info` succeeds only for
-# refs listed in $FLATPAK_STUB_INSTALLED; everything else exits 0.
+# refs listed in $FLATPAK_STUB_INSTALLED; `install` prints $FLATPAK_STUB_OUT and exits
+# $FLATPAK_STUB_INSTALL_RC (default 0); everything else exits 0.
 printf 'flatpak %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 case "$1" in
   remotes) [ -z "${FLATPAK_STUB_REMOTES:-}" ] || printf '%s\n' $FLATPAK_STUB_REMOTES ;;
@@ -9,5 +10,8 @@ case "$1" in
       *" ${*: -1} "*) ;;
       *) exit 1 ;;
     esac ;;
+  install)
+    [ -z "${FLATPAK_STUB_OUT:-}" ] || printf '%s\n' "$FLATPAK_STUB_OUT" >&2
+    exit "${FLATPAK_STUB_INSTALL_RC:-0}" ;;
 esac
 exit 0
