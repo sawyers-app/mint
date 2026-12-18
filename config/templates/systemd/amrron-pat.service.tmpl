@@ -2,9 +2,12 @@
 [Unit]
 Description=amrron: Pat Winlink client
 After=amrron-rigctld.service amrron-ardop.service amrron-vara-hf.service amrron-vara-fm.service
+{{?XX_T_USE_RIGCTLD}}BindsTo=amrron-rigctld.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
 
 [Service]
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/bin/env pat http
 Restart=on-failure
-RestartSec=3
+RestartSec=5

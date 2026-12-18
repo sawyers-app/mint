@@ -13,7 +13,7 @@ declare -gA MODE_UNITS=(
   [winlink-ardop]="rigctld ardop pat"
   [winlink-vara]="rigctld vara-hf pat"
   [js8]="rigctld"
-  [fldigi]=""
+  [fldigi]="rigctld"
   [ft8]="rigctld"
   [aprs]="direwolf"
   [packet]="direwolf"
@@ -22,7 +22,7 @@ declare -gA MODE_APPS=(
   [winlink-ardop]=""
   [winlink-vara]=""
   [js8]="js8call"
-  [fldigi]="flrig fldigi"
+  [fldigi]="fldigi"
   [ft8]="wsjtx"
   [aprs]="yaac"
   [packet]=""
@@ -52,12 +52,13 @@ mode_active() {
   printf '%s\n' "$m"
 }
 
-# mode_wants_rigctld: rc 0 when CAT keying is on or a CAT device is configured.
+# mode_wants_rigctld: rc 0 when PTT goes through rigctld (cat or rts) or a CAT device is configured.
+# While it runs, rigctld is the only process that opens the CAT/PTT serial port.
 mode_wants_rigctld() {
   local ptt dev
   ptt="$(_mode_conf XX_PTT_METHOD)" || ptt=""
   dev="$(_mode_conf XX_CAT_DEV)" || dev=""
-  if [ "$ptt" = cat ]; then return 0; fi
+  if [ "$ptt" = cat ] || [ "$ptt" = rts ]; then return 0; fi
   if [ -n "$dev" ] && [ "$dev" != none ]; then return 0; fi
   return 1
 }
@@ -79,10 +80,109 @@ _mode_unit_name() { printf 'amrron-%s.service\n' "$1"; }
 # _mode_safe <value>: rc 0 if the value is safe to put in a unit's ExecStart line.
 _mode_safe() { [[ "${1:-}" =~ ^[A-Za-z0-9._:,=/+-]+$ ]]; }
 
-# mode_check <units…>: verify what the units need; print one fix per problem, rc 1 if any.
+_mode_dw_conf() { printf '%s/direwolf/direwolf.conf\n' "${XDG_CONFIG_HOME:-$HOME/.config}"; }
+_mode_has_dev() { [ -n "${1:-}" ] && [ "$1" != none ]; }
+
+# _mode_session_ok: a systemd user manager must be reachable (desktop session, normal user).
+mode_session_ok() {
+  local out="" msg="Run this from your desktop session as your normal user (not with sudo or over ssh)."
+  if [ -z "${XDG_RUNTIME_DIR:-}" ]; then ui_fail "$msg"; return 1; fi
+  if out="$(systemctl --user is-system-running 2>&1)"; then return 0; fi
+  case "$out" in degraded|starting|initializing) return 0 ;; esac
+  ui_fail "$msg"
+  return 1
+}
+
+# _mode_rigctld_args: print rigctld's arguments. Needs _tpl_load_radio + _tpl_derive first.
+_mode_rigctld_args() {
+  local out v hs
+  for v in "$XX_RIG_MODEL" "$XX_RIG_BAUD"; do
+    if ! _mode_safe "$v"; then
+      log_error "radio.conf has '$v' where a Hamlib model or baud rate belongs. Run '$XX_PREFIX radio' again."
+      return 1
+    fi
+  done
+  out="-m $XX_RIG_MODEL"
+  if _mode_has_dev "$XX_CAT_DEV"; then
+    if ! _mode_safe "$XX_CAT_DEV"; then
+      log_error "XX_CAT_DEV '$XX_CAT_DEV' is not a usable device path. Run '$XX_PREFIX radio' again."
+      return 1
+    fi
+    out+=" -r $XX_CAT_DEV"
+  elif [ "$XX_PTT_METHOD" = cat ]; then
+    log_error "PTT is set to cat but radio.conf has no CAT device. Run '$XX_PREFIX radio' again."
+    return 1
+  fi
+  hs="$(_mode_conf XX_RIG_HANDSHAKE)" || hs=""
+  : "${hs:=None}"
+  case "$hs" in
+    None|Hardware|XONXOFF) ;;
+    *)
+      log_error "XX_RIG_HANDSHAKE is '$hs'. Use None, Hardware or XONXOFF (edit radio.conf or run '$XX_PREFIX radio' again)."
+      return 1 ;;
+  esac
+  out+=" -s $XX_RIG_BAUD -C serial_handshake=$hs"
+  case "$XX_PTT_METHOD" in
+    cat) out+=" -P RIG" ;;
+    rts)
+      if ! _mode_safe "$XX_PTT_DEV"; then
+        log_error "XX_PTT_DEV '$XX_PTT_DEV' is not a usable device path. Run '$XX_PREFIX radio' again."
+        return 1
+      fi
+      out+=" -P RTS -p $XX_PTT_DEV" ;;
+  esac
+  printf '%s\n' "$out"
+}
+
+# _mode_ardop_args: print ardopcf's arguments. Port/audio come from the rendered
+# ardop.env when there is one, else radio.conf. ardopcf gets no CAT port and no -p:
+# rigctld is the only process that opens the serial port, and Pat keys through it.
+# Run after _tpl_load_radio.
+_mode_ardop_args() {
+  local envf="$XX_CONFIG_DIR/ardop.env" port cap play v
+  port="$(_kv_get "$envf" ARDOP_PORT)" || port=""
+  cap="$(_kv_get "$envf" ARDOP_CAPTURE)" || cap=""
+  play="$(_kv_get "$envf" ARDOP_PLAYBACK)" || play=""
+  : "${port:=8515}" "${cap:=$XX_AUDIO_IN}" "${play:=$XX_AUDIO_OUT}"
+  for v in "$port" "$cap" "$play" "$XX_LOG_DIR"; do
+    if ! _mode_safe "$v"; then
+      log_error "Audio or port setting '$v' has characters that cannot go in a service file. Run '$XX_PREFIX radio' again to pick the device."
+      return 1
+    fi
+  done
+  printf '%s\n' "-l $XX_LOG_DIR $port $cap $play"
+}
+
+# _mode_validate <units…>: in a subshell, check the radio settings every unit will use
+# and that the serial devices exist. Prints one fix per problem; rc 1 on any.
+_mode_validate() {
+  local mode="$1"
+  shift
+  (
+    local u d
+    _tpl_load_radio
+    _tpl_derive || exit 1
+    for u in "$@"; do
+      case "$u" in
+        rigctld)
+          _mode_rigctld_args >/dev/null || exit 1
+          for d in "$XX_CAT_DEV" "$( [ "$XX_PTT_METHOD" = rts ] && printf '%s' "$XX_PTT_DEV" )"; do
+            if _mode_has_dev "$d" && [ ! -e "$d" ]; then
+              ui_fail "The radio's device $d is not there. Plug in and power on the radio, then run: $XX_PREFIX mode $mode"
+              exit 1
+            fi
+          done ;;
+        ardop) _mode_ardop_args >/dev/null || exit 1 ;;
+      esac
+    done
+  )
+}
+
+# mode_check <mode> <units…>: verify what the units need; print one fix per problem, rc 1 if any.
 mode_check() {
-  local u bad=0 bin="${XX_RIGCTLD_BIN:-/usr/local/bin/rigctld}" dw
-  dw="${XDG_CONFIG_HOME:-$HOME/.config}/direwolf/direwolf.conf"
+  local m="$1" u bad=0 bin="${XX_RIGCTLD_BIN:-/usr/local/bin/rigctld}" dw
+  shift
+  dw="$(_mode_dw_conf)"
   for u in "$@"; do
     case "$u" in
       rigctld)
@@ -94,6 +194,9 @@ mode_check() {
         if [ ! -f "$dw" ]; then
           ui_fail "Dire Wolf has no config yet ($dw). Save your callsign and grid with '$XX_PREFIX user --edit' (it writes the config), then try again."
           bad=1
+        elif ! _mode_safe "$dw"; then
+          ui_fail "The Dire Wolf config path $dw has characters a service file cannot hold."
+          bad=1
         fi ;;
       vara-hf|vara-fm)
         if [ ! -x "$(_mode_vara_launcher "$u")" ]; then
@@ -102,35 +205,12 @@ mode_check() {
         fi ;;
     esac
   done
-  [ "$bad" -eq 0 ]
-}
-
-# _mode_ardop_args: print "<port> <capture> <playback> [-p <ptt>]" for ardopcf. Reads
-# the rendered ardop.env when there is one, else radio.conf. ardopcf gets no CAT port:
-# Pat keys PTT through rigctld. Run after _tpl_load_radio.
-_mode_ardop_args() {
-  local envf="$XX_CONFIG_DIR/ardop.env" port cap play ptt out
-  port="$(_kv_get "$envf" ARDOP_PORT)" || port=""
-  cap="$(_kv_get "$envf" ARDOP_CAPTURE)" || cap=""
-  play="$(_kv_get "$envf" ARDOP_PLAYBACK)" || play=""
-  ptt="$(_kv_get "$envf" ARDOP_PTT)" || ptt=""
-  : "${port:=8515}" "${cap:=$XX_AUDIO_IN}" "${play:=$XX_AUDIO_OUT}"
-  if [ -z "$ptt" ] && [ "$XX_PTT_METHOD" = rts ]; then ptt="$XX_PTT_DEV"; fi
-  if [ "$ptt" = none ]; then ptt=""; fi
-  out="$port $cap $play"
-  local v
-  for v in "$port" "$cap" "$play" ${ptt:+"$ptt"}; do
-    if ! _mode_safe "$v"; then
-      log_error "Audio or port setting '$v' has characters that cannot go in a service file. Run '$XX_PREFIX radio' again to pick the device."
-      return 1
-    fi
-  done
-  if [ -n "$ptt" ]; then out+=" -p $ptt"; fi
-  printf '%s\n' "$out"
+  [ "$bad" -eq 0 ] || return 1
+  _mode_validate "$m" "$@"
 }
 
 # mode_render <units…>: write the unit files (runs in a subshell, nothing leaks).
-# shellcheck disable=SC2034  # XX_ARDOP_ARGS and XX_VARA_LAUNCHER are read by the template expander
+# shellcheck disable=SC2034  # the XX_* values set here are read by the template expander
 mode_render() {
   (
     local u dir
@@ -138,13 +218,18 @@ mode_render() {
     mkdir -p "$dir" || { ui_fail "Could not create $dir. Check permissions on your home folder."; exit 1; }
     _tpl_load_radio
     XX_RIGCTLD_BIN="${XX_RIGCTLD_BIN:-/usr/local/bin/rigctld}"
+    XX_DW_CONF="$(_mode_dw_conf)"
+    XX_VARA_DISPLAY=""; XX_VARA_XAUTH=""
+    if [ -n "${DISPLAY:-}" ]; then
+      if _mode_safe "$DISPLAY"; then XX_VARA_DISPLAY="$DISPLAY"; else log_warn "DISPLAY '$DISPLAY' has characters a service file cannot hold, so VARA may not find your screen."; fi
+    fi
+    if [ -n "${XAUTHORITY:-}" ]; then
+      if _mode_safe "$XAUTHORITY"; then XX_VARA_XAUTH="$XAUTHORITY"; else log_warn "XAUTHORITY '$XAUTHORITY' has characters a service file cannot hold, so VARA may not find your screen."; fi
+    fi
+    _tpl_derive || exit 1
     for u in "$@"; do
       case "$u" in
-        rigctld)
-          if ! _mode_safe "$XX_CAT_DEV"; then
-            log_error "XX_CAT_DEV '$XX_CAT_DEV' is not a usable device path. Run '$XX_PREFIX radio' again."
-            exit 1
-          fi ;;
+        rigctld) XX_RIGCTLD_ARGS="$(_mode_rigctld_args)" || exit 1 ;;
         ardop) XX_ARDOP_ARGS="$(_mode_ardop_args)" || exit 1 ;;
         vara-hf|vara-fm) XX_VARA_LAUNCHER="$(_mode_vara_launcher "$u")" ;;
       esac
@@ -196,21 +281,25 @@ _mode_confirm() {
 
 # mode_start <mode>: switch to the mode. rc 0 ok, 1 refused/failed.
 mode_start() {
-  local m="$1" old="" u a n="" app v
-  local -a new=() olds=() stop=() apps=() conflicts=() launched=()
+  local m="$1" u a n="" app f
+  local -a new=() present=() stop=() apps=() conflicts=() names=() restart=()
+  local -A before=()
   if [ ! -f "$XX_CONFIG_DIR/radio.conf" ]; then
     ui_fail "No radio is set up yet. run: $XX_PREFIX radio first"
     return 1
   fi
-  old="$(mode_active)" || old=""
+  mode_session_ok || return 1
   while IFS= read -r u; do [ -z "$u" ] || new+=("$u"); done < <(mode_units_for "$m")
-  mode_check "${new[@]}" || return 1
-  if [ -n "$old" ]; then
-    while IFS= read -r u; do [ -z "$u" ] || olds+=("$u"); done < <(mode_units_for "$old")
-    for u in "${olds[@]}"; do
+  mode_check "$m" "${new[@]}" || return 1
+  # What is running now comes from the unit files we wrote, not from the mode file.
+  for u in "${MODE_ALL_UNITS[@]}"; do
+    f="$(modes_unit_dir)/$(_mode_unit_name "$u")"
+    if [ -e "$f" ]; then
+      present+=("$u")
+      before[$u]="$(cat "$f")"
       case " ${new[*]} " in *" $u "*) ;; *) stop+=("$u") ;; esac
-    done
-  fi
+    fi
+  done
   # GUI apps of other modes hold the audio or serial device.
   for n in "${MODE_ORDER[@]}"; do
     [ "$n" != "$m" ] || continue
@@ -219,6 +308,8 @@ mode_start() {
       if _mode_app_running "$app"; then conflicts+=("$app"); fi
     done
   done
+  # flrig is in no mode: it would fight rigctld for the serial port.
+  case " ${new[*]} " in *" rigctld "*) if _mode_app_running flrig; then conflicts+=(flrig); fi ;; esac
   if [ "${#conflicts[@]}" -gt 0 ]; then
     if ! _mode_confirm "${conflicts[*]} is running and holds the radio's audio or serial port. Close it for $m?"; then
       ui_note "Nothing was changed. Close ${conflicts[*]} yourself, then run: $XX_PREFIX mode $m"
@@ -228,23 +319,30 @@ mode_start() {
       if ! pkill -x "$a"; then log_info "mode: $a had already closed"; fi
     done
   fi
+  # From here the old mode is being taken apart: never leave its name behind if we fail.
+  if [ -e "$(_mode_file)" ]; then rm -f "$(_mode_file)" || { ui_fail "Could not clear $(_mode_file)."; return 1; }; fi
   mode_stop_units "${stop[@]}" || return 1
   if [ "${#new[@]}" -gt 0 ]; then
     mode_render "${new[@]}" || return 1
     _mode_systemctl daemon-reload || return 1
-    # Wine (VARA) needs the desktop's display; hand over what is set.
-    local -a envs=()
-    for v in DISPLAY XAUTHORITY; do if [ -n "${!v:-}" ]; then envs+=("$v"); fi; done
-    if [ "${#envs[@]}" -gt 0 ]; then _mode_systemctl import-environment "${envs[@]}" || return 1; fi
-    for u in "${new[@]}"; do launched+=("$(_mode_unit_name "$u")"); done
-    _mode_systemctl start "${launched[@]}" || return 1
+    for u in "${new[@]}"; do
+      names+=("$(_mode_unit_name "$u")")
+      if [ -n "${before[$u]+x}" ] && [ "${before[$u]}" != "$(cat "$(modes_unit_dir)/$(_mode_unit_name "$u")")" ]; then
+        restart+=("$(_mode_unit_name "$u")")
+      fi
+    done
+    if [ "${#restart[@]}" -gt 0 ]; then _mode_systemctl try-restart "${restart[@]}" || return 1; fi
+    _mode_systemctl start "${names[@]}" || return 1
   fi
   mkdir -p "$XX_STATE_DIR" || return 1
   printf '%s\n' "$m" > "$(_mode_file)" || { ui_fail "Could not record the mode in $(_mode_file)."; return 1; }
   ui_ok "Mode: $m"
+  if [ "$m" = winlink-vara ]; then ui_note "$_MODE_VARA_NOTE"; fi
   read -r -a apps <<< "${MODE_APPS[$m]}"
   for app in "${apps[@]}"; do _mode_launch "$app" || return 1; done
 }
+
+_MODE_VARA_NOTE="In VARA, set PTT to none/VOX: Pat keys the radio through rigctld."
 
 # mode_off: stop everything we started and clear the mode.
 mode_off() {
@@ -258,6 +356,7 @@ mode_off() {
     ui_note "No mode is active."
     return 0
   fi
+  if [ "${#have[@]}" -gt 0 ]; then mode_session_ok || return 1; fi
   mode_stop_units "${have[@]}" || return 1
   if [ -n "$m" ]; then
     read -r -a apps <<< "${MODE_APPS[$m]}"
@@ -297,6 +396,7 @@ mode_status() {
     printf '  %-26s %s\n' "$(_mode_unit_name "$u")" "$st"
   done < <(mode_units_for "$m")
   if [ -n "${MODE_APPS[$m]}" ]; then printf '  apps: %s\n' "${MODE_APPS[$m]}"; fi
+  if [ "$m" = winlink-vara ]; then printf '  Note: %s\n' "$_MODE_VARA_NOTE"; fi
 }
 
 # ---- grid ----
@@ -359,7 +459,8 @@ gps_fix() {
       rm -f "$tmp" "$tmp.err"
       return 2
     fi
-    if fix="$(jq -r -s '[.[] | select(.class == "TPV" and (.lat | type) == "number" and (.lon | type) == "number")][0] // empty | "\(.lat) \(.lon)"' "$tmp" 2>/dev/null)" && [ -n "$fix" ]; then
+    if fix="$(jq -r -R 'fromjson? | select(type == "object" and .class == "TPV" and (.lat | type) == "number" and (.lon | type) == "number") | "\(.lat) \(.lon)"' "$tmp" 2>/dev/null)" && [ -n "$fix" ]; then
+      fix="${fix%%$'\n'*}"
       rm -f "$tmp" "$tmp.err"
       printf '%s\n' "$fix"
       return 0

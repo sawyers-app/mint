@@ -97,7 +97,7 @@ _tpl_expand() {
 _tpl_derive() {
   local b i=0 found=""
   unset XX_T_BAUD_IDX XX_T_PTT_CAT XX_T_PTT_RTS XX_T_PTT_ENUM XX_T_PTT_PORT \
-        XX_T_PAT_PTT XX_T_DW_PTT_LINE XX_T_ARDOP_CAT XX_T_ARDOP_PTT XX_T_RIG_NAME XX_T_FLRIG_RIG
+        XX_T_PAT_PTT XX_T_DW_PTT_LINE XX_T_ARDOP_CAT XX_T_ARDOP_PTT XX_T_USE_RIGCTLD XX_T_RIG_NAME XX_T_FLRIG_RIG
   if [ -n "${XX_RIG_BAUD:-}" ]; then
     for b in $_TPL_BAUDS; do
       if [ "$b" = "$XX_RIG_BAUD" ]; then found="$i"; fi
@@ -121,7 +121,7 @@ _tpl_derive() {
     case "$XX_PTT_METHOD" in
       cat)
         XX_T_PTT_CAT=1; XX_T_PTT_RTS=0; XX_T_PTT_ENUM=PTT_method_CAT; XX_T_PTT_PORT=CAT
-        XX_T_PAT_PTT=true; XX_T_ARDOP_PTT=""
+        XX_T_PAT_PTT=true; XX_T_ARDOP_PTT=""; XX_T_USE_RIGCTLD=1
         XX_T_DW_PTT_LINE="PTT RIG 2 localhost:4532"
         ;;
       rts)
@@ -131,7 +131,8 @@ _tpl_derive() {
             return 1 ;;
         esac
         XX_T_PTT_CAT=0; XX_T_PTT_RTS=1; XX_T_PTT_ENUM=PTT_method_RTS; XX_T_PTT_PORT="$XX_PTT_DEV"
-        XX_T_PAT_PTT=false; XX_T_ARDOP_PTT="$XX_PTT_DEV"
+        # rigctld (-P RTS -p dev) is the only process that opens the port; Pat keys through it.
+        XX_T_PAT_PTT=true; XX_T_ARDOP_PTT=""; XX_T_USE_RIGCTLD=1
         XX_T_DW_PTT_LINE="PTT $XX_PTT_DEV RTS"
         ;;
       vox)
