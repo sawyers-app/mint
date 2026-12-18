@@ -1,0 +1,4 @@
+#!/bin/bash
+# sshd stub: logs argv. `-T` prints "port $SSHD_STUB_PORT" (default 22).
+printf 'sshd %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+[ "${1:-}" != -T ] || printf 'port %s\naddressfamily any\n' "${SSHD_STUB_PORT:-22}"

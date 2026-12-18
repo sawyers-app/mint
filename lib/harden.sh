@@ -1,0 +1,292 @@
+# shellcheck shell=bash
+# Opt-in, undoable hardening. Nothing here runs unless the user picks it in
+# harden_menu (or a caller passes items to harden_apply). Easy Install never calls it.
+# Every system change goes through journal_* with scope "harden"; harden_undo reverses
+# exactly what we changed (a firewall or service that was already on is left alone).
+# Needs lib/core.sh, lib/ui.sh, lib/journal.sh, and xx_paths_init + log_init.
+# Test/path overrides: XX_HARDEN_NM_DIR, XX_HARDEN_F2B_DIR, XX_UFW_DEFAULTS, XX_LYNIS_REPORT.
+
+_harden_pkg_installed() {
+  local st
+  st="$(dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null)" || return 1
+  case "$st" in ii*) return 0 ;; *) return 1 ;; esac
+}
+
+_harden_ssh_installed() { _harden_pkg_installed openssh-server; }
+
+# _harden_ensure_pkg <pkg>: install through the journal if missing (undo removes it).
+_harden_ensure_pkg() {
+  _harden_pkg_installed "$1" && return 0
+  ui_note "Installing $1 first (it is not on this computer yet)."
+  journal_cmd harden "sudo apt-get install -y $1" "sudo apt-get remove -y $1"
+}
+
+# _harden_service <unit>: enable --now unless it is already enabled (then undo leaves it).
+_harden_service() {
+  if systemctl is-enabled "$1" >/dev/null 2>&1; then
+    ui_skip "$1 was already switched on; leaving it as it is."
+    return 0
+  fi
+  journal_cmd harden "sudo systemctl enable --now $1" "sudo systemctl disable --now $1"
+}
+
+# ---- UFW -------------------------------------------------------------------
+
+# _harden_ufwq <args…>: run ufw for output we parse. env runs INSIDE sudo (sudo's
+# env_reset would strip a prefix), so the text is always English on any locale.
+_harden_ufwq() { sudo env LC_ALL=C ufw "$@"; }
+
+# _harden_ufw_prior_policy <incoming|outgoing> <active:0|1>: print deny|allow|reject as it is now.
+_harden_ufw_prior_policy() {
+  local dir="$1" active="$2" line pol="" f="${XX_UFW_DEFAULTS:-/etc/default/ufw}"
+  if [ "$active" = 1 ]; then
+    line="$(_harden_ufwq status verbose | sed -n 's/^Default: //p')"
+    pol="$(printf '%s\n' "$line" | tr ',' '\n' | sed -n "s/^ *\\([a-z]*\\) ($dir).*/\\1/p" | head -n 1)"
+  elif [ -r "$f" ]; then
+    case "$dir" in incoming) line="$(sed -n 's/^DEFAULT_INPUT_POLICY="\(.*\)"/\1/p' "$f")" ;; *) line="$(sed -n 's/^DEFAULT_OUTPUT_POLICY="\(.*\)"/\1/p' "$f")" ;; esac
+    case "$line" in DROP) pol=deny ;; REJECT) pol=reject ;; ACCEPT) pol=allow ;; esac
+  fi
+  [ -n "$pol" ] || { log_error "Could not read the current firewall default for $dir traffic. Run 'sudo ufw status verbose' to check it, then retry."; return 1; }
+  printf '%s\n' "$pol"
+}
+
+# _harden_ufw_rule <ufw args…>: add the rule; journal its removal only if the rule list
+# really changed (so a rule the user already had is never deleted by our undo).
+_harden_ufw_rule() {
+  local before after
+  before="$(_harden_ufwq show added)" || { log_error "Could not read the firewall rules. Run 'sudo ufw status' to check ufw works, then retry."; return 1; }
+  run_logged sudo ufw "$@" || { log_error "Firewall rule 'ufw $*' failed. See the log (latest.log), then retry."; return 1; }
+  after="$(_harden_ufwq show added)" || { log_error "Could not read the firewall rules. Run 'sudo ufw status' to check ufw works, then retry."; return 1; }
+  if [ "$before" = "$after" ]; then
+    ui_skip "Firewall rule '$*' already existed; leaving it."
+    return 0
+  fi
+  _journal_append harden cmd "sudo ufw $*" "sudo ufw delete $*"
+}
+
+# _harden_sshd_port: the SSH server's port (default 22).
+_harden_sshd_port() {
+  local port=""
+  port="$(sudo sshd -T 2>/dev/null | awk '/^port /{print $2; exit}')" || port=""
+  case "$port" in ''|*[!0-9]*) port=22 ;; esac
+  printf '%s\n' "$port"
+}
+
+# _harden_ufw_ipv6: 0 if ufw is set to handle IPv6.
+_harden_ufw_ipv6() {
+  ! grep -qi '^IPV6=no' "${XX_UFW_DEFAULTS:-/etc/default/ufw}" 2>/dev/null
+}
+
+# _harden_ufw <ssh:0|1>
+_harden_ufw() {
+  local ssh="$1" active=0 pin pout net st port sshport
+  _harden_ensure_pkg ufw || return 1
+  st="$(_harden_ufwq status)" || { log_error "Could not read the firewall status. Run 'sudo ufw status' to check ufw works, then retry."; return 1; }
+  case "$st" in *"Status: active"*) active=1 ;; esac
+  pin="$(_harden_ufw_prior_policy incoming "$active")" || return 1
+  pout="$(_harden_ufw_prior_policy outgoing "$active")" || return 1
+  if [ "$pin" != deny ]; then
+    journal_cmd harden "sudo ufw default deny incoming" "sudo ufw default $pin incoming" || return 1
+  fi
+  if [ "$pout" != allow ]; then
+    journal_cmd harden "sudo ufw default allow outgoing" "sudo ufw default $pout outgoing" || return 1
+  fi
+  # LocalSend
+  _harden_ufw_rule allow 53317/tcp || return 1
+  _harden_ufw_rule allow 53317/udp || return 1
+  # Reticulum AutoInterface: discovery UDP 29716 + data UDP 42671, local network only
+  # (private IPv4 ranges + IPv6 link-local, which it uses for multicast).
+  for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12 fe80::/10; do
+    if [ "$net" = fe80::/10 ] && ! _harden_ufw_ipv6; then
+      ui_note "IPv6 is off in your firewall settings, so the IPv6 local-network rules are skipped."
+      continue
+    fi
+    for port in 29716 42671; do
+      _harden_ufw_rule allow from "$net" to any port "$port" proto udp || return 1
+    done
+  done
+  if [ "$ssh" = 1 ]; then
+    sshport="$(_harden_sshd_port)"
+    _harden_ufw_rule limit "$sshport/tcp" || return 1
+  fi
+  # Pat's web page (8080) listens on loopback only, so it needs no rule at all.
+  if [ "$active" = 0 ]; then
+    journal_cmd harden "sudo ufw --force enable" "sudo ufw disable" || return 1
+  fi
+  ui_ok "Firewall is on: incoming blocked except the rules above."
+}
+
+# ---- MAC address -----------------------------------------------------------
+
+# _harden_mac <stable|random>
+_harden_mac() {
+  local mode="$1" dir="${XX_HARDEN_NM_DIR:-/etc/NetworkManager/conf.d}" tmp
+  tmp="$(mktemp "$XX_CACHE_DIR/mac.XXXXXX")" || return 1
+  printf '[device-mac-randomization]\nwifi.scan-rand-mac-address=yes\n\n[connection-mac-randomization]\nethernet.cloned-mac-address=%s\nwifi.cloned-mac-address=%s\n' "$mode" "$mode" > "$tmp" \
+    || { rm -f "$tmp"; log_error "Could not write a temporary file. Check free disk space and retry."; return 1; }
+  # Journaled first (undone last): after undo has removed the drop-in, restart NetworkManager once more.
+  journal_cmd harden ":" "sudo systemctl restart NetworkManager" || { rm -f "$tmp"; return 1; }
+  journal_file_install harden "$tmp" "$dir/99-$XX_NAME-mac.conf" 0644 || { rm -f "$tmp"; return 1; }
+  rm -f "$tmp"
+  run_logged sudo systemctl restart NetworkManager \
+    || { log_error "NetworkManager did not restart. Run 'sudo systemctl restart NetworkManager' yourself (the Wi-Fi may drop for a moment)."; return 1; }
+  ui_ok "MAC address setting '$mode' saved. Reconnect to Wi-Fi if it dropped."
+}
+
+# ---- fail2ban / opensnitch / lynis -----------------------------------------
+
+_harden_fail2ban() {
+  local dir="${XX_HARDEN_F2B_DIR:-/etc/fail2ban/jail.d}" tmp
+  if ! _harden_ssh_installed; then
+    ui_skip "fail2ban guards the SSH server, and no SSH server is installed here, so nothing to do."
+    return 0
+  fi
+  _harden_ensure_pkg fail2ban || return 1
+  tmp="$(mktemp "$XX_CACHE_DIR/f2b.XXXXXX")" || return 1
+  printf '[sshd]\nenabled = true\n' > "$tmp" \
+    || { rm -f "$tmp"; log_error "Could not write a temporary file. Check free disk space and retry."; return 1; }
+  # Journaled first (undone last): once undo has removed the jail file, reload a running fail2ban.
+  journal_cmd harden ":" "sudo systemctl try-reload-or-restart fail2ban" || { rm -f "$tmp"; return 1; }
+  journal_file_install harden "$tmp" "$dir/99-$XX_NAME-sshd.local" 0644 || { rm -f "$tmp"; return 1; }
+  rm -f "$tmp"
+  if systemctl is-enabled fail2ban >/dev/null 2>&1; then
+    run_logged sudo fail2ban-client reload \
+      || { log_error "fail2ban did not reload. Run 'sudo fail2ban-client reload' yourself and check 'sudo fail2ban-client status sshd'."; return 1; }
+  fi
+  _harden_service fail2ban || return 1
+  ui_ok "fail2ban is watching SSH logins."
+}
+
+_harden_opensnitch() {
+  _harden_ensure_pkg opensnitch || return 1
+  _harden_ensure_pkg python3-opensnitch-ui || return 1  # the pop-ups come from this GUI
+  _harden_service opensnitch || return 1
+  ui_ok "OpenSnitch is running. Expect a pop-up the first time each program goes online."
+}
+
+# lynis is a read-only audit: nothing to undo, so nothing is journaled.
+_harden_lynis() {
+  local report="${XX_LYNIS_REPORT:-/var/log/lynis-report.dat}"
+  _harden_ensure_pkg lynis || return 1
+  ui_note "Running the security audit (a few minutes). It only looks; it changes nothing."
+  run_logged sudo lynis audit system --quick \
+    || { log_error "The audit did not finish. See the log (latest.log), then run 'sudo lynis audit system --quick' to retry."; return 1; }
+  printf '%s\n' "$report" > "$XX_STATE_DIR/lynis-report-path" \
+    || { log_error "Could not save the report location. Check free disk space and retry."; return 1; }
+  ui_ok "Audit done. Report: $report"
+}
+
+# ---- public API ------------------------------------------------------------
+
+# harden_apply <item…>: items are ufw, ufw-ssh (with ufw), mac, mac-random, fail2ban,
+# opensnitch, lynis. No items = no changes. Returns 1 if any item failed, 2 on bad input.
+harden_apply() {
+  local item rc=0 ufw=0 ssh=0
+  for item in "$@"; do
+    case "$item" in
+      ufw) ufw=1 ;;
+      ufw-ssh) ssh=1 ;;
+      mac|mac-random|fail2ban|opensnitch|lynis) ;;
+      *) log_error "Unknown hardening item '$item'. Choose from: ufw ufw-ssh mac mac-random fail2ban opensnitch lynis."; return 2 ;;
+    esac
+  done
+  if [ "$ssh" = 1 ] && [ "$ufw" = 0 ]; then
+    log_error "ufw-ssh is part of the firewall item. Choose 'ufw' too."
+    return 2
+  fi
+  for item in "$@"; do
+    case "$item" in
+      ufw) _harden_ufw "$ssh" || rc=1 ;;
+      mac) _harden_mac stable || rc=1 ;;
+      mac-random) _harden_mac random || rc=1 ;;
+      fail2ban) _harden_fail2ban || rc=1 ;;
+      opensnitch) _harden_opensnitch || rc=1 ;;
+      lynis) _harden_lynis || rc=1 ;;
+    esac
+  done
+  return "$rc"
+}
+
+harden_undo() {
+  journal_undo harden || return 1
+  ui_ok "Hardening changes undone."
+}
+
+# _harden_explain <item>: what it does / why / what could break, in plain English.
+_harden_explain() {
+  case "$1" in
+    ufw)
+      printf '%s\n' "FIREWALL (ufw)" \
+        "  What it does: blocks all unsolicited incoming connections and lets your computer connect out as usual." \
+        "                It opens only: LocalSend (port 53317) and Reticulum (UDP 29716 and 42671, home network only)." \
+        "                Pat's web page (port 8080) only listens on this computer itself, so it needs no hole at all." \
+        "  Why it helps:  other devices on a shared or public network cannot poke at programs running here." \
+        "  What could break: anything else that expects incoming connections (file sharing, a game server, remote desktop)" \
+        "                will stop working until you allow it. Undo restores the firewall exactly as it was." ;;
+    mac)
+      printf '%s\n' "WI-FI MAC ADDRESS (NetworkManager)" \
+        "  What it does: uses a different, stable fake hardware address for each Wi-Fi network (or a random one each time)." \
+        "  Why it helps:  networks and trackers cannot follow your laptop from place to place by its real address." \
+        "  What could break: 'random' can break captive-portal Wi-Fi (hotels, cafes) and networks that remember your" \
+        "                device; 'stable' (the default) avoids that. NetworkManager restarts, so Wi-Fi drops for a moment." ;;
+    fail2ban)
+      printf '%s\n' "FAIL2BAN (SSH only)" \
+        "  What it does: temporarily bans addresses that keep guessing SSH passwords." \
+        "  Why it helps:  it stops password-guessing bots from hammering your SSH server." \
+        "  What could break: you can lock yourself out for a while if you mistype your password many times." ;;
+    opensnitch)
+      printf '%s\n' "OPENSNITCH (application firewall)" \
+        "  What it does: asks you before any program is allowed to connect to the internet." \
+        "  Why it helps:  you see exactly what talks to the network and can say no." \
+        "  What could break: expect a pop-up the first time each program goes online; denying one can make that" \
+        "                program (updates, radio apps that sync online) quietly stop working." ;;
+    lynis)
+      printf '%s\n' "LYNIS SECURITY AUDIT" \
+        "  What it does: scans this computer's settings and lists suggestions." \
+        "  Why it helps:  gives you a to-do list of real weak spots." \
+        "  What could break: nothing. It is read-only; it changes no settings (it installs the lynis program if missing)." ;;
+  esac
+}
+
+# harden_menu: interactive. Nothing is pre-selected; choosing nothing changes nothing.
+harden_menu() {
+  local ssh=0 item choice line
+  local -a opts=(ufw mac) picks=() apply=()
+  _harden_ssh_installed && ssh=1
+  [ "$ssh" = 0 ] || opts+=(fail2ban)
+  opts+=(opensnitch lynis)
+  ui_header "Hardening (optional)"
+  ui_note "None of this is done by Easy Install. Everything chosen here can be undone later."
+  for item in "${opts[@]}"; do printf '\n'; _harden_explain "$item"; done
+  printf '\n'
+  while IFS= read -r line; do [ -z "$line" ] || picks+=("$line"); done < <(ui_multi "Choose what to apply" "" "${opts[@]}")  # cancel (Esc/q) prints nothing = choose nothing
+  if [ "${#picks[@]}" -eq 0 ]; then
+    ui_note "Nothing selected. No changes were made."
+    return 0
+  fi
+  for item in "${picks[@]}"; do
+    case "$item" in
+      ufw)
+        apply+=(ufw)
+        if [ "$ssh" = 1 ] && ui_confirm "An SSH server is installed. Also allow incoming SSH (rate-limited)?"; then
+          apply+=(ufw-ssh)
+        elif [ "$ssh" = 1 ]; then
+          ui_note "Warning: with the firewall on and no SSH rule, NEW SSH logins to this computer will be blocked."
+        fi ;;
+      mac)
+        choice="$(ui_choose "MAC address mode" "stable (recommended)" "random")" || choice="stable (recommended)"
+        if [ "$choice" = random ]; then
+          if ui_confirm "Random MAC addresses can break captive-portal Wi-Fi (hotel/cafe sign-in pages) and networks that know your device. Use random anyway?"; then
+            apply+=(mac-random)
+          else
+            ui_note "Keeping the safer 'stable' setting."
+            apply+=(mac)
+          fi
+        else
+          apply+=(mac)
+        fi ;;
+      *) apply+=("$item") ;;
+    esac
+  done
+  harden_apply "${apply[@]}"
+}

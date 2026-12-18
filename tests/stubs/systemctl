@@ -1,0 +1,9 @@
+#!/bin/bash
+# systemctl stub: logs argv. `is-enabled <unit>` exits 0 only for units listed in
+# $SYSTEMCTL_STUB_ENABLED (space separated). Everything else exits 0.
+printf 'systemctl %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+case "$1" in
+  is-enabled)
+    case " ${SYSTEMCTL_STUB_ENABLED:-} " in *" ${*: -1} "*) echo enabled; exit 0 ;; *) echo disabled; exit 1 ;; esac ;;
+esac
+exit 0
