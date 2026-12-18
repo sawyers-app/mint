@@ -65,6 +65,9 @@
 #   key_url, key_fpr, sources   apt-repo only: signing key address, its
 #                full 40-character fingerprint, and the .sources text.
 #   hint         manual only: what to tell the user to download.
+#   menu         Section of the AmRRON folder in the app menu (lib/menu.sh) when it
+#                should not follow `cat`: digital, winlink, packet, rig, sdr, mesh,
+#                programming, propagation, maps, comms, email, security, utilities.
 #
 # OVERRIDES
 #   When one app needs special steps, define functions named
@@ -123,6 +126,7 @@ app flrig \
   build_deps="build-essential pkg-config libfltk1.3-dev libpng-dev libjpeg-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev libxrender-dev libx11-dev libfontconfig1-dev libudev-dev libusb-1.0-0-dev gettext" \
   build='export PKG_CONFIG_PATH=/opt/hamlib-4.7.2/lib/pkgconfig LDFLAGS=-Wl,-rpath,/opt/hamlib-4.7.2/lib && ./configure --prefix=$PREFIX && make -j$(nproc) && make install DESTDIR=$DESTDIR' \
   desc="Controls your radio's frequency, mode and power from the computer, and works with fldigi." \
+  menu=rig \
   note="Built from source (Linux Mint's version cannot talk to newer radios)."
 
 # source: https://packages.ubuntu.com/noble/flwrap
@@ -421,6 +425,7 @@ app gps \
   name="GPS tools" cat=utilities platform=none easy=yes \
   method=apt pkg="gpsd gpsd-clients gpsd-tools chrony" bin=gpsd \
   desc="GPS daemon, viewers, u-blox tools and accurate time-keeping from a GPS receiver." \
+  menu=maps \
   note="u-center (the u-blox Windows program) has no Linux version; ubxtool, in gpsd, replaces it."
 
 # source: https://packages.ubuntu.com/noble/jq
@@ -670,11 +675,22 @@ app conky \
 # source: https://github.com/vicinaehq/vicinae/releases/tag/v0.31.2
 app vicinae \
   name="Vicinae" cat=desktop platform=none easy=yes \
-  method=appimage ver=0.31.2 \
+  method=appimage ver=0.31.2 bin=vicinae \
   url="https://github.com/vicinaehq/vicinae/releases/download/v{ver}/Vicinae-x86_64.AppImage" \
   sha256=187de8fa655a67d989ed9076df41a99306cb644ebcbdfdd90f0eefd6d0232b51 \
-  desc="Fast launcher: press a key, type, and open apps, files, clipboard history and more." \
-  note="Works on Linux Mint's X11 desktop, but it is built for Wayland: 'paste into the other app' does not work on X11 yet (copy does), and you choose the opening hotkey yourself in Keyboard settings. Large download (about 130 MB)."
+  desc="Fast launcher: press Alt+Space, type, and open apps, files, clipboard history and more." \
+  note="Opens with Alt+Space. On Linux Mint, Alt+Space used to open the window menu; that menu is still there when you right-click a window's title bar. Set up the way vicinae.com's own installer does it, but for you only and checked by SHA-256. It works on Linux Mint's X11 desktop, but it is built for Wayland: 'paste into the other app' and text snippets do not work on X11 (copy does). Large download (about 130 MB)."
+
+# source: https://github.com/rvaiya/keyd/releases/tag/v2.6.0
+app keyd \
+  name="keyd" cat=desktop platform=none easy=no \
+  method=source ver=2.6.0 stow_only=bin \
+  url="https://github.com/rvaiya/keyd/archive/refs/tags/v{ver}.tar.gz" \
+  sha256=697089681915b89d9e98caf93d870dbd4abce768af8a647d54650a6a90744e26 \
+  build_deps="build-essential" \
+  build='make FORCE_SYSTEMD=1 PREFIX=$PREFIX && make install FORCE_SYSTEMD=1 PREFIX=$PREFIX DESTDIR=$DESTDIR' \
+  desc="Small key-remapping service used for the optional Caps Lock Hyper key." \
+  note="Installing it changes nothing: Caps Lock stays normal until you run 'amrron keys --hyper on'. Built from source (Linux Mint 22 has no keyd package)."
 
 # source: https://github.com/charmbracelet/gum/releases/tag/v2.0.2
 app gum \
@@ -1560,9 +1576,211 @@ uad-ng::remove() {
   rm -f "$HOME/.local/bin/uad-ng" "$HOME/.local/share/applications/uad-ng.desktop"
 }
 
+# === Vicinae ===
+# Does what vicinae.com's install script does with "--prefix ~/.local" (read from
+# https://vicinae.com/install, v0.31.2 era), but from the pinned AppImage instead of
+# "latest", and without piping a script: unpack the AppImage (--appimage-extract, no
+# FUSE needed) into ~/.local/lib/vicinae, link ~/.local/bin/vicinae, copy its menu
+# entries (Exec pointed at that program), URL handler, icon and themes.
+# Left out on purpose:
+#   - their systemd user service: Cinnamon never starts graphical-session.target, so it
+#     would not run; a login (autostart) entry starts "vicinae server" instead;
+#   - root-only steps (setcap cap_dac_override on the input server, uinput module): that
+#     capability lets the program open any file, for every user; it only serves snippets
+#     and paste, which do not work on X11 anyway.
+# Alt+Space opens it (keys_shortcut_set, lib/keys.sh). A settings template the
+# maintainer ships in config/vicinae/ (*.json, *.jsonc) is imported once there is one.
+_apps_vicinae_lib() { printf '%s/.local/lib/vicinae\n' "$HOME"; }
+_apps_vicinae_link() { printf '%s/.local/bin/vicinae\n' "$HOME"; }
+_apps_vicinae_apps() { printf '%s/applications\n' "${XDG_DATA_HOME:-$HOME/.local/share}"; }
+_apps_vicinae_icon() { printf '%s/icons/hicolor/512x512/apps/vicinae.png\n' "${XDG_DATA_HOME:-$HOME/.local/share}"; }
+_apps_vicinae_themes() { printf '%s/vicinae/themes\n' "${XDG_DATA_HOME:-$HOME/.local/share}"; }
+_apps_vicinae_autostart() { printf '%s/autostart/%s-vicinae.desktop\n' "${XDG_CONFIG_HOME:-$HOME/.config}" "$XX_PREFIX"; }
+
+# _apps_vicinae_exec: the program as an Exec word (quoted only when it must be).
+_apps_vicinae_exec() {
+  local p
+  p="$(_apps_vicinae_link)"
+  if [[ "$p" =~ ^[A-Za-z0-9_./+-]+$ ]]; then printf '%s\n' "$p"; else _m_desktop_quote "$p"; fi
+}
+
+# _apps_vicinae_command: the shortcut's command line (GLib shell syntax).
+_apps_vicinae_command() {
+  local p
+  p="$(_apps_vicinae_link)"
+  if [[ "$p" =~ ^[A-Za-z0-9_./+-]+$ ]]; then printf '%s toggle\n' "$p"; else printf '%s toggle\n' "$(_apps_sq "$p")"; fi
+}
+
+# _apps_vicinae_desktop <src> <dest>: copy a menu entry, "Exec=vicinae …" -> the real program.
+_apps_vicinae_desktop() {
+  local line ex
+  ex="$(_apps_vicinae_exec)"
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      Exec=vicinae) line="Exec=$ex" ;;
+      "Exec=vicinae "*) line="Exec=$ex ${line#Exec=vicinae }" ;;
+    esac
+    printf '%s\n' "$line"
+  done < "$1" > "$2.tmp" && mv -f "$2.tmp" "$2"
+}
+
+# _apps_vicinae_files <lib> <applications dir>: menu entries, icon and themes.
+_apps_vicinae_files() {
+  local lib="$1" apps="$2" f icon
+  icon="$(_apps_vicinae_icon)"
+  mkdir -p "$apps" "$(_apps_vicinae_themes)" "${icon%/*}" || return 1
+  for f in "$lib"/usr/share/applications/vicinae*.desktop; do
+    [ ! -f "$f" ] || _apps_vicinae_desktop "$f" "$apps/${f##*/}" || return 1
+  done
+  [ ! -f "$lib/usr/share/icons/hicolor/512x512/apps/vicinae.png" ] \
+    || cp -f "$lib/usr/share/icons/hicolor/512x512/apps/vicinae.png" "$icon" || return 1
+  [ ! -d "$lib/usr/share/vicinae/themes" ] || cp -rf "$lib/usr/share/vicinae/themes/." "$(_apps_vicinae_themes)/"
+}
+
+vicinae::install() {
+  local tmp root lib bin f apps old
+  _m_fetch vicinae || return 1
+  lib="$(_apps_vicinae_lib)"
+  tmp="$(mktemp -d "$XX_CACHE_DIR/vicinae.XXXXXX")" \
+    || { method_fail disk_full "Could not create a folder in $XX_CACHE_DIR. Check free disk space and retry."; return 1; }
+  root="$tmp/squashfs-root"
+  if ! { cp "$_M_FILE" "$tmp/Vicinae.AppImage" && chmod 700 "$tmp/Vicinae.AppImage" \
+      && ( cd "$tmp" && run_logged ./Vicinae.AppImage --appimage-extract ) \
+      && [ -d "$root/usr" ]; }; then
+    rm -rf "$tmp"
+    method_fail build "Could not unpack the Vicinae download. Delete ~/.cache/$XX_NAME/downloads and retry; details are in the log (latest.log)."
+    return 1
+  fi
+  bin="usr/bin/vicinae"
+  [ -f "$root/$bin" ] || bin=AppRun
+  if [ ! -f "$root/$bin" ]; then
+    rm -rf "$tmp"
+    method_fail build "The Vicinae download has no vicinae program inside. Report this."
+    return 1
+  fi
+  # Their installer's fix_permissions (the AppImage ships some folders without o+rx).
+  if ! { chmod -R u=rwX,go=rX "$root" && mkdir -p "${lib%/*}" "$HOME/.local/bin" \
+      && rm -rf "$lib" && mv "$root" "$lib" && rm -rf "$tmp" \
+      && ln -sfn "$lib/$bin" "$(_apps_vicinae_link)"; }; then
+    rm -rf "$tmp"
+    method_fail disk_full "Could not put Vicinae into $lib. Check free disk space and retry."
+    return 1
+  fi
+  apps="$(_apps_vicinae_apps)"
+  if ! _apps_vicinae_files "$lib" "$apps"; then
+    method_fail disk_full "Could not add Vicinae's menu entries, icon or themes. Check free disk space and retry."
+    return 1
+  fi
+  # Makes the vicinae:// links (used by extensions' sign-in) open in Vicinae.
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    run_logged update-desktop-database "$apps" || log_warn "update-desktop-database failed; vicinae:// links may not open until you log out and in."
+  fi
+  f="$(_apps_vicinae_autostart)"
+  if ! { mkdir -p "${f%/*}" \
+      && printf '[Desktop Entry]\nType=Application\nName=Vicinae launcher\nComment=Starts the Vicinae launcher in the background (added by %s)\nExec=%s server --replace\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n' \
+           "$XX_PREFIX" "$(_apps_vicinae_exec)" > "$f"; }; then
+    method_fail disk_full "Could not add Vicinae to the programs that start at login. Check free disk space and retry."
+    return 1
+  fi
+  # The AppImage an older version of this installer put in ~/Applications.
+  old="$HOME/Applications/Vicinae.AppImage"
+  [ ! -e "$old" ] || rm -f "$old" || log_warn "Could not delete the old $old; delete it yourself."
+  # Start it now in a desktop session; otherwise it starts at the next login.
+  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v setsid >/dev/null 2>&1; then
+    setsid -f "$(_apps_vicinae_link)" server --replace </dev/null >/dev/null 2>&1 \
+      || ui_note "Vicinae will start at your next login (starting it now did not work)."
+  fi
+}
+
+vicinae::check() {
+  [ -f "$(_apps_vicinae_lib)/usr/bin/vicinae" ] || [ -f "$(_apps_vicinae_lib)/AppRun" ] || return 1
+  [ -L "$(_apps_vicinae_link)" ] && [ -e "$(_apps_vicinae_link)" ]
+}
+
+# _apps_vicinae_template: import config/vicinae/*.json(c), if the maintainer ships any.
+_apps_vicinae_template() {
+  local src="${XX_VICINAE_TEMPLATE_DIR:-$XX_REPO_DIR/config/vicinae}" cfg f names="" n
+  local -a files=()
+  for f in "$src"/*.json "$src"/*.jsonc; do [ ! -f "$f" ] || files+=("$f"); done
+  if [ "${#files[@]}" -eq 0 ]; then
+    log_info "No Vicinae template in $src yet; nothing imported."
+    return 0
+  fi
+  cfg="${XDG_CONFIG_HOME:-$HOME/.config}/vicinae"
+  mkdir -p "$cfg" || { ui_note "Could not create $cfg, so the AmRRON Vicinae settings were not added. Check permissions, then run: $XX_PREFIX setup --reinstall --only vicinae"; return 0; }
+  for f in "${files[@]}"; do
+    n="$XX_PREFIX-${f##*/}"
+    cp -f "$f" "$cfg/$n" || { ui_note "Could not copy $n into $cfg. Check free disk space, then run: $XX_PREFIX setup --reinstall --only vicinae"; return 0; }
+    names+="${names:+, }\"$n\""
+  done
+  if [ ! -e "$cfg/settings.json" ]; then
+    printf '{\n  "imports": [%s]\n}\n' "$names" > "$cfg/settings.json" \
+      || ui_note "Could not write $cfg/settings.json. Check free disk space, then run: $XX_PREFIX setup --reinstall --only vicinae"
+    return 0
+  fi
+  # Your settings.json is yours (Vicinae also writes to it): never edited, only checked.
+  for f in "${files[@]}"; do
+    grep -qF "\"$XX_PREFIX-${f##*/}\"" "$cfg/settings.json" && continue
+    ui_note "Vicinae: to use the $XX_DISPLAY_NAME settings, add this line inside the { } of $cfg/settings.json:  \"imports\": [$names],"
+    return 0
+  done
+}
+
+vicinae::configure() {
+  _apps_vicinae_template
+  keys_shortcut_set "Vicinae" "<Alt>space" "$(_apps_vicinae_command)" vicinae \
+    || ui_note "Vicinae is installed, but Alt+Space could not be set up (see: $XX_PREFIX log). Set it yourself in Keyboard settings: a custom shortcut running '$(_apps_vicinae_command)'."
+}
+
+vicinae::remove() {
+  local lib f td
+  lib="$(_apps_vicinae_lib)"
+  td="$(_apps_vicinae_themes)"
+  keys_shortcut_unset "Vicinae" "<Alt>space" "$(_apps_vicinae_command)" \
+    || { method_fail unknown "Could not remove the Alt+Space shortcut for Vicinae. Remove it in Keyboard settings, Shortcuts, then retry."; return 1; }
+  # Only what came out of our copy of the AppImage (its file names), nothing of yours.
+  for f in "$lib"/usr/share/applications/vicinae*.desktop; do
+    [ ! -e "$f" ] || rm -f "$(_apps_vicinae_apps)/${f##*/}"
+  done
+  for f in "$lib"/usr/share/vicinae/themes/*; do
+    [ ! -e "$f" ] || rm -rf "${td:?}/${f##*/}"
+  done
+  [ ! -f "$lib/usr/share/icons/hicolor/512x512/apps/vicinae.png" ] || rm -f "$(_apps_vicinae_icon)"
+  if [ -L "$(_apps_vicinae_link)" ]; then rm -f "$(_apps_vicinae_link)"; fi
+  rm -f "$(_apps_vicinae_autostart)"
+  rm -rf "$lib" || { method_fail unknown "Could not delete $lib. Remove it by hand."; return 1; }
+  ui_note "Vicinae: your own Vicinae settings (~/.config/vicinae) were kept. A running Vicinae stops when you log out."
+}
+
+# === keyd (Caps Lock Hyper key) ===
+# Built from source (Linux Mint 22 / Ubuntu 24.04 have no keyd package; it arrived in
+# 25.04). Only its programs are linked into /usr/local/bin; nothing is switched on here.
+# The service and /etc/keyd settings are written only by "amrron keys --hyper on"
+# (lib/keys.sh, journal scope "hyper"). The keyd group is what upstream's "make install"
+# and sysusers.d file create; keyd uses it for its control socket.
+keyd::install() {
+  m_source_install keyd || return 1
+  if ! getent group keyd >/dev/null 2>&1; then
+    journal_cmd install "sudo groupadd --system keyd" "sudo groupdel keyd" \
+      || { method_fail dependency "keyd was built, but its 'keyd' group could not be created. Run 'sudo groupadd --system keyd' yourself."; return 1; }
+  fi
+}
+
+keyd::check() { m_source_check keyd; }
+
+keyd::remove() {
+  if [ "$(keys_hyper_status)" = on ] || [ -n "$(journal_list hyper)" ]; then
+    keys_hyper_off \
+      || { method_fail unknown "Caps Lock could not be put back to normal, so keyd was kept. Run '$XX_PREFIX keys --hyper off', then retry."; return 1; }
+  fi
+  m_source_remove keyd || return 1
+  journal_cmd_uninstall install "sudo groupadd --system keyd" \
+    || { method_fail unknown "keyd was removed, but its 'keyd' group was not. Run 'sudo groupdel keyd' yourself."; return 1; }
+}
+
 # === Everything else in the comms, security, utilities and desktop groups ===
 # Signal, Lynis (apt-repo), Session, SimpleX, LocalSend, PGPony, balenaEtcher, gum
-# (deb), ADAMANT, Tuta, Vicinae (AppImage), nmail (tarball), KeePassXC, Kleopatra
+# (deb), ADAMANT, Tuta, nmail (tarball), KeePassXC, Kleopatra
 # (flatpak), Thunderbird, GPA, GtkHash, Fail2ban, UFW, LibreOffice, audio tools,
 # ADB, jq (apt), Black Mail (bookmark), PFTE, CHIRP-next (manual): the generic
 # methods do everything; nothing to override.

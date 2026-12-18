@@ -8,7 +8,7 @@ XX_REPO_DIR="${XX_REPO_DIR:-$(cd "$(dirname "$_self")/.." && pwd)}"
 export XX_REPO_DIR
 
 for _lib in brand core ui state journal download catalog methods preflight runner upgrade identity \
-            template radio modes harden; do
+            template radio modes harden menu keys; do
   # shellcheck source=/dev/null
   source "$XX_REPO_DIR/lib/$_lib.sh"
 done

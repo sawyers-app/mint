@@ -1,0 +1,4 @@
+#!/bin/bash
+# groupadd stub: logs argv; exits $GROUPADD_STUB_RC (default 0).
+printf 'groupadd %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+exit "${GROUPADD_STUB_RC:-0}"

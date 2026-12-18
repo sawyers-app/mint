@@ -175,7 +175,10 @@ _setup_run() {
   local -a core=() all=()
   mapfile -t core < <(_setup_core_pending)
   all=("${core[@]}" "$@")
-  [ "${#all[@]}" -gt 0 ] || return 0
+  if [ "${#all[@]}" -eq 0 ]; then
+    menu_refresh
+    return 0
+  fi
   if [ "$_SETUP_REINSTALL" = 1 ]; then
     # --reinstall: forget the recorded result so the runner installs them again.
     for id in "$@"; do state_del "$id" || return 1; done
@@ -185,6 +188,7 @@ _setup_run() {
   # menu finds it and switches from plain prompts to gum.
   hash -r
   _setup_render
+  menu_refresh
   _setup_desktop_offer
   return "$rc"
 }
@@ -568,6 +572,7 @@ _setup_remove() {
     fi
   done
   rm -rf "$tmp" || log_warn "Could not delete the temporary folder $tmp."
+  menu_refresh
   _setup_desktop_prune
   return "$rc"
 }
@@ -602,66 +607,26 @@ _setup_desktop_dir() {
   printf '%s\n' "$d"
 }
 
-_setup_desktop_appdirs() {
-  local data="${XDG_DATA_HOME:-$HOME/.local/share}"
-  printf '%s\n' "${XX_APPLICATIONS_DIRS:-$data/applications:/usr/local/share/applications:/usr/share/applications:$data/flatpak/exports/share/applications:/var/lib/flatpak/exports/share/applications}" | tr ':' '\n'
-}
-
-# _setup_desktop_index: fill _SD_NAME[file name] and _SD_BIN[program] with menu entries
-# that are shown in the menu (no NoDisplay/Hidden); the first folder listed wins.
-_setup_desktop_index() {
-  local d f line ex hide grp w
-  declare -gA _SD_NAME=() _SD_BIN=()
-  while IFS= read -r d; do
-    if [ -z "$d" ] || [ ! -d "$d" ]; then continue; fi
-    for f in "$d"/*.desktop; do
-      [ -f "$f" ] || continue
-      ex="" hide=0 grp=""
-      while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in
-          '['*) [ -z "$grp" ] || break; grp="$line" ;;
-          Exec=*) [ -n "$ex" ] || ex="${line#Exec=}" ;;
-          NoDisplay=true|Hidden=true) hide=1 ;;
-        esac
-      done < "$f"
-      [ "$hide" = 0 ] || continue
-      [ -n "${_SD_NAME[${f##*/}]+x}" ] || _SD_NAME[${f##*/}]="$f"
-      # The program: the first word of Exec (after "env VAR=value" words), no folder.
-      read -r -a w <<< "$ex"
-      while [ "${#w[@]}" -gt 0 ] && { [ "${w[0]}" = env ] || [[ "${w[0]}" == *=* ]]; }; do w=("${w[@]:1}"); done
-      [ "${#w[@]}" -gt 0 ] || continue
-      w[0]="${w[0]//\"/}"; w[0]="${w[0]##*/}"
-      [ -z "${w[0]}" ] || [ -n "${_SD_BIN[${w[0]}]+x}" ] || _SD_BIN[${w[0]}]="$f"
-    done
-  done < <(_setup_desktop_appdirs)
-}
+# The menu-entry index (menu_index, menu_app_entry) lives in lib/menu.sh; the AmRRON
+# menu folder uses the same matching.
 
 _setup_desktop_list() { printf '%s/desktop-shortcuts.list\n' "$XX_STATE_DIR"; }
 
 # _setup_desktop_candidates: "Name<TAB>menu entry" for each installed app (and VARA)
 # that has a menu entry not yet on the desktop and not handled before.
 _setup_desktop_candidates() {
-  local id f bin pkg desk list n
+  local id f desk list n
   local -A seen=() done_src=()
   desk="$(_setup_desktop_dir)"
   list="$(_setup_desktop_list)"
   if [ -f "$list" ]; then
     while IFS=$'\t' read -r _ f _; do [ -z "$f" ] || done_src[$f]=1; done < "$list"
   fi
-  _setup_desktop_index
+  menu_index
   while IFS= read -r id; do
     [ -n "$id" ] || continue
     ! _setup_is_core "$id" || continue
-    f="${_SD_NAME[$id.desktop]:-}"
-    if [ -z "$f" ] && [ "$(cat_get "$id" method 2>/dev/null)" = flatpak ]; then
-      pkg="$(cat_get "$id" pkg 2>/dev/null)" || pkg=""
-      [ -z "$pkg" ] || f="${_SD_NAME[$pkg.desktop]:-}"
-    fi
-    if [ -z "$f" ]; then
-      bin="$(cat_get "$id" bin 2>/dev/null)" || bin=""
-      [ -z "$bin" ] || f="${_SD_BIN[$bin]:-}"
-    fi
-    [ -n "$f" ] || continue
+    f="$(menu_app_entry "$id")" || continue
     if [ -n "${seen[$f]:-}" ] || [ -n "${done_src[$f]:-}" ] || [ -e "$desk/${f##*/}" ]; then continue; fi
     seen[$f]=1
     printf '%s\t%s\n' "$(_setup_name "$id")" "$f"

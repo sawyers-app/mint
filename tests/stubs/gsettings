@@ -1,0 +1,55 @@
+#!/bin/bash
+# gsettings stub: logs argv and keeps values in a small file database
+# ($GSETTINGS_STUB_DB, default gsettings.db beside the stub log), one "schema|key<TAB>value" line each.
+# Supports: get, set, reset, list-recursively <schema>. Values are stored and returned as given
+# (GVariant text, e.g. ['<Alt>space'] or 'text'). A few Cinnamon defaults are built in (below).
+# GSETTINGS_STUB_NO_CINNAMON=1: every org.cinnamon schema is missing (like a non-Cinnamon desktop).
+# GSETTINGS_STUB_FAIL_SET=1: every set fails.
+printf 'gsettings %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+db="${GSETTINGS_STUB_DB:-${STUB_LOG%/*}/gsettings.db}"
+touch "$db"
+
+default_of() { # <schema> <key>
+  case "$1|$2" in
+    "org.cinnamon.desktop.keybindings|custom-list") echo "['__dummy__']" ;;
+    "org.cinnamon.desktop.keybindings.wm|activate-window-menu") echo "['<Alt>space']" ;;
+    "org.cinnamon.desktop.keybindings.wm|close") echo "['<Alt>F4']" ;;
+    "org.cinnamon.desktop.keybindings.media-keys|terminal") echo "['<Primary><Alt>t']" ;;
+    org.cinnamon.desktop.keybindings.custom-keybinding:*"|binding") echo "@as []" ;;
+    org.cinnamon.desktop.keybindings.custom-keybinding:*) echo "''" ;;
+    *) return 1 ;;
+  esac
+}
+
+no_schema() {
+  case "$1" in
+    org.cinnamon*) [ "${GSETTINGS_STUB_NO_CINNAMON:-}" = 1 ] && { echo "No such schema $1" >&2; return 0; } ;;
+  esac
+  return 1
+}
+
+cmd="${1:-}"; shift
+case "$cmd" in
+  get)
+    no_schema "$1" && exit 1
+    v="$(awk -F'\t' -v k="$1|$2" '$1 == k { v = $2; f = 1 } END { if (f) print v; exit !f }' "$db")" \
+      || v="$(default_of "$1" "$2")" || { echo "No such key $2" >&2; exit 1; }
+    printf '%s\n' "$v" ;;
+  set)
+    no_schema "$1" && exit 1
+    [ "${GSETTINGS_STUB_FAIL_SET:-}" != 1 ] || { echo "stub: set failed" >&2; exit 1; }
+    awk -F'\t' -v k="$1|$2" '$1 != k' "$db" > "$db.tmp" && mv "$db.tmp" "$db"
+    printf '%s|%s\t%s\n' "$1" "$2" "$3" >> "$db" ;;
+  reset)
+    no_schema "$1" && exit 1
+    awk -F'\t' -v k="$1|$2" '$1 != k' "$db" > "$db.tmp" && mv "$db.tmp" "$db" ;;
+  list-recursively)
+    no_schema "$1" && exit 1
+    for k in activate-window-menu close terminal; do
+      if v="$(default_of "$1" "$k")"; then
+        awk -F'\t' -v kk="$1|$k" '$1 == kk { f = 1 } END { exit f }' "$db" && printf '%s %s %s\n' "$1" "$k" "$v"
+      fi
+    done
+    awk -F'\t' -v s="$1" 'index($1, s "|") == 1 { k = substr($1, length(s) + 2); print s " " k " " $2 }' "$db" ;;
+  *) echo "gsettings stub: unsupported command $cmd" >&2; exit 1 ;;
+esac

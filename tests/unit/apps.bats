@@ -785,11 +785,11 @@ wine_fixture() {
 
 # generic methods for other Task 12 apps work with fixtures
 
-@test "an AppImage app from part B (vicinae) installs into ~/Applications" {
-  CAT_DATA["vicinae|url"]="https://example.test/Demo-1.0.AppImage"
-  patch_fixture vicinae Demo-1.0.AppImage
-  method_install vicinae
-  [ -x "$HOME/Applications/Vicinae.AppImage" ]
+@test "an AppImage app from part B (adamant) installs into ~/Applications" {
+  CAT_DATA["adamant|url"]="https://example.test/Demo-1.0.AppImage"
+  patch_fixture adamant Demo-1.0.AppImage
+  method_install adamant
+  [ -x "$HOME/Applications/$(cat_get adamant name | tr -d ' /').AppImage" ]
 }
 
 @test "chirp-next (manual) skips cleanly when no file is given" {
