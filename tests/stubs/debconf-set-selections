@@ -1,0 +1,5 @@
+#!/bin/bash
+# debconf-set-selections stub: logs argv and the preseed lines it reads on stdin.
+printf 'debconf-set-selections %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+while IFS= read -r line; do printf 'debconf-line %s\n' "$line" >> "${STUB_LOG:-/dev/null}"; done
+exit 0

@@ -2,6 +2,8 @@
 # dpkg-query stub: logs argv. A package listed in $DPKG_STUB_INSTALLED (space separated)
 # prints "ii " (status abbreviation); anything else exits 1.
 printf 'dpkg-query %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+# `-W -f=...Architecture...` (no package): print $DPKG_STUB_ARCH_OUT, one architecture per line.
+case "$*" in *Architecture*) [ -z "${DPKG_STUB_ARCH_OUT:-}" ] || printf '%s\n' "$DPKG_STUB_ARCH_OUT"; exit 0 ;; esac
 pkg="${*: -1}"
 case " ${DPKG_STUB_INSTALLED:-} " in
   *" $pkg "*) printf 'ii ' ;;

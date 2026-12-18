@@ -2,6 +2,8 @@
 # gpg stub: logs argv (and GNUPGHOME when set).
 #   --show-keys: pub+fpr for $GPG_STUB_FPR, then a sub+fpr for $GPG_STUB_SUBFPR (default a fixed
 #     value); $GPG_STUB_FPR2 adds a second primary key; $GPG_STUB_RC makes it fail.
+#   --verify: exits $GPG_STUB_VERIFY_RC (default 0); with --status-fd it prints a VALIDSIG line
+#     whose last field is $GPG_STUB_SIGNER (default $GPG_STUB_FPR).
 #   --import: no-op.  --export --output <out> <fpr>: writes "exported <fpr>" to <out>.
 printf 'gpg %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 [ -z "${GNUPGHOME:-}" ] || printf 'gnupghome %s\n' "$GNUPGHOME" >> "${STUB_LOG:-/dev/null}"
@@ -18,6 +20,12 @@ for a in "$@"; do
         printf 'pub:-:255:22:CCCC:1700000000:::-:::scESC::::::23::0:\n'
         printf 'fpr:::::::::%s:\n' "$GPG_STUB_FPR2"
       fi
+      exit 0 ;;
+    --verify)
+      [ -z "${GPG_STUB_VERIFY_RC:-}" ] || exit "$GPG_STUB_VERIFY_RC"
+      case " $* " in
+        *" --status-fd "*) printf '[GNUPG:] VALIDSIG %s 2026-11-05 1793861949 0 4 0 1 8 00 %s\n' "${GPG_STUB_SUBFPR:-1111111111111111111111111111111111111111}" "${GPG_STUB_SIGNER:-${GPG_STUB_FPR:-0000000000000000000000000000000000000000}}" ;;
+      esac
       exit 0 ;;
     --export)
       out=""; prev=""

@@ -136,3 +136,4 @@ This is an ISO-build project, not a post-install script. It uses Cubic, runs as 
 4. Never re-host VARA, Winlink Express, VarAC, the VB6 runtime or PFTE. Have the user download them and pass in the local zip path. downloads.winlink.org returns 403 to scripts.
 5. Use i386 multiarch only when needed (Wine/VARA, QtTermTCP).
 6. Pick noble debs, not jammy ones, where vendors offer both (VeraCrypt, SDR++, SimpleX).
+7. **Trust-on-origin exception: Proton Mail.** Proton publishes no signature, only `version.json` with a SHA-512 on the same proton.me origin as the .deb. The installer checks that SHA-512 and refuses any stable version below the one we tested (`_PROTON_MIN_VER` in apps.sh), so a replayed old manifest is rejected. It cannot protect against a compromised proton.me. This is the one app that is not pinned by a checksum or key held in this repo.

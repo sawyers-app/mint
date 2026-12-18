@@ -206,3 +206,11 @@ setup() {
   grep -q -- '--proto =https' "$STUB_LOG"
   grep -q -- '--proto-redir =https' "$STUB_LOG"
 }
+
+@test "a binary download containing NUL bytes is accepted without any shell warning" {
+  local sha
+  sha="$(sha256sum "$REPO_ROOT/tests/fixtures/nulls.bin" | cut -d' ' -f1)"
+  run --separate-stderr dl_fetch https://example.test/nulls.bin "$sha"
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+}

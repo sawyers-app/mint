@@ -359,6 +359,14 @@ app qdmr \
   desc="Program DMR digital radios (Anytone, TYT, Radioddity and others)." \
   note="Linux Mint's version is 0.11; a newer flatpak bundle exists and will be offered later."
 
+# source: https://chirpmyradio.com/projects/chirp/wiki/ChirpOnLinux
+app chirp-next \
+  name="CHIRP-next (newest radios)" cat=programming platform=none easy=no \
+  method=manual \
+  hint="Download the official CHIRP-next AppImage in your web browser from https://chirpmyradio.com/projects/chirp/wiki/ChirpOnLinux (the site blocks automated downloads, so this installer cannot fetch it). Then make it runnable: right-click the file > Properties > Permissions > allow running as a program." \
+  desc="The newest CHIRP, with support for radios the Linux Mint package does not know yet." \
+  note="You download this one yourself. The CHIRP entry above installs Linux Mint's older package, which is fine for most radios."
+
 # --- Propagation --------------------------------------------------------------
 
 # source: https://github.com/jawatson/voacapl/releases/tag/v0.7.7
@@ -415,6 +423,241 @@ app gps \
   desc="GPS daemon, viewers, u-blox tools and accurate time-keeping from a GPS receiver." \
   note="u-center (the u-blox Windows program) has no Linux version; ubxtool, in gpsd, replaces it."
 
+# source: https://packages.ubuntu.com/noble/jq
+app jq \
+  name="jq" cat=utilities platform=none easy=yes \
+  method=apt pkg=jq bin=jq \
+  desc="Reads and writes JSON files. The installer uses it to merge your radio settings." \
+  note="Installed automatically so other tools can rely on it."
+
+# source: https://packages.ubuntu.com/noble/pavucontrol
+app audio \
+  name="Audio tools" cat=utilities platform=none easy=yes \
+  method=apt pkg="pavucontrol pulseaudio-utils pipewire" bin=pavucontrol \
+  desc="Volume control window and sound-card tools for choosing which radio interface your programs hear and speak through."
+
+# source: https://packages.ubuntu.com/noble/adb
+app adb \
+  name="ADB (Android tools)" cat=utilities platform=none easy=yes \
+  method=apt pkg="adb android-sdk-platform-tools-common" bin=adb \
+  desc="Talk to an Android phone over USB, for example to install radio apps or clean it up." \
+  note="Includes the rules that let a normal user use a phone over USB."
+
+# source: https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/releases/tag/v1.3.1
+app uad-ng \
+  name="Universal Android Debloater" cat=utilities platform=none easy=yes deps="adb" \
+  method=tarball ver=1.3.1 bin=uad-ng-noselfupdate-linux \
+  url="https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/releases/download/v{ver}/uad-ng-noselfupdate-linux.tar.gz" \
+  sha256=f4dd84f4bbce870e3be9a6803b8406a3685b0b7c17003de7c2ff885b610404cc \
+  desc="Remove unwanted pre-installed apps from an Android phone, safely and with an undo list." \
+  note="The 'noselfupdate' build never updates itself, so what you run is what was checked here. Start it with: uad-ng. Plug in the phone with USB debugging on."
+
+# source: https://etcher.balena.io/
+app etcher \
+  name="balenaEtcher" cat=utilities platform=none easy=yes \
+  method=deb ver=2.1.12 pkg=balena-etcher bin=balena-etcher \
+  url="https://github.com/balena-io/etcher/releases/download/v{ver}/balena-etcher_{ver}_amd64.deb" \
+  sha256=1210dd4c708746e1760575f0c65cfa600bc435a759471165eda8c36e308b4629 \
+  desc="Write a Linux or Raspberry Pi image to a USB stick or SD card." \
+  note="Large download (about 150 MB)."
+
+# source: https://packages.ubuntu.com/noble/libreoffice
+app libreoffice \
+  name="LibreOffice" cat=utilities platform=none easy=yes \
+  method=apt pkg=libreoffice bin=libreoffice \
+  desc="Word processor, spreadsheet and presentations, for logs, forms and nets." \
+  note="Already part of most Linux Mint installs; this makes sure it is there."
+
+# source: https://www.winehq.org/ (Ubuntu noble packages; winetricks from github.com/Winetricks/winetricks tag 20260125)
+app wine \
+  name="Wine (Windows programs)" cat=utilities platform=none easy=no \
+  method=apt pkg="wine wine64 wine32:i386 winetricks" bin=wine i386=yes ver=20260125 \
+  url="https://raw.githubusercontent.com/Winetricks/winetricks/{ver}/src/winetricks" \
+  sha256=431f82fc74000e6c864409f1d8fb495d696c03928808e3e8acffc45179312a7b \
+  desc="Runs Windows programs on Linux. Needed for VARA, installed for you by 'amrron vara'." \
+  note="Turns on 32-bit (i386) packages. Linux Mint's winetricks is old, so a newer winetricks, checked against a fixed checksum, is installed over it in /usr/local/bin."
+
+# --- Comms --------------------------------------------------------------------
+
+# source: https://signal.org/download/linux/
+app signal \
+  name="Signal" cat=comms platform=messaging easy=yes \
+  method=apt-repo pkg=signal-desktop bin=signal-desktop \
+  key_url="https://updates.signal.org/desktop/apt/keys.asc" \
+  key_fpr=DBA36B5181D0C816F630E889D980A17457F6FB06 \
+  sources="Types: deb\nURIs: https://updates.signal.org/desktop/apt\nSuites: xenial\nComponents: main\nArchitectures: amd64" \
+  desc="Private, end-to-end encrypted text, voice and video messaging." \
+  note="Installed from Signal's own software source, so Update Manager keeps it current. Needs the Signal app on your phone to link."
+
+# source: https://github.com/session-foundation/session-desktop/releases/tag/v1.19.2
+app session \
+  name="Session" cat=comms platform=messaging easy=yes \
+  method=deb ver=1.19.2 pkg=session-desktop bin=session-desktop \
+  url="https://github.com/session-foundation/session-desktop/releases/download/v{ver}/session-desktop-linux-amd64-{ver}.deb" \
+  sha256=324844989191ed709ae342b0e0027d25cc28f41ec209100785930dad98b4794a \
+  desc="Private messenger that needs no phone number and routes messages through an anonymous network." \
+  note="Large download (about 130 MB)."
+
+# source: https://github.com/simplex-chat/simplex-chat/releases/tag/v7.1.7
+app simplex \
+  name="SimpleX Chat" cat=comms platform=messaging easy=yes \
+  method=deb ver=7.1.7 pkg=simplex bin=simplex-chat \
+  url="https://github.com/simplex-chat/simplex-chat/releases/download/v{ver}/simplex-desktop-ubuntu-24_04-x86_64.deb" \
+  sha256=0ad9e5a8240c0317dc8751bca1eae41ebcae37bfbfe002f691bb1bdab60082f1 \
+  desc="Private messenger with no user IDs at all, not even a random number." \
+  note="Large download (about 260 MB)."
+
+# source: https://github.com/adamant-im/adamant-im/releases/tag/v4.12.1
+app adamant \
+  name="ADAMANT Messenger" cat=comms platform=messaging easy=yes \
+  method=appimage ver=4.12.1 \
+  url="https://github.com/adamant-im/adamant-im/releases/download/v{ver}/ADAMANT-Messenger-{ver}.AppImage" \
+  sha256=fa0ce6eff0f9c32ea708a1ccd2c48eebf142c80bed2d1fbb9094d5da3cb7e6bf \
+  desc="Blockchain-based anonymous messenger with no phone number or email needed." \
+  note="Large download (about 130 MB)."
+
+# source: https://localsend.org/download
+app localsend \
+  name="LocalSend" cat=comms platform=fileshare easy=yes \
+  method=deb ver=1.19.1 pkg=localsend bin=localsend \
+  url="https://github.com/localsend/localsend/releases/download/v{ver}/LocalSend-{ver}-linux-x86-64.deb" \
+  sha256=18b5973b332144b75470f1a28d51321da33ba698e286211226fe5278a0181ef8 \
+  desc="Send files to phones and computers on the same Wi-Fi or network, with no internet and no account." \
+  note="Works on your local network only. Allow it through your firewall if you turn one on."
+
+# --- Email --------------------------------------------------------------------
+
+# source: https://packages.ubuntu.com/noble/thunderbird
+app thunderbird \
+  name="Thunderbird" cat=email platform=email easy=yes \
+  method=apt pkg=thunderbird bin=thunderbird \
+  desc="Email, calendar and contacts in one program." \
+  note="Linux Mint's own package (not a snap)."
+
+# source: https://proton.me/mail/download
+app protonmail \
+  name="Proton Mail" cat=email platform=email easy=yes \
+  method=config ver=stable bin=proton-mail \
+  desc="Desktop app for Proton Mail, encrypted email." \
+  note="Needs a Proton account (the desktop app needs a paid plan). The installer reads Proton's own version list, downloads the stable .deb and checks Proton's published SHA-512 before installing."
+
+# source: https://tuta.com/
+app tuta \
+  name="Tuta Mail" cat=email platform=email easy=yes \
+  method=appimage ver=377.261215.0 \
+  url="https://github.com/tutao/tutanota/releases/download/tutanota-desktop-release-{ver}/tutanota-desktop-linux.AppImage" \
+  sha256=0b73de0d9b517d7cb431229274b4b2d7966214639483ec6de0391d7699702875 \
+  desc="Desktop app for Tuta, encrypted email and calendar." \
+  note="Tuta only publishes an AppImage (no .deb). Large download (about 150 MB). It is the build Tuta posts on GitHub, fixed to one release."
+
+# source: https://github.com/d99kris/nmail/releases/tag/v5.18.25
+app nmail \
+  name="nmail" cat=email platform=email easy=yes \
+  method=tarball ver=5.18.25 bin=nmail \
+  url="https://github.com/d99kris/nmail/releases/download/v{ver}/nmail-{ver}-linux-x86_64-glibc.tar.gz" \
+  sha256=a482c0df56db4c492d87df1822b3f23a355ea61299ce85727d107a4b3621a260 \
+  desc="Email in a terminal window: light, fast and works over slow links." \
+  note="Text-only. Open a terminal and type: nmail"
+
+# source: https://black.com
+app blackmail \
+  name="Black Mail (black.com)" cat=email platform=email easy=yes \
+  method=bookmark url="https://black.com" \
+  desc="Adds a browser bookmark for the black.com private email service." \
+  note="A web service, not a program: the installer only saves a bookmark."
+
+# --- Security and privacy -------------------------------------------------------
+
+# source: https://flathub.org/apps/org.keepassxc.KeePassXC
+app keepassxc \
+  name="KeePassXC" cat=security platform=none easy=yes \
+  method=flatpak pkg=org.keepassxc.KeePassXC \
+  desc="Password manager that keeps everything in one encrypted file on your computer."
+
+# source: https://veracrypt.io/en/Downloads.html
+app veracrypt \
+  name="VeraCrypt" cat=security platform=none easy=yes \
+  method=deb ver=1.26.31 pkg=veracrypt bin=veracrypt \
+  url="https://github.com/VeraCrypt/VeraCrypt/releases/download/VeraCrypt_{ver}/veracrypt-{ver}-Ubuntu-24.04-amd64.deb" \
+  sha256=3892504464054312b255698e1034e6374315a9cd8046006fde046830995466c6 \
+  desc="Encrypts a whole drive, a USB stick or a single container file." \
+  note="Also checked against VeraCrypt's own signature before it is installed. Not in Linux Mint's software list."
+
+# source: https://flathub.org/apps/org.kde.kleopatra
+app kleopatra \
+  name="Kleopatra" cat=security platform=none easy=yes \
+  method=flatpak pkg=org.kde.kleopatra \
+  desc="Manage OpenPGP keys, and encrypt, sign and check files and email."
+
+# source: https://packages.ubuntu.com/noble/gpa
+app gpa \
+  name="GPA" cat=security platform=none easy=yes \
+  method=apt pkg=gpa bin=gpa \
+  desc="A simple window for managing your encryption keys (GnuPG)."
+
+# source: https://packages.ubuntu.com/noble/gtkhash
+app gtkhash \
+  name="GtkHash" cat=security platform=none easy=yes \
+  method=apt pkg=gtkhash bin=gtkhash \
+  desc="Check a downloaded file's checksum to see that it was not changed or damaged."
+
+# source: https://github.com/norsehorse-dev/PGPonyDesktop/releases/tag/v3.1.1
+app pgpony \
+  name="PGPony" cat=security platform=none easy=yes \
+  method=deb ver=3.1.1 pkg=pgpony bin=pgpony \
+  url="https://github.com/norsehorse-dev/PGPonyDesktop/releases/download/v{ver}/PGPony-linux.deb" \
+  sha256=b9f7bba25dbc9f087bc94dd76708b37f79b9596fadfc5dfc62f6e7c10c2d5a51 \
+  desc="Simple OpenPGP program for encrypting, signing and checking messages and files." \
+  note="Large download (about 110 MB)."
+
+# source: https://paranoiaworks.com/download/
+app pfte \
+  name="PFTE (Paranoia File and Text Encryption)" cat=security platform=none easy=yes \
+  method=manual \
+  hint="Download the Linux .deb of PFTE in your web browser from the official site https://paranoiaworks.com/download/ (it is free but may not be re-distributed, so this installer cannot fetch it). Then install it with: sudo apt install ./<the file you downloaded>.deb" \
+  desc="Encrypt files and text with a password, for sending secure messages over radio." \
+  note="You download this one yourself, from its authors."
+
+# source: https://packages.ubuntu.com/noble/wireshark
+app wireshark \
+  name="Wireshark" cat=security platform=none easy=yes \
+  method=apt pkg=wireshark bin=wireshark \
+  desc="Look at the network traffic on your computer, for troubleshooting and learning." \
+  note="Your user is added to the 'wireshark' group so you can capture without root. Log out and back in once for it to take effect."
+
+# source: https://cisofy.com/lynis/
+app lynis \
+  name="Lynis" cat=security platform=none easy=yes \
+  method=apt-repo pkg=lynis bin=lynis \
+  key_url="https://packages.cisofy.com/keys/cisofy-software-public.key" \
+  key_fpr=84FAA9983B24AEF24D6C87F1FEBB7D1812576482 \
+  sources="Types: deb\nURIs: https://packages.cisofy.com/community/lynis/deb/\nSuites: stable\nComponents: main" \
+  desc="Security checkup: scans your computer and lists what to fix." \
+  note="Installed from CISOfy's own software source (newer than Linux Mint's). Run it with: sudo lynis audit system"
+
+# source: https://github.com/evilsocket/opensnitch/releases/tag/v1.8.0
+app opensnitch \
+  name="OpenSnitch" cat=security platform=none easy=no \
+  method=deb ver=1.8.0 pkg="opensnitch python3-opensnitch-ui" bin=opensnitch-ui \
+  url="https://github.com/evilsocket/opensnitch/releases/download/v{ver}/opensnitch_{ver}-1_amd64.deb" \
+  sha256=9f517926877f07761ca95ec43dc9daefecac582574f9856079e1064be3fa1c8a \
+  desc="Application firewall: asks you before a program may connect to the internet." \
+  note="Only installed when you pick it. The installer switches it off straight after installing (and keeps its tray icon from starting at login), because it would ask a question for every connection. It is switched on only by Hardening (amrron harden)."
+
+# source: https://packages.ubuntu.com/noble/fail2ban
+app fail2ban \
+  name="Fail2ban" cat=security platform=none easy=no \
+  method=apt pkg=fail2ban bin=fail2ban-client \
+  desc="Blocks computers that keep guessing your passwords." \
+  note="Only installed when you pick it. The installer switches it off straight after installing, because the Linux Mint package would start watching SSH logins on its own. It is switched on only by Hardening (amrron harden)."
+
+# source: https://packages.ubuntu.com/noble/ufw
+app ufw \
+  name="UFW firewall" cat=security platform=none easy=yes \
+  method=apt pkg=ufw bin=ufw \
+  desc="A simple firewall that blocks unwanted connections to your computer." \
+  note="Installed only, and not turned on. Choose its rules in Hardening (amrron harden)."
+
 # --- Desktop ------------------------------------------------------------------
 
 # source: https://conky.cc/ (noble package conky-all)
@@ -423,6 +666,24 @@ app conky \
   method=apt pkg=conky-all bin=conky \
   desc="Always-on desktop panel: callsign, grid, UTC and local time, active mode, radio, IP and battery." \
   note="Edit which rows it shows in the conky-sections file in your config folder (see the comments inside)."
+
+# source: https://github.com/vicinaehq/vicinae/releases/tag/v0.31.2
+app vicinae \
+  name="Vicinae" cat=desktop platform=none easy=yes \
+  method=appimage ver=0.31.2 \
+  url="https://github.com/vicinaehq/vicinae/releases/download/v{ver}/Vicinae-x86_64.AppImage" \
+  sha256=187de8fa655a67d989ed9076df41a99306cb644ebcbdfdd90f0eefd6d0232b51 \
+  desc="Fast launcher: press a key, type, and open apps, files, clipboard history and more." \
+  note="Works on Linux Mint's X11 desktop, but it is built for Wayland: 'paste into the other app' does not work on X11 yet (copy does), and you choose the opening hotkey yourself in Keyboard settings. Large download (about 130 MB)."
+
+# source: https://github.com/charmbracelet/gum/releases/tag/v2.0.2
+app gum \
+  name="gum" cat=utilities platform=none easy=yes core=yes \
+  method=deb ver=2.0.2 pkg=gum bin=gum \
+  url="https://github.com/charmbracelet/gum/releases/download/v{ver}/gum_{ver}_amd64.deb" \
+  sha256=9aad8600d9d280d91544439f35db4c9583cc0201bb718ac6afcc0f4989ea945b \
+  desc="Draws the friendly menus and progress bars in this installer." \
+  note="Always installed; this installer falls back to plain text without it."
 
 # === Overrides ===============================================================
 # Per-app special steps. Each section starts with a banner like the ones below.
@@ -954,3 +1215,226 @@ conky::configure() {
       || log_warn "Conky could not start now. It will start at your next login; to try again run: conky -c $conf"
   fi
 }
+
+# === Shared helper for several .deb files ===
+
+# _apps_apt_install_debs <file>...: install downloaded .deb files in ONE apt call
+# (apt works out their dependencies). The files must sit in the same folder.
+_apps_apt_install_debs() {
+  local dir old f rc=0
+  local -a args=()
+  dir="$(dirname "$1")"
+  for f in "$@"; do
+    args+=("./$(basename "$f")")
+  done
+  _m_apt_refresh || return 1
+  old="$PWD"
+  cd "$dir" || { method_fail dependency "Could not open the download folder $dir."; return 1; }
+  _m_apt_sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "${args[@]}" || rc=$?
+  cd "$old" || log_warn "Could not return to $old."
+  return "$rc"
+}
+
+# _apps_service_off <unit>: switch a service off now and at boot. Without a running
+# systemd (a container) `--root=/` edits the unit links directly.
+_apps_service_off() {
+  if [ -d "${XX_SYSTEMD_DIR:-/run/systemd/system}" ]; then
+    run_logged sudo systemctl disable --now "$1"
+  else
+    run_logged sudo systemctl --root=/ disable "$1.service"
+  fi
+}
+
+# _apps_fetch_or_fail <what> <url> <sha256|float> <name>: dl_fetch with a classed failure.
+# The cached path lands in _M_FILE (this runs in the current shell, never in $(...)).
+_apps_fetch_or_fail() {
+  local what="$1" rc=0
+  _M_FILE=""
+  _M_FILE="$(dl_fetch "$2" "$3" "$4" 3>/dev/null)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    method_fail "$(dl_class_for_rc "$rc" || echo unknown)" "Could not get $what (download step failed, code $rc). Check your internet connection and run the installer again."
+    return 1
+  fi
+}
+
+# === Proton Mail ===
+# Proton publishes a version list. Read it, take the STABLE .deb, download it and
+# check Proton's own SHA-512 before installing (the file's name always says "beta").
+_PROTON_MANIFEST_URL="https://proton.me/download/mail/linux/version.json"
+# Never accept an older version than the one we tested (a replayed old manifest).
+_PROTON_MIN_VER=1.16.1
+
+protonmail::install() {
+  local manifest row ver url want got
+  _m_apt_ensure jq || return 1
+  _apps_fetch_or_fail "Proton's version list" "$_PROTON_MANIFEST_URL" float protonmail.version.json || return 1
+  manifest="$_M_FILE"
+  row="$(jq -r 'first(.Releases[] | select(.CategoryName == "Stable")) as $r
+      | first($r.File[] | select(.Identifier | test("deb"))) as $f
+      | [$r.Version, $f.Url, $f.Sha512CheckSum] | @tsv' "$manifest" 2>>"${XX_LOG_FILE:-/dev/null}")" || row=""
+  IFS=$'\t' read -r ver url want <<< "$row"
+  want="$(printf '%s' "$want" | tr '[:upper:]' '[:lower:]')"
+  if [ -z "$ver" ] || ! cat_valid_ver "$ver" \
+      || [[ "$url" != https://proton.me/download/mail/linux/* ]] \
+      || ! [[ "$want" =~ ^[0-9a-f]{128}$ ]]; then
+    method_fail download "Proton's version list did not have a stable .deb with a checksum, so Proton Mail was not installed. Try again later, or download it from https://proton.me/mail/download."
+    return 1
+  fi
+  if [ "$(printf '%s\n%s\n' "$_PROTON_MIN_VER" "$ver" | sort -V | head -n 1)" != "$_PROTON_MIN_VER" ]; then
+    method_fail checksum "Proton's version list offers Proton Mail $ver, which is older than $_PROTON_MIN_VER, the oldest version we tested. It was not installed. Try again later and report this if it repeats."
+    return 1
+  fi
+  _apps_fetch_or_fail "Proton Mail $ver" "$url" float "protonmail-$ver.deb" || return 1
+  got="$(sha512sum "$_M_FILE")" || got=""
+  got="${got%% *}"
+  if [ "$got" != "$want" ]; then
+    rm -f "$_M_FILE" "$_M_FILE.sha256"
+    method_fail checksum "The Proton Mail download does not match the SHA-512 Proton published, so it was not installed. The file was deleted. Try again, and report this if it repeats."
+    return 1
+  fi
+  log_info "Proton Mail $ver matches Proton's SHA-512."
+  _apps_apt_install_debs "$_M_FILE"
+}
+
+protonmail::check() { _m_pkg_installed proton-mail; }
+protonmail::remove() { _m_apt_sudo apt-get remove -y proton-mail; }
+
+# === VeraCrypt ===
+# The .deb is pinned by SHA-256 like any other, and ALSO checked against VeraCrypt's
+# detached signature (.sig). The signing key must be the one whose fingerprint is
+# published on https://veracrypt.io/en/Downloads.html.
+_VERACRYPT_FPR=5069A233D55A0EEB174A5FC3821ACD02680D16DE
+_VERACRYPT_KEY_URL="https://veracrypt.io/VeraCrypt_PGP_public_key.asc"
+_VERACRYPT_SIG_SHA=c7f4d6d10f504fd064f9a19006e294b85cdd527c182e85bdc749175a3062f592
+
+veracrypt::install() {
+  local deb sig key fprs gh status ver sigurl
+  ver="$(_m_ver veracrypt)" || return 1
+  sigurl="${_VERACRYPT_SIG_URL:-https://github.com/VeraCrypt/VeraCrypt/releases/download/VeraCrypt_$ver/veracrypt-$ver-Ubuntu-24.04-amd64.deb.sig}"
+  _m_fetch veracrypt || return 1
+  deb="$_M_FILE"
+  _apps_fetch_or_fail "the VeraCrypt signature" "$sigurl" "$_VERACRYPT_SIG_SHA" veracrypt.deb.sig || return 1
+  sig="$_M_FILE"
+  _apps_fetch_or_fail "the VeraCrypt signing key" "$_VERACRYPT_KEY_URL" float veracrypt.signing-key || return 1
+  key="$_M_FILE"
+  fprs="$(_m_key_primary_fprs "$key")" \
+    || { method_fail dependency "Could not read the VeraCrypt signing key (is gnupg installed? try 'sudo apt install gnupg'). Details are in the log (latest.log)."; return 1; }
+  if [ "$fprs" != "$_VERACRYPT_FPR" ]; then
+    method_fail checksum "The VeraCrypt signing key is not the one we expect, so VeraCrypt was not installed. This could mean VeraCrypt changed its key; report it and try again later."
+    return 1
+  fi
+  gh="$(mktemp -d "$XX_CACHE_DIR/gpg.XXXXXX")" || { method_fail disk_full "Could not create a temporary folder in $XX_CACHE_DIR. Check free disk space."; return 1; }
+  if ! { chmod 700 "$gh" && run_logged env GNUPGHOME="$gh" gpg --batch --import "$key"; }; then
+    rm -rf "$gh"
+    method_fail dependency "Could not load the VeraCrypt signing key. Retry; details are in the log (latest.log)."
+    return 1
+  fi
+  status="$(GNUPGHOME="$gh" gpg --batch --status-fd 1 --verify "$sig" "$deb" 2>>"${XX_LOG_FILE:-/dev/null}")" || status=""
+  rm -rf "$gh"
+  if ! printf '%s\n' "$status" | awk -v f="$_VERACRYPT_FPR" '$1 == "[GNUPG:]" && $2 == "VALIDSIG" && $NF == f { ok = 1 } END { exit !ok }'; then
+    method_fail checksum "The VeraCrypt download is not signed by VeraCrypt's key, so it was not installed. The file may be damaged or tampered with; try again, and report this if it repeats."
+    return 1
+  fi
+  log_info "VeraCrypt's signature is valid."
+  m_deb_install veracrypt
+}
+
+veracrypt::check() { m_deb_check veracrypt; }
+veracrypt::remove() { m_deb_remove veracrypt; }
+
+# === Wireshark ===
+# Ask the package to let your user capture packets without root, then add you to
+# the 'wireshark' group (both journaled). You must log out and in once.
+wireshark::install() {
+  local on off
+  on="echo 'wireshark-common wireshark-common/install-setuid boolean true' | sudo debconf-set-selections"
+  off="echo 'wireshark-common wireshark-common/install-setuid boolean false' | sudo debconf-set-selections"
+  journal_cmd install "$on" "$off" \
+    || { method_fail dependency "Could not prepare Wireshark's capture permission. Check that sudo works ('sudo -v') and retry."; return 1; }
+  m_apt_install wireshark || return 1
+  journal_group_add install wireshark \
+    || { method_fail dependency "Wireshark installed, but adding you to the 'wireshark' group failed. Run 'sudo usermod -aG wireshark $USER' yourself, then log out and back in."; return 1; }
+  ui_note "Wireshark: log out and back in once so you can capture network traffic."
+}
+
+wireshark::check() { m_apt_check wireshark; }
+wireshark::remove() { m_apt_remove wireshark; }
+
+# === OpenSnitch ===
+# Two .debs (the daemon and its window; the window URL follows the catalog version). The daemon would start asking about every
+# connection straight away, so it is switched off after install; Hardening turns it on.
+# (Without a running systemd, e.g. in a container, `--root=/` edits the unit links directly.)
+_OPENSNITCH_UI_SHA=3597e6ae5eedbf706622cd64bddc9649acca165ac1f63a444585dfda5435003d
+
+opensnitch::install() {
+  local daemon ui ver url auto app
+  ver="$(_m_ver opensnitch)" || return 1
+  url="${_OPENSNITCH_UI_URL:-https://github.com/evilsocket/opensnitch/releases/download/v$ver/python3-opensnitch-ui_$ver-1_all.deb}"
+  _m_fetch opensnitch || return 1
+  daemon="$_M_FILE"
+  _apps_fetch_or_fail "the OpenSnitch window program" "$url" "$_OPENSNITCH_UI_SHA" "python3-opensnitch-ui_$ver-1_all.deb" || return 1
+  ui="$_M_FILE"
+  _apps_apt_install_debs "$daemon" "$ui" || return 1
+  _apps_service_off opensnitch \
+    || { method_fail dependency "OpenSnitch installed, but its background service could not be turned off. Run 'sudo systemctl disable --now opensnitch' yourself."; return 1; }
+  # No tray icon at login until Hardening turns OpenSnitch on (undo puts the link back).
+  auto="${XX_AUTOSTART_DIR:-/etc/xdg/autostart}/opensnitch_ui.desktop"
+  app="${XX_OPENSNITCH_UI_DESKTOP:-/usr/share/applications/opensnitch_ui.desktop}"
+  journal_cmd install "sudo rm -f $auto" "if [ -e $app ]; then sudo ln -sf $app $auto; fi" \
+    || { method_fail dependency "OpenSnitch installed, but its tray icon could not be kept from starting at login. Run 'sudo rm $auto' yourself."; return 1; }
+}
+
+opensnitch::check() { m_deb_check opensnitch; }
+opensnitch::remove() { m_deb_remove opensnitch; }
+
+# === Fail2ban ===
+# The noble package turns on an SSH jail and starts the service as soon as it is
+# installed. Install it, then switch it off: only Hardening turns it on.
+fail2ban::install() {
+  m_apt_install fail2ban || return 1
+  _apps_service_off fail2ban \
+    || { method_fail dependency "Fail2ban installed, but its background service could not be turned off. Run 'sudo systemctl disable --now fail2ban' yourself."; return 1; }
+}
+
+fail2ban::check() { m_apt_check fail2ban; }
+fail2ban::remove() { m_apt_remove fail2ban; }
+
+# === Wine ===
+# Linux Mint's own packages (with 32-bit support, turned on by `i386=yes`), plus
+# upstream's newer winetricks script, pinned by SHA-256, installed over the old one.
+wine::install() {
+  m_apt_install wine || return 1
+  _m_fetch wine || return 1
+  _apps_install_bin wine "$_M_FILE" winetricks
+}
+
+wine::check() { m_apt_check wine && [ -x "$(_apps_bin_path winetricks)" ]; }
+
+wine::remove() {
+  m_apt_remove wine || return 1
+  journal_file_uninstall install "$(_apps_bin_path winetricks)" \
+    || { method_fail unknown "Wine was removed, but the newer winetricks in $(_apps_tgt)/bin could not be. Check that sudo works ('sudo -v') and retry."; return 1; }
+}
+
+# === Universal Android Debloater (uad-ng) ===
+# The tarball holds one program, uad-ng-noselfupdate-linux. A short `uad-ng` command
+# and a menu entry are added after it is unpacked.
+uad-ng::install() {
+  m_tarball_install uad-ng || return 1
+  ln -sfn "$HOME/.local/bin/uad-ng-noselfupdate-linux" "$HOME/.local/bin/uad-ng" \
+    || { method_fail unknown "Could not add the short 'uad-ng' command in ~/.local/bin. Check permissions and retry."; return 1; }
+  _apps_write_desktop uad-ng "Universal Android Debloater" "Remove unwanted apps from an Android phone" "$HOME/.local/bin/uad-ng-noselfupdate-linux" \
+    || { method_fail disk_full "Could not write the UAD menu entry. Check free disk space and retry."; return 1; }
+}
+
+uad-ng::remove() {
+  m_tarball_remove uad-ng || return 1
+  rm -f "$HOME/.local/bin/uad-ng" "$HOME/.local/share/applications/uad-ng.desktop"
+}
+
+# === Everything else in the comms, security, utilities and desktop groups ===
+# Signal, Lynis (apt-repo), Session, SimpleX, LocalSend, PGPony, balenaEtcher, gum
+# (deb), ADAMANT, Tuta, Vicinae (AppImage), nmail (tarball), KeePassXC, Kleopatra
+# (flatpak), Thunderbird, GPA, GtkHash, Fail2ban, UFW, LibreOffice, audio tools,
+# ADB, jq (apt), Black Mail (bookmark), PFTE, CHIRP-next (manual): the generic
+# methods do everything; nothing to override.

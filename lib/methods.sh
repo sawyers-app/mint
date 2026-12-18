@@ -122,7 +122,10 @@ _m_ensure_i386() {
   if dpkg --print-foreign-architectures | grep -qx i386; then
     return 0
   fi
-  if ! journal_cmd install "sudo dpkg --add-architecture i386" "sudo dpkg --remove-architecture i386"; then
+  # Undo removes i386 only when no 32-bit package is left, so it can never stall the undo.
+  # shellcheck disable=SC2016  # the ${Architecture} must reach the undo shell unexpanded
+  local undo='if dpkg-query -W -f="\${Architecture}\\n" 2>/dev/null | grep -qx i386; then echo "Kept 32-bit (i386) support: 32-bit packages are still installed."; else sudo dpkg --remove-architecture i386; fi'
+  if ! journal_cmd install "sudo dpkg --add-architecture i386" "$undo"; then
     method_fail dependency "Could not enable 32-bit (i386) packages, which this app needs. Run 'sudo dpkg --add-architecture i386' yourself and retry."
     return 1
   fi

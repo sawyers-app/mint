@@ -286,3 +286,22 @@ setup() {
     [[ "$output" != *"harden"* ]]
   fi
 }
+
+@test "opensnitch: turning it on restores the tray icon link, and undo removes it again" {
+  export XX_AUTOSTART_DIR="$BATS_TEST_TMPDIR/autostart" XX_OPENSNITCH_UI_DESKTOP="$BATS_TEST_TMPDIR/opensnitch_ui.desktop"
+  mkdir -p "$XX_AUTOSTART_DIR"
+  : > "$XX_OPENSNITCH_UI_DESKTOP"
+  harden_apply opensnitch
+  [ -L "$XX_AUTOSTART_DIR/opensnitch_ui.desktop" ]
+  harden_undo
+  [ ! -e "$XX_AUTOSTART_DIR/opensnitch_ui.desktop" ]
+}
+
+@test "opensnitch: an existing tray icon link is left alone and not journaled" {
+  export XX_AUTOSTART_DIR="$BATS_TEST_TMPDIR/autostart" XX_OPENSNITCH_UI_DESKTOP="$BATS_TEST_TMPDIR/opensnitch_ui.desktop"
+  mkdir -p "$XX_AUTOSTART_DIR"
+  : > "$XX_OPENSNITCH_UI_DESKTOP"
+  ln -s "$XX_OPENSNITCH_UI_DESKTOP" "$XX_AUTOSTART_DIR/opensnitch_ui.desktop"
+  harden_apply opensnitch
+  ! journal_list harden | grep -q 'ln -sf'
+}

@@ -607,3 +607,22 @@ bm_cat() {
   run grep -c 'add-architecture' "$STUB_LOG"
   [ "$output" = 0 ]
 }
+
+@test "i386 undo removes the architecture when no 32-bit package is left" {
+  cat_from 'app w name="W" cat=utilities platform=none easy=no method=apt pkg=w i386=yes desc="d"'
+  method_install w
+  DPKG_STUB_ARCH_OUT=$'amd64\nall' run journal_undo install
+  [ "$status" -eq 0 ]
+  grep -q '^dpkg --remove-architecture i386' "$STUB_LOG"
+  [ -z "$(journal_list install)" ]
+}
+
+@test "i386 undo keeps the architecture, says so, and does not stall when 32-bit packages remain" {
+  cat_from 'app w name="W" cat=utilities platform=none easy=no method=apt pkg=w i386=yes desc="d"'
+  method_install w
+  DPKG_STUB_ARCH_OUT=$'amd64\ni386' run journal_undo install
+  [ "$status" -eq 0 ]
+  ! grep -q '^dpkg --remove-architecture i386' "$STUB_LOG"
+  [ -z "$(journal_list install)" ]
+  grep -q 'Kept 32-bit' "$XX_LOG_FILE"
+}

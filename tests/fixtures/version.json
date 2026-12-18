@@ -1,0 +1,19 @@
+{
+  "Releases": [
+    {
+      "CategoryName": "EarlyAccess",
+      "Version": "9.9.9",
+      "File": [
+        {"Identifier": ".deb (Ubuntu/Debian)", "Url": "https://proton.me/download/mail/linux/9.9.9/ProtonMail-desktop-beta.deb", "Sha512CheckSum": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"}
+      ]
+    },
+    {
+      "CategoryName": "Stable",
+      "Version": "1.16.1",
+      "File": [
+        {"Identifier": ".rpm (Fedora/RHEL)", "Url": "https://proton.me/download/mail/linux/1.16.1/ProtonMail-desktop-beta.rpm", "Sha512CheckSum": "11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"},
+        {"Identifier": ".deb (Ubuntu/Debian)", "Url": "https://proton.me/download/mail/linux/1.16.1/ProtonMail-desktop-beta.deb", "Sha512CheckSum": "e9d6652531268d0d43c0497ac3f5d9307f87213980b1152846cf1de9ac195c7588c0d9bd409f12bd77939d1075e85cbff3305932eb8001eb890659d569547f42"}
+      ]
+    }
+  ]
+}

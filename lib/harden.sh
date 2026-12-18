@@ -161,6 +161,12 @@ _harden_opensnitch() {
   _harden_ensure_pkg opensnitch || return 1
   _harden_ensure_pkg python3-opensnitch-ui || return 1  # the pop-ups come from this GUI
   _harden_service opensnitch || return 1
+  # Turning it on also brings back the tray icon at login (the catalog install removed that link).
+  local auto="${XX_AUTOSTART_DIR:-/etc/xdg/autostart}/opensnitch_ui.desktop" app="${XX_OPENSNITCH_UI_DESKTOP:-/usr/share/applications/opensnitch_ui.desktop}"
+  if [ -e "$app" ] && [ ! -e "$auto" ]; then
+    journal_cmd harden "sudo ln -sf $app $auto" "sudo rm -f $auto" \
+      || { log_error "Could not restore the OpenSnitch tray icon at login. Run 'sudo ln -s $app $auto' yourself."; return 1; }
+  fi
   ui_ok "OpenSnitch is running. Expect a pop-up the first time each program goes online."
 }
 
