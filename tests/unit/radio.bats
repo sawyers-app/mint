@@ -415,6 +415,28 @@ groups_journaled() { journal_list radio | awk -F'\t' '$3 == "group"' | wc -l | t
   [ "$(journal_list radio | wc -l | tr -d ' ')" = 0 ]
 }
 
+@test "radio after --undo puts SDR++'s receiver rules back when SDR++ is installed" {
+  fake_ft891_digirig
+  state_set sdrpp nightly deb ok
+  radio_sdr_apply
+  [ -f "$XX_UDEV_DIR/60-amrron-sdr.rules" ]
+  run "$REPO_ROOT/bin/dispatch" radio --undo
+  assert_success
+  assert_output --partial "SDR++"
+  [ ! -e "$XX_UDEV_DIR/60-amrron-sdr.rules" ]
+  run "$REPO_ROOT/bin/dispatch" radio --profile ft-891 --iface digirig
+  assert_success
+  cmp "$REPO_ROOT/config/udev/60-amrron-sdr.rules" "$XX_UDEV_DIR/60-amrron-sdr.rules"
+  run "$REPO_ROOT/bin/dispatch" radio --undo
+  [ ! -e "$XX_UDEV_DIR/60-amrron-sdr.rules" ]
+}
+@test "radio does not add SDR rules when SDR++ is not installed" {
+  fake_ft891_digirig
+  run "$REPO_ROOT/bin/dispatch" radio --profile ft-891 --iface digirig
+  assert_success
+  [ ! -e "$XX_UDEV_DIR/60-amrron-sdr.rules" ]
+}
+
 @test "--undo removes the Digirig rule too" {
   fake_digirig
   cards_digirig

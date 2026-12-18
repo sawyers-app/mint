@@ -76,8 +76,8 @@ cmd_main() {
     undo)
       log_mark_latest
       journal_undo radio || return 1
-      ui_ok "The radio setup's system changes were taken back (udev rules, RTL-SDR setting, groups)."
-      ui_note "Your choices in radio.conf were kept, so the apps' settings still point at the old device names (/dev/radio-cat, /dev/digirig), which no longer exist. Run '$XX_PREFIX radio' to set the radio up again. Log out and back in for group changes to take effect."
+      ui_ok "The radio setup's system changes were taken back (udev rules, including SDR++'s receiver rules, RTL-SDR setting, groups)."
+      ui_note "Your choices in radio.conf were kept, so the apps' settings still point at the old device names (/dev/radio-cat, /dev/digirig), which no longer exist. Run '$XX_PREFIX radio' to set the radio up again (that also puts SDR++'s receiver rules back). Log out and back in for group changes to take effect."
       return 0 ;;
     detect) radio_detect_devices; return 0 ;;
     list)
