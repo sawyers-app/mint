@@ -210,6 +210,16 @@ _mode_gui_refusal() {
     "$g" "$g" "$port" "$((port + 1))" "$(harden_fw_fix)"
 }
 
+# mode_gui_check: rc 0 (quiet) unless the running ARDOP unit has its web screen on and the
+# firewall no longer allows it; then print the warning with the fix and return 1. Used by
+# `mode status` (and `amrron doctor`). The unit's start script drops -G at its next start anyway.
+mode_gui_check() {
+  grep -q -- ' -G ' "$(modes_unit_dir)/$(_mode_unit_name ardop)" 2>/dev/null || return 0
+  _mode_gui_allowed && return 0
+  ui_fail "Warning: ARDOP's screen is on but the firewall no longer keeps it in. $(_mode_gui_refusal) Or turn the screen off: $XX_PREFIX mode gui off"
+  return 1
+}
+
 # _mode_alsa_pulse_ok: rc 0 when the ALSA PulseAudio plugin (libasound2-plugins) is there.
 # It also works with PipeWire (through pipewire-pulse).
 _mode_alsa_pulse_ok() { [ -e "${XX_ALSA_CONF_D:-/usr/share/alsa/alsa.conf.d}/50-pulseaudio.conf" ]; }
@@ -231,9 +241,9 @@ _mode_ardop_args() {
   local mode="$1" keyed="${2:-0}" envf="$XX_CONFIG_DIR/ardop.env" port cap play v out=""
   port="$(_mode_ardop_port)" || return 1
   if [ "$mode" = trimode ]; then
+    # Plain "pulse": the radio's device names go in PULSE_SOURCE/PULSE_SINK (_mode_ardop_pulse),
+    # because "pulse:DEVICE=<name>" passes ardopcf's 79-character limit for most USB codecs.
     cap=pulse; play=pulse
-    if [ -n "${XX_AUDIO_PULSE_IN:-}" ]; then cap="pulse:DEVICE=$XX_AUDIO_PULSE_IN"; fi
-    if [ -n "${XX_AUDIO_PULSE_OUT:-}" ]; then play="pulse:DEVICE=$XX_AUDIO_PULSE_OUT"; fi
   else
     cap="$(_kv_get "$envf" ARDOP_CAPTURE)" || cap=""
     play="$(_kv_get "$envf" ARDOP_PLAYBACK)" || play=""
@@ -254,6 +264,74 @@ _mode_ardop_args() {
   if [ "$keyed" = 1 ]; then out="-c $_MODE_ARDOP_PTY:38400 -k $_MODE_ARDOP_KEY -u $_MODE_ARDOP_UNKEY "; fi
   if [ "${_MODE_ARDOP_GUI:-0}" = 1 ]; then out+="-G $(_mode_ardop_gui_port "$port") "; fi
   printf '%s\n' "$out-l $XX_LOG_DIR $port $cap $play"
+}
+
+# _mode_ardop_pulse <mode> <IN|OUT>: in Tri-Mode, the desktop sound device name ardopcf's
+# "pulse" device opens (the unit's PULSE_SOURCE/PULSE_SINK); empty in other modes. rc 1 when
+# the name cannot go in a service file.
+_mode_ardop_pulse() {
+  local v=""
+  if [ "$1" = trimode ]; then
+    if [ "$2" = IN ]; then v="${XX_AUDIO_PULSE_IN:-}"; else v="${XX_AUDIO_PULSE_OUT:-}"; fi
+  fi
+  if [ -n "$v" ] && ! _mode_safe "$v"; then
+    log_error "Sound device name '$v' has characters that cannot go in a service file. Run '$XX_PREFIX radio' again to pick the device."
+    return 1
+  fi
+  printf '%s\n' "$v"
+}
+
+# _mode_ardop_run: the script the ardop unit runs (it starts ardopcf; see _mode_write_ardop_run).
+_mode_ardop_run() { printf '%s/bin/amrron-ardop-run\n' "$XX_DATA_DIR"; }
+
+# _mode_ufw_paths: ufw's world-readable settings and its rule files (the rule files themselves
+# are root-only, but their change times can be read by anyone).
+_mode_ufw_conf() { printf '%s\n' "${XX_UFW_CONF:-/etc/ufw/ufw.conf}"; }
+_mode_ufw_defaults() { printf '%s\n' "${XX_UFW_DEFAULTS:-/etc/default/ufw}"; }
+_mode_ufw_rules_dir() { printf '%s\n' "${XX_UFW_RULES_DIR:-/etc/ufw}"; }
+
+# _mode_ufw_stamp: change times of ufw's user rule files, as the ardop start script compares them.
+_mode_ufw_stamp() {
+  local d
+  d="$(_mode_ufw_rules_dir)"
+  stat -c %Y "$d/user.rules" "$d/user6.rules" 2>/dev/null | tr '\n' ' '
+}
+
+# _mode_write_ardop_run: write the start script for ardopcf. It drops -G (the web screen, which
+# ardopcf shares with every network) at every start or restart unless the firewall still looks
+# as it did when amrron checked it with `ufw status`: ufw switched on (ufw.conf), incoming refused
+# by default (/etc/default/ufw), ufw.service running, and the rule files not changed since. A user
+# service cannot run `ufw status` (root only), so a changed rule file always means "re-check".
+_mode_write_ardop_run() {
+  local f c d r v stamp
+  f="$(_mode_ardop_run)"; c="$(_mode_ufw_conf)"; d="$(_mode_ufw_defaults)"; r="$(_mode_ufw_rules_dir)"
+  stamp="$(_mode_ufw_stamp)" || stamp="none"
+  for v in "$f" "$c" "$d" "$r"; do
+    _mode_safe "$v" || { log_error "Path '$v' has characters that cannot go in a service file."; return 1; }
+  done
+  mkdir -p "${f%/*}" || { ui_fail "Could not create ${f%/*}. Check permissions on your home folder."; return 1; }
+  cat > "$f.tmp" <<EOS || return 1
+#!/bin/sh
+# Written by $XX_PREFIX mode: starts ardopcf for the amrron-ardop service.
+# ardopcf's web screen (-G) is open to every network the computer joins, so -G is passed on
+# only while the firewall still looks as it did when $XX_PREFIX checked it. Otherwise it is
+# dropped (ARDOP still runs) until '$XX_PREFIX mode gui' checks the firewall again.
+if [ "\${1:-}" = -G ]; then
+  g="\$2"; shift 2
+  ok=1
+  grep -qx 'ENABLED=yes' '$c' 2>/dev/null || ok=0
+  grep -Eqx 'DEFAULT_INPUT_POLICY="(DROP|REJECT)"' '$d' 2>/dev/null || ok=0
+  systemctl is-active --quiet ufw.service || ok=0
+  [ "\$(stat -c %Y '$r/user.rules' '$r/user6.rules' 2>/dev/null | tr '\\n' ' ')" = '$stamp' ] || ok=0
+  if [ "\$ok" = 1 ]; then
+    set -- -G "\$g" "\$@"
+  else
+    echo "ARDOP's screen is left off: the firewall changed since $XX_PREFIX checked it. Run: $XX_PREFIX mode gui" >&2
+  fi
+fi
+exec ardopcf "\$@"
+EOS
+  mv -f "$f.tmp" "$f"
 }
 
 # _mode_validate <mode> <units…>: in a subshell, check the radio settings every unit will use
@@ -349,6 +427,9 @@ mode_render() {
     mkdir -p "$dir" || { ui_fail "Could not create $dir. Check permissions on your home folder."; exit 1; }
     _tpl_load_radio
     XX_RIGCTLD_BIN="${XX_RIGCTLD_BIN:-/usr/local/bin/rigctld}"
+    # Hamlib's rigctl, installed next to rigctld: un-keys the radio after ardopcf or the bridge stops.
+    XX_RIGCTL_BIN="${XX_RIGCTL_BIN:-${XX_RIGCTLD_BIN%/*}/rigctl}"
+    XX_ARDOP_PULSE_IN=""; XX_ARDOP_PULSE_OUT=""; XX_ARDOP_RUN=""
     XX_DW_CONF="$(_mode_dw_conf)"
     XX_VARA_DISPLAY=""; XX_VARA_XAUTH=""
     if [ -n "${DISPLAY:-}" ]; then
@@ -361,7 +442,12 @@ mode_render() {
     for u in "$@"; do
       case "$u" in
         rigctld) XX_RIGCTLD_ARGS="$(_mode_rigctld_args)" || exit 1 ;;
-        ardop) XX_ARDOP_ARGS="$(_mode_ardop_args "$m" "$keyed")" || exit 1 ;;
+        ardop)
+          XX_ARDOP_ARGS="$(_mode_ardop_args "$m" "$keyed")" || exit 1
+          XX_ARDOP_PULSE_IN="$(_mode_ardop_pulse "$m" IN)" || exit 1
+          XX_ARDOP_PULSE_OUT="$(_mode_ardop_pulse "$m" OUT)" || exit 1
+          _mode_write_ardop_run || exit 1
+          XX_ARDOP_RUN="$(_mode_ardop_run)" ;;
         vara-hf|vara-fm) XX_VARA_LAUNCHER="$(_mode_vara_launcher "$u")" ;;
       esac
       template_render "$(_tpl_dir)/systemd/$(_mode_unit_name "$u").tmpl" "$dir/$(_mode_unit_name "$u")" || exit 1
@@ -455,6 +541,16 @@ _mode_fldigi_tri_on() {
   _mode_fldigi_set_audio 2 || { ui_fail "Could not switch fldigi to the shared sound. Fix: check $(_mode_fldigi_cfg) can be written, then run: $XX_PREFIX mode trimode"; return 1; }
   : > "$(_mode_fldigi_flag)" || { ui_fail "Could not write $(_mode_fldigi_flag). Check free disk space."; return 1; }
   ui_ok "fldigi now shares the radio's sound card with JS8Call and ardopcf (back to its own setting when you leave Tri-Mode)."
+}
+
+# mode_fldigi_reapply: while Tri-Mode has fldigi on the shared sound (its flag file exists),
+# put AUDIOIO 2 back after the app templates were rendered again (`amrron radio`/`user`
+# re-merge AUDIOIO 1 from fldigi_def.xml.tmpl). rc 0 when there is nothing to do.
+mode_fldigi_reapply() {
+  [ -e "$(_mode_fldigi_flag)" ] || return 0
+  [ -f "$(_mode_fldigi_cfg)" ] || return 0
+  _mode_fldigi_shared && return 0
+  _mode_fldigi_set_audio 2 || { ui_fail "Could not keep fldigi on Tri-Mode's shared sound. Fix: run: $XX_PREFIX mode trimode"; return 1; }
 }
 
 # _mode_fldigi_tri_off: after Tri-Mode, put fldigi back on its direct sound card (only if
@@ -705,6 +801,7 @@ mode_status() {
     *" ardop "*)
       if grep -q -- ' -G ' "$(modes_unit_dir)/$(_mode_unit_name ardop)" 2>/dev/null; then
         printf '  ARDOP screen: %s (open it with: %s mode gui)\n' "$(_mode_ardop_url || printf 'see ardop.env')" "$XX_PREFIX"
+        mode_gui_check || true  # allow-fail: a warning in the status, not a failure of it
       else
         printf '  ARDOP screen: off (turn it on with: %s mode gui; needs the firewall on)\n' "$XX_PREFIX"
       fi ;;

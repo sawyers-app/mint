@@ -224,3 +224,44 @@ EOF
   [ "$status" -eq 0 ]
   grep -qx "ufw delete allow from 172.16.0.0/12 to any port 8080 proto tcp" "$STUB_LOG"
 }
+
+# ---- G1 review fixes ----
+
+@test "pat lan on: a firewall that lets all incoming traffic in is refused" {
+  export UFW_STUB_DEFAULTS='allow (incoming), allow (outgoing), disabled (routed)'
+  XX_YES=1 run "$D" pat lan on
+  [ "$status" -eq 1 ]
+  [ "$(jq -r .http_addr "$CFG")" = localhost:8080 ]
+  [[ "$output" == *"Fix:"* ]]
+}
+@test "pat lan on, then harden undo: Pat is put back on this computer (address journaled)" {
+  XX_YES=1 "$D" pat lan on
+  [ "$(jq -r .http_addr "$CFG")" = 0.0.0.0:8080 ]
+  run bash -c 'for l in brand core ui journal harden; do source "$1/lib/$l.sh"; done; xx_paths_init; log_init; harden_undo' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .http_addr "$CFG")" = localhost:8080 ]
+  [ "$(stat -c %a "$CFG")" = 600 ]
+  [ "$(jq -r .secure_login_password "$CFG")" = pw ]
+}
+@test "pat lan off drops the journaled address row too" {
+  XX_YES=1 "$D" pat lan on
+  grep -q 'http_addr' "$XDG_STATE_HOME/amrron/journal.tsv"
+  "$D" pat lan off
+  run grep -q 'http_addr' "$XDG_STATE_HOME/amrron/journal.tsv"
+  [ "$status" -ne 0 ]
+  [ "$(jq -r .http_addr "$CFG")" = localhost:8080 ]
+}
+@test "pat lan: the address undo does not block harden undo if Pat's settings file is gone" {
+  XX_YES=1 "$D" pat lan on
+  rm "$CFG"
+  run bash -c 'for l in brand core ui journal harden; do source "$1/lib/$l.sh"; done; xx_paths_init; log_init; harden_undo' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+}
+@test "pat aliases: a gateway with no grid square keeps its distance and direction in place" {
+  printf 'NOGRID    [      ] 42      7 ARDOP 2000         7.070.50 MHz   7.072.00 MHz   N/A ardop:///NOGRID?freq=7070.5\n' >> "$HOME/Documents/ardop-list/40mardoplist.txt"
+  run "$D" pat aliases --modem ardop --band 40m <<< $'all\n\n'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"NOGRID     -          42 km  az   7  7.070.50 MHz"* ]]
+  run "$D" pat aliases --modem ardop --band 40m --grid EN <<< $'\n'
+  [[ "$output" != *NOGRID* ]]
+}

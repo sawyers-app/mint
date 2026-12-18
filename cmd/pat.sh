@@ -106,6 +106,8 @@ _pat_parse() {
     {
       url = $NF
       if (url !~ /^[a-z0-9]+:\/\//) next
+      # A gateway with no grid square prints "[      ]": keep the columns in place.
+      if (sub(/\[ *\]/, "[-]")) $0 = $0
       grid = $2; gsub(/[][]/, "", grid)
       if (ENVIRON["XX_P_GRID"] != "" && index(toupper(grid), ENVIRON["XX_P_GRID"]) != 1) next
       dial = ""
@@ -281,18 +283,21 @@ _pat_lan() {
         return 1
       fi
       # The firewall must be on first: without it the page would be open on every network.
-      if ! harden_fw_active; then
-        ui_fail "Pat's page can only be opened to your network while the firewall is on (otherwise it would be open on public Wi-Fi too). Nothing changed. $(harden_fw_fix)"
+      if ! harden_fw_default_deny; then
+        ui_fail "Pat's page can only be opened to your network while the firewall is on and refuses incoming connections by default (otherwise it would be open on public Wi-Fi too). Nothing changed. $(harden_fw_fix)"
         return 1
       fi
       harden_pat_lan_open "$port" || { ui_fail "The firewall rule for Pat failed (see above), so Pat stays on this computer only. Fix that, then run '$XX_PREFIX pat lan on' again."; return 1; }
       _pat_set_addr "0.0.0.0:$port" || return 1
+      # Journaled with the firewall rules, so `harden undo` also puts Pat back on localhost.
+      harden_pat_lan_journal_addr "$(_pat_cfg)" "$port" || return 1
       ui_ok "Other devices on your network can open Pat at http://$(_pat_my_ip):$port"
       _pat_restart ;;
     off)
       log_mark_latest
       _pat_set_addr "localhost:$port" || return 1
       harden_pat_lan_close "$port" || return 1
+      harden_pat_lan_drop_addr "$(_pat_cfg)" "$port" || return 1
       ui_ok "Pat's web page is for only this computer again (http://localhost:$port)."
       _pat_restart ;;
     *) printf 'Unknown lan action: %s (use status, on or off)\n' "$act" >&2; return 2 ;;

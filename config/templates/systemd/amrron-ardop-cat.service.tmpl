@@ -2,6 +2,7 @@
 {{! "!!OPEN:/dev/null": rigctld's replies (RPRT 0) are thrown away instead of piling up in the port, which ardopcf never reads. socat keeps the port across ardopcf restarts. }}
 {{! Idea from AmRRON's AmRRON-TriMode-Setup.sh (GPL-3.0, gitlab.com/amrron/setup-scripts): socat pty bridge + ardopc --cat/--keystring. }}
 {{! Requires + PartOf rigctld: restarted together with rigctld, so the bridge reconnects and ardopcf (PartOf this unit) gets a fresh port. }}
+{{! ExecStopPost un-keys the radio through rigctld whenever the bridge stops or dies (ardopcf may have sent T 1 just before). Restart=always: socat exits cleanly when rigctld closes the connection. }}
 {{! ExecStartPost waits (up to 5 s) for the port to appear, so ardopcf (After= this unit) never starts before it exists. $$ is a literal $ for systemd. }}
 [Unit]
 Description=amrron: ARDOP keying bridge to rigctld (socat)
@@ -15,5 +16,6 @@ StartLimitBurst=3
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/bin/env socat 'PTY,link=%t/amrron-ardop-cat,raw,echo=0!!OPEN:/dev/null' TCP:127.0.0.1:4532,retry=30,interval=1
 ExecStartPost=/bin/sh -c 'i=0; while [ ! -e "$$1" ]; do i=$$((i+1)); [ "$$i" -le 50 ] || exit 1; sleep 0.1; done' sh %t/amrron-ardop-cat
-Restart=on-failure
+ExecStopPost=-/usr/bin/timeout 5 {{XX_RIGCTL_BIN}} -m 2 -r 127.0.0.1:4532 T 0
+Restart=always
 RestartSec=5

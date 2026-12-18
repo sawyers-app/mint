@@ -130,36 +130,52 @@ harden_fw_active() {
   case "$st" in *"Status: active"*) return 0 ;; *) return 1 ;; esac
 }
 
-# harden_fw_ports_closed <port…>: rc 0 when ufw is installed and on, refuses incoming
-# connections by default (deny or reject), and no ALLOW/LIMIT rule opens any of these TCP
-# ports: a rule for the exact port, a list or range holding it, a rule without a protocol,
-# or a rule for every port ("Anywhere") all count as opening it. Rules for udp only, DENY
-# rules and app profiles (named, e.g. OpenSSH) do not.
-harden_fw_ports_closed() {
+# _harden_fw_verbose: print `ufw status verbose` when ufw is installed, on, and refuses
+# incoming connections by default (deny or reject); rc 1 otherwise (or if ufw can't be read).
+_harden_fw_verbose() {
   local out def
   _harden_pkg_installed ufw || return 1
   out="$(_harden_ufwq status verbose)" || return 1
   case "$out" in *"Status: active"*) ;; *) return 1 ;; esac
   def="$(printf '%s\n' "$out" | sed -n 's/^Default: //p')"
   case "$def" in "deny (incoming)"*|"reject (incoming)"*) ;; *) return 1 ;; esac
+  printf '%s\n' "$out"
+}
+
+# harden_fw_default_deny: rc 0 when ufw is installed and on and refuses incoming
+# connections by default. Every feature that listens on the network needs this first.
+harden_fw_default_deny() { _harden_fw_verbose >/dev/null; }
+
+# harden_fw_ports_closed <port…>: rc 0 when harden_fw_default_deny holds and no ALLOW/LIMIT
+# rule opens any of these TCP ports. It fails closed: a rule opens the ports unless its
+# "To" column has a port spec ([0-9,:] with /tcp, /udp or no protocol) that holds none of
+# them, or is udp only. So "Anywhere" (every port), an address-only rule ("192.168.1.5",
+# "10.0.0.0/8"), an app name, and anything not recognised all count as open; an address
+# followed by a port spec ("192.168.1.5 8514/tcp") is judged by the port spec.
+harden_fw_ports_closed() {
+  local out
+  out="$(_harden_fw_verbose)" || return 1
   printf '%s\n' "$out" | XX_H_PORTS="$*" awk '
     BEGIN { n = split(ENVIRON["XX_H_PORTS"], want, " ") }
     /^--/ { rules = 1; next }
-    !rules || NF < 3 { next }
+    !rules || NF < 2 { next }
     {
-      act = ""
-      for (k = 2; k <= NF; k++) if ($k ~ /^(ALLOW|LIMIT|DENY|REJECT)$/) { act = $k; break }
-      if (act != "ALLOW" && act != "LIMIT") next
-      to = $1
-      if (to == "Anywhere") { open = 1; exit }
+      a = 0
+      for (k = 1; k <= NF; k++) if ($k ~ /^(ALLOW|LIMIT|DENY|REJECT)$/) { a = k; break }
+      if (a == 0) { open = 1; exit }
+      if ($a != "ALLOW" && $a != "LIMIT") next
+      if ($1 == "Anywhere") { open = 1; exit }
+      spec = ""
+      for (k = 1; k < a; k++) if ($k ~ /^[0-9][0-9,:]*(\/(tcp|udp))?$/) { spec = $k; break }
+      if (spec == "") { open = 1; exit }
       proto = ""
-      if (index(to, "/")) { proto = substr(to, index(to, "/") + 1); to = substr(to, 1, index(to, "/") - 1) }
-      if (proto != "" && proto != "tcp") next
-      m = split(to, part, ",")
+      if (index(spec, "/")) { proto = substr(spec, index(spec, "/") + 1); spec = substr(spec, 1, index(spec, "/") - 1) }
+      if (proto == "udp") next
+      m = split(spec, part, ",")
       for (i = 1; i <= m; i++) {
         lo = part[i]; hi = part[i]
         if (index(lo, ":")) { hi = substr(lo, index(lo, ":") + 1); lo = substr(lo, 1, index(lo, ":") - 1) }
-        if (lo !~ /^[0-9]+$/ || hi !~ /^[0-9]+$/) continue
+        if (lo !~ /^[0-9]+$/ || hi !~ /^[0-9]+$/) { open = 1; exit }
         for (j = 1; j <= n; j++) if (want[j] + 0 >= lo + 0 && want[j] + 0 <= hi + 0) { open = 1; exit }
       }
     }
@@ -173,13 +189,13 @@ _HARDEN_LAN_NETS="192.168.0.0/16 10.0.0.0/8 172.16.0.0/12"
 
 # harden_pat_lan_open <port>: allow Pat's web page from the local network only. Each rule
 # is journaled (scope harden) only if we added it, so `pat lan off` and harden undo remove
-# exactly ours. Refused (rc 1) unless ufw is installed and on: without it the page would
-# be open to every network the computer joins (public Wi-Fi too).
+# exactly ours. Refused (rc 1) unless ufw is installed, on and refusing incoming connections
+# by default: otherwise the page would be open to every network the computer joins.
 harden_pat_lan_open() {
   local port="${1:-}" net
   [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || { log_error "harden_pat_lan_open: '$port' is not a port number."; return 2; }
-  if ! harden_fw_active; then
-    ui_fail "The firewall is not on, so Pat's page would be open to every network this computer joins (public Wi-Fi too). $(harden_fw_fix)"
+  if ! harden_fw_default_deny; then
+    ui_fail "The firewall is not on (or lets all incoming connections in), so Pat's page would be open to every network this computer joins (public Wi-Fi too). $(harden_fw_fix)"
     return 1
   fi
   for net in $_HARDEN_LAN_NETS; do
@@ -197,6 +213,28 @@ harden_pat_lan_close() {
     _harden_undo_cmd "sudo ufw allow from $net to any port $port proto tcp" \
       "sudo ufw delete allow from $net to any port $port proto tcp" || return 1
   done
+}
+
+# _harden_pat_addr_undo <config> <port>: the shell command that puts Pat back on
+# localhost:<port> (mode 600). A missing file is fine, so it never blocks harden undo.
+_harden_pat_addr_undo() {
+  local f q
+  printf -v f '%q' "$1"
+  printf -v q '%q' "localhost:$2"
+  # shellcheck disable=SC2016  # $f and $a belong to the undo command, expanded when it runs
+  printf 'f=%s; if [ -f "$f" ]; then jq --arg a %s %s "$f" > "$f.amrron-tmp" && chmod 600 "$f.amrron-tmp" && mv -f "$f.amrron-tmp" "$f" || exit 1; systemctl --user try-restart amrron-pat.service 2>/dev/null; fi; :\n' \
+    "$f" "$q" "'.http_addr = \$a'"
+}
+
+# harden_pat_lan_journal_addr <config> <port>: journal (scope harden) how to put Pat back on
+# localhost, so `harden undo` never leaves Pat open after it removed the firewall rules.
+harden_pat_lan_journal_addr() {
+  journal_cmd harden ":" "$(_harden_pat_addr_undo "$1" "$2")"
+}
+
+# harden_pat_lan_drop_addr <config> <port>: `pat lan off` did it itself: drop that row.
+harden_pat_lan_drop_addr() {
+  _harden_undo_cmd ":" "$(_harden_pat_addr_undo "$1" "$2")"
 }
 
 # _harden_undo_cmd <do> <undo>: if we journaled that pair, run its undo and drop the row.

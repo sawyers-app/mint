@@ -1,6 +1,9 @@
 {{! ardopcf [-c <pty>:38400 -k 5420310A -u 5420300A] -G <web-port> -l <logdir> <port> <capture> <playback>. Built by _mode_ardop_args in lib/modes.sh. }}
 {{! With cat or rts keying ardopcf keys the radio by sending rigctld's T 1 / T 0 through the pseudo serial port of amrron-ardop-cat (socat to 127.0.0.1:4532), never the radio's own port. %t is $XDG_RUNTIME_DIR. }}
 {{! Arguments come from the rendered ardop.env (see amrron mode). -G (ardopcf's web screen, usually port 8514) only after `amrron mode gui` and only while the firewall keeps it in. }}
+{{! ardopcf runs through amrron-ardop-run (written by amrron mode), which drops -G at every start or restart when the firewall changed since amrron checked it. }}
+{{! Tri-Mode: ardopcf's ALSA device is plain "pulse"; PULSE_SOURCE/PULSE_SINK pick the radio's sound card (the names are too long for ardopcf's own arguments). }}
+{{! ExecStopPost un-keys the radio through rigctld after every stop, crash or kill, so a dead ardopcf never leaves it transmitting. "-" ignores a failure (rigctld already gone). }}
 {{! Requires + PartOf (not BindsTo): when rigctld or the bridge restarts after a crash, systemd restarts this unit too (checked on systemd 255: BindsTo leaves it stopped). }}
 [Unit]
 Description=amrron: ARDOP modem (ardopcf)
@@ -14,6 +17,9 @@ StartLimitBurst=3
 
 [Service]
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/env ardopcf {{XX_ARDOP_ARGS}}
+{{?XX_ARDOP_PULSE_IN}}Environment=PULSE_SOURCE={{XX_ARDOP_PULSE_IN}}
+{{?XX_ARDOP_PULSE_OUT}}Environment=PULSE_SINK={{XX_ARDOP_PULSE_OUT}}
+ExecStart=/bin/sh {{XX_ARDOP_RUN}} {{XX_ARDOP_ARGS}}
+{{?XX_ARDOP_KEYED}}ExecStopPost=-/usr/bin/timeout 5 {{XX_RIGCTL_BIN}} -m 2 -r 127.0.0.1:4532 T 0
 Restart=on-failure
 RestartSec=5
