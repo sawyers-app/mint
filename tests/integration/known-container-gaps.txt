@@ -1,5 +1,5 @@
 # Apps that install fine in the test container but whose runtime behaviour cannot be fully checked there.
-# Format: <id> | <reason>   (one line per app). Every app listed DID install and pass its check.
+# Format: <id> | <reason>   (one line per app). Every app listed DID install and pass its check (except the manual apps, which are skipped: see their reason).
 
 fldigi | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
 flrig | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
@@ -29,3 +29,29 @@ arim | Needs a sound card or radio to do anything; only the install and the inst
 qttermtcp | 32-bit GUI program: installed and its i386 Qt libraries resolved, but it was not started (no display).
 gps | The gpsd and chrony services are not started in the container (no GPS device, no systemd).
 chirp | GUI program, and installed from Linux Mint's apt package: the newer CHIRP-next AppImage cannot be downloaded by script (archive.chirpmyradio.com answers with a Cloudflare 403 challenge), so no checksum could be verified.
+signal | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+session | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+simplex | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+adamant | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+thunderbird | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+protonmail | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+tuta | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+localsend | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+keepassxc | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+veracrypt | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+kleopatra | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+gpa | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+gtkhash | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+pgpony | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+wireshark | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+etcher | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+uad-ng | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+vicinae | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+libreoffice | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+audio | Needs a sound card: only the install and the installed-check are exercised.
+opensnitch | Needs systemd and kernel packet-queue support: only the install and 'daemon switched off' step are exercised, not the firewall itself.
+fail2ban | The service is not started in the container (no systemd); only the install and the installed-check are exercised.
+ufw | The firewall is not turned on in the container (no kernel firewall access); only the install and the installed-check are exercised.
+wine | No display: the 32-bit packages and the pinned winetricks are installed, but no Wine prefix is created or started (that is 'amrron vara').
+pfte | Manual download: the smoke run has nobody to give it a file, so it is skipped; the manual flow is covered by unit tests.
+chirp-next | Manual download: the smoke run has nobody to give it a file, so it is skipped; the manual flow is covered by unit tests.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Tests for the real catalog, apps.sh (radio apps, part A).
+# Tests for the real catalog, apps.sh (part A: radio apps; part B: comms, security, utilities, desktop).
 load '../helpers'
 bats_require_minimum_version 1.5.0
 
@@ -28,8 +28,9 @@ setup() {
 # ids from the task brief (part A), including the ones with overrides
 PART_A_IDS="hamlib fldigi flrig flmsg flamp flwrap amrron-forms flmsgviewer js8call js8call-improved commstat commstatone wsjtx pat ardopcf findardop arim garim varim qttermtcp mercury modem73 data2g ragtime direwolf yaac sdrpp chirp qdmr voacapl pythonprop reticulum nomadnet meshchatx gps"
 
-@test "cat_lint passes on apps.sh (partial: Task 12 adds the other platforms)" {
-  XX_LINT_PARTIAL=yes run cat_lint
+@test "cat_lint passes strictly on the whole catalog (every platform has an easy app)" {
+  unset XX_LINT_PARTIAL
+  run cat_lint
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
@@ -64,10 +65,10 @@ PART_A_IDS="hamlib fldigi flrig flmsg flamp flwrap amrron-forms flmsgviewer js8c
   done
 }
 
-@test "every platform except sdr, messaging, email and fileshare already has an easy app" {
-  local p ids id found
+@test "every platform has at least one easy app (sdr, messaging, email and fileshare included)" {
+  local p id found
   for p in $CAT_VALID_PLATFORMS; do
-    case "$p" in none|sdr|messaging|email|fileshare) continue ;; esac
+    [ "$p" != none ] || continue
     found=""
     for id in $(cat_ids_where platform "$p"); do
       [ "$(cat_get "$id" easy)" = yes ] && found="$id"
@@ -442,4 +443,337 @@ patch_fixture() {
   _apps_copy_keep "$src" "$dst" traffic.db3 config.ini
   [ "$(cat "$dst/traffic.db3")" = freshdb ]
   [ "$(cat "$dst/app.py")" = code ]
+}
+
+# --- part B: comms, security, utilities, desktop (Task 12) ---------------------------
+
+PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail blackmail localsend keepassxc veracrypt kleopatra gpa gtkhash pgpony pfte wireshark etcher lynis opensnitch fail2ban ufw libreoffice audio adb uad-ng vicinae conky wine gum jq chirp-next"
+
+@test "every app from the Task 12 table is in the catalog" {
+  local id missing=""
+  for id in $PART_B_IDS; do
+    cat_get "$id" name >/dev/null 2>&1 || missing="$missing $id"
+  done
+  [ -z "$missing" ] || { echo "missing:$missing"; false; }
+}
+
+@test "core apps are exactly conky and gum" {
+  [ "$(cat_ids_where core yes | tr '\n' ' ')" = "conky gum " ]
+}
+
+@test "the never-re-host programs have no download address in the catalog" {
+  local id
+  for id in vara winlink-express varac vb6 pfte; do
+    if cat_get "$id" name >/dev/null 2>&1; then
+      [ -z "$(cat_get "$id" url)" ] || { echo "$id has a url"; false; }
+    fi
+  done
+}
+
+@test "the original MeshChat is not in the catalog (only MeshChatX)" {
+  run cat_get meshchat name
+  [ "$status" -ne 0 ]
+  cat_get meshchatx name >/dev/null
+}
+
+@test "Signal and Lynis are apt repositories with a pinned 40-character key fingerprint" {
+  [ "$(cat_get signal method)" = apt-repo ]
+  [ "$(cat_get signal key_fpr)" = DBA36B5181D0C816F630E889D980A17457F6FB06 ]
+  [ "$(cat_get signal key_url)" = https://updates.signal.org/desktop/apt/keys.asc ]
+  [ "$(cat_get lynis method)" = apt-repo ]
+  [ "$(cat_get lynis key_fpr)" = 84FAA9983B24AEF24D6C87F1FEBB7D1812576482 ]
+  [ "$(cat_get lynis key_url)" = https://packages.cisofy.com/keys/cisofy-software-public.key ]
+  local id
+  for id in $(cat_ids_where method apt-repo); do
+    [[ "$(cat_get "$id" key_fpr)" =~ ^[0-9A-F]{40}$ ]] || { echo "$id key_fpr"; false; }
+    [[ "$(cat_get "$id" key_url)" == https://* ]] || { echo "$id key_url"; false; }
+  done
+}
+
+@test "KeePassXC and Kleopatra come from Flathub" {
+  [ "$(cat_get keepassxc method)" = flatpak ]
+  [ "$(cat_get keepassxc pkg)" = org.keepassxc.KeePassXC ]
+  [ "$(cat_get kleopatra method)" = flatpak ]
+  [ "$(cat_get kleopatra pkg)" = org.kde.kleopatra ]
+}
+
+@test "table values: versions, methods and easy flags" {
+  [ "$(cat_get simplex ver)" = 7.1.7 ]
+  [[ "$(cat_get simplex url)" == */simplex-desktop-ubuntu-24_04-x86_64.deb ]]
+  [ "$(cat_get adamant ver)" = 4.12.1 ]
+  [ "$(cat_get nmail ver)" = 5.18.25 ]
+  [ "$(cat_get nmail method)" = tarball ]
+  [ "$(cat_get localsend ver)" = 1.19.1 ]
+  [ "$(cat_get localsend platform)" = fileshare ]
+  [ "$(cat_get veracrypt ver)" = 1.26.31 ]
+  [[ "$(cat_get veracrypt url)" == */veracrypt-1.26.31-Ubuntu-24.04-amd64.deb ]]
+  [ "$(cat_get pgpony ver)" = 3.1.1 ]
+  [ "$(cat_get etcher ver)" = 2.1.12 ]
+  [ "$(cat_get opensnitch ver)" = 1.8.0 ]
+  [ "$(cat_get uad-ng ver)" = 1.3.1 ]
+  [ "$(cat_get vicinae ver)" = 0.31.2 ]
+  [ "$(cat_get gum ver)" = 2.0.2 ]
+  [ "$(cat_get gum core)" = yes ]
+  [ "$(cat_get conky core)" = yes ]
+  [ "$(cat_get thunderbird method)" = apt ]
+  [ "$(cat_get audio pkg)" = "pavucontrol pulseaudio-utils pipewire" ]
+  [ "$(cat_get adb pkg)" = "adb android-sdk-platform-tools-common" ]
+  [ "$(cat_get conky pkg)" = conky-all ]
+  [ "$(cat_get blackmail method)" = bookmark ]
+  [ "$(cat_get blackmail url)" = https://black.com ]
+  [ "$(cat_get pfte method)" = manual ]
+  [[ "$(cat_get pfte hint)" == *paranoiaworks.com/download/* ]]
+  local id
+  for id in signal session simplex adamant thunderbird protonmail tuta nmail blackmail localsend keepassxc veracrypt kleopatra gpa gtkhash pgpony pfte wireshark etcher lynis opensnitch fail2ban ufw libreoffice audio adb uad-ng vicinae conky gum jq; do
+    [ "$(cat_get "$id" easy)" = yes ] || { echo "$id should be easy=yes"; false; }
+  done
+}
+
+@test "wine is optional, 32-bit, and ships a pinned winetricks" {
+  [ "$(cat_get wine easy)" = no ]
+  [ "$(cat_get wine i386)" = yes ]
+  [[ " $(cat_get wine pkg) " == *" wine "* ]]
+  [[ " $(cat_get wine pkg) " == *" winetricks "* ]]
+  [[ "$(cat_get wine url)" == https://* ]]
+  [[ "$(cat_get wine sha256)" =~ ^[0-9a-f]{64}$ ]]
+}
+
+@test "jq is in the catalog as an easy apt app (template merging needs it)" {
+  [ "$(cat_get jq method)" = apt ]
+  [ "$(cat_get jq pkg)" = jq ]
+  [ "$(cat_get jq easy)" = yes ]
+}
+
+@test "chirp-next is a manual, optional app that points to the official page" {
+  [ "$(cat_get chirp-next method)" = manual ]
+  [ "$(cat_get chirp-next easy)" = no ]
+  [[ "$(cat_get chirp-next hint)" == *AppImage* ]]
+  [[ "$(cat_get chirp-next hint)" == *chirpmyradio.com* ]]
+  [ -z "$(cat_get chirp-next url)" ]
+}
+
+@test "vicinae notes its X11 limits instead of hiding them" {
+  [[ "$(cat_get vicinae note)" == *X11* ]]
+}
+
+@test "the Task 12 apps with their own install step also define a check and a remove" {
+  local id
+  for id in protonmail veracrypt wireshark opensnitch wine; do
+    cat_has_fn "$id" install
+    cat_has_fn "$id" check
+    cat_has_fn "$id" remove
+  done
+}
+
+# --- behaviour of the Task 12 overrides (stubs + fixtures) ---------------------------
+
+@test "wireshark preseeds the setuid question, installs, and journals the group" {
+  method_install wireshark
+  grep -q '^debconf-line wireshark-common wireshark-common/install-setuid boolean true$' "$STUB_LOG"
+  grep -q 'apt-get install -y wireshark' "$STUB_LOG"
+  grep -q 'usermod -aG wireshark tester' "$STUB_LOG"
+  journal_list install | grep -q $'\tgroup\twireshark\ttester'
+  journal_list install | grep -q 'install-setuid boolean false'
+  local a b
+  a="$(grep -n 'debconf-line' "$STUB_LOG" | head -n 1 | cut -d: -f1)"
+  b="$(grep -n 'apt-get install -y wireshark' "$STUB_LOG" | head -n 1 | cut -d: -f1)"
+  [ "$a" -lt "$b" ]
+}
+
+@test "wireshark: a failed package install is class dependency and adds no group" {
+  APT_STUB_RC=100 APT_STUB_RC_FOR=install run method_install wireshark
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = dependency ]
+  ! grep -q 'usermod' "$STUB_LOG"
+}
+
+@test "protonmail installs the stable deb after checking the vendor's SHA-512" {
+  method_install protonmail
+  grep -q 'curl .*version.json' "$STUB_LOG"
+  grep -q 'apt-get install -y ./protonmail-1.16.1.deb' "$STUB_LOG"
+  DPKG_STUB_INSTALLED="proton-mail" method_check protonmail
+  run method_check protonmail
+  [ "$status" -ne 0 ]
+}
+
+@test "protonmail with a wrong SHA-512 is class checksum and installs nothing" {
+  _PROTON_MANIFEST_URL="https://example.test/version-badsum.json"
+  run method_install protonmail
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = checksum ]
+  ! grep -q 'apt-get install -y ./' "$STUB_LOG"
+}
+
+@test "protonmail: a manifest with no stable deb is class download" {
+  _PROTON_MANIFEST_URL="https://example.test/version-nodeb.json"
+  run method_install protonmail
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = download ]
+  ! grep -q 'apt-get install -y ./' "$STUB_LOG"
+}
+
+# veracrypt: pinned deb, plus a detached signature checked against the pinned key
+
+veracrypt_fixture() {
+  CAT_DATA["veracrypt|url"]="https://example.test/veracrypt-1.26.31-Ubuntu-24.04-amd64.deb"
+  patch_fixture veracrypt veracrypt-1.26.31-Ubuntu-24.04-amd64.deb
+  _VERACRYPT_SIG_URL="https://example.test/veracrypt-1.26.31-Ubuntu-24.04-amd64.deb.sig"
+  _VERACRYPT_SIG_SHA="$(sha256sum "$FX/veracrypt-1.26.31-Ubuntu-24.04-amd64.deb.sig" | cut -d' ' -f1)"
+  _VERACRYPT_KEY_URL="https://example.test/VeraCrypt_PGP_public_key.asc"
+  export GPG_STUB_FPR="$_VERACRYPT_FPR"
+}
+
+@test "veracrypt installs only after the signature verifies against the pinned key" {
+  veracrypt_fixture
+  method_install veracrypt
+  grep -q 'gpg --batch --status-fd 1 --verify' "$STUB_LOG"
+  grep -q 'apt-get install -y ./veracrypt-1.26.31-Ubuntu-24.04-amd64.deb' "$STUB_LOG"
+  local a b
+  a="$(grep -n -- '--verify' "$STUB_LOG" | head -n 1 | cut -d: -f1)"
+  b="$(grep -n 'apt-get install -y ./veracrypt' "$STUB_LOG" | head -n 1 | cut -d: -f1)"
+  [ "$a" -lt "$b" ]
+}
+
+@test "veracrypt: a bad signature is class checksum and nothing is installed" {
+  veracrypt_fixture
+  GPG_STUB_VERIFY_RC=1 run method_install veracrypt
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = checksum ]
+  ! grep -q 'apt-get install -y ./veracrypt' "$STUB_LOG"
+}
+
+@test "veracrypt: a key with the wrong fingerprint is class checksum and nothing is verified or installed" {
+  veracrypt_fixture
+  GPG_STUB_FPR=ABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCD run method_install veracrypt
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = checksum ]
+  ! grep -q -- '--verify' "$STUB_LOG"
+  ! grep -q 'apt-get install -y ./veracrypt' "$STUB_LOG"
+}
+
+@test "veracrypt: a signature made by some other key is class checksum" {
+  veracrypt_fixture
+  GPG_STUB_SIGNER=ABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCD run method_install veracrypt
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = checksum ]
+  ! grep -q 'apt-get install -y ./veracrypt' "$STUB_LOG"
+}
+
+# opensnitch: two debs, daemon off until Hardening
+
+opensnitch_fixture() {
+  CAT_DATA["opensnitch|url"]="https://example.test/opensnitch_1.8.0-1_amd64.deb"
+  patch_fixture opensnitch opensnitch_1.8.0-1_amd64.deb
+  _OPENSNITCH_UI_URL="https://example.test/python3-opensnitch-ui_1.8.0-1_all.deb"
+  _OPENSNITCH_UI_SHA="$(sha256sum "$FX/python3-opensnitch-ui_1.8.0-1_all.deb" | cut -d' ' -f1)"
+}
+
+@test "opensnitch installs both debs in one apt call and turns the daemon off (systemd running)" {
+  opensnitch_fixture
+  mkdir -p "$BATS_TEST_TMPDIR/sysd"
+  export XX_SYSTEMD_DIR="$BATS_TEST_TMPDIR/sysd"
+  method_install opensnitch
+  grep -q 'apt-get install -y ./opensnitch_1.8.0-1_amd64.deb ./python3-opensnitch-ui_1.8.0-1_all.deb' "$STUB_LOG"
+  grep -q 'systemctl disable --now opensnitch' "$STUB_LOG"
+}
+
+@test "opensnitch without a running systemd disables the unit offline (--root=/)" {
+  opensnitch_fixture
+  export XX_SYSTEMD_DIR="$BATS_TEST_TMPDIR/no-systemd"
+  method_install opensnitch
+  grep -q 'systemctl --root=/ disable opensnitch.service' "$STUB_LOG"
+  ! grep -q 'systemctl disable --now' "$STUB_LOG"
+}
+
+@test "opensnitch: a UI deb with the wrong checksum is class checksum and apt never installs" {
+  opensnitch_fixture
+  _OPENSNITCH_UI_SHA="$(printf '0%.0s' {1..64})"
+  run method_install opensnitch
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = checksum ]
+  ! grep -q 'apt-get install -y ./opensnitch' "$STUB_LOG"
+}
+
+@test "opensnitch counts as installed only when both packages are" {
+  DPKG_STUB_INSTALLED="opensnitch python3-opensnitch-ui" method_check opensnitch
+  DPKG_STUB_INSTALLED="opensnitch" run method_check opensnitch
+  [ "$status" -ne 0 ]
+}
+
+# wine: apt packages, 32-bit support, upstream winetricks pinned by checksum
+
+wine_fixture() {
+  CAT_DATA["wine|url"]="https://example.test/winetricks"
+  patch_fixture wine winetricks
+}
+
+@test "wine enables i386 (journaled), installs the packages, and installs the pinned winetricks" {
+  wine_fixture
+  method_install wine
+  grep -q 'dpkg --add-architecture i386' "$STUB_LOG"
+  grep -q 'apt-get install -y wine' "$STUB_LOG"
+  [ -x "$XX_STOW_TARGET/bin/winetricks" ]
+  journal_list install | grep -q "$XX_STOW_TARGET/bin/winetricks"
+  journal_list install | grep -q 'dpkg --add-architecture i386'
+}
+
+@test "wine: a winetricks with the wrong checksum is class checksum and is not installed" {
+  wine_fixture
+  CAT_DATA["wine|sha256"]="$(printf '0%.0s' {1..64})"
+  run method_install wine
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = checksum ]
+  [ ! -e "$XX_STOW_TARGET/bin/winetricks" ]
+}
+
+@test "wine counts as installed with its packages and the pinned winetricks; remove restores a pre-existing winetricks" {
+  wine_fixture
+  mkdir -p "$XX_STOW_TARGET/bin"
+  printf 'mine' > "$XX_STOW_TARGET/bin/winetricks"
+  method_install wine
+  [ "$(cat "$XX_STOW_TARGET/bin/winetricks")" != mine ]
+  DPKG_STUB_INSTALLED="$(cat_get wine pkg)" method_check wine
+  method_remove wine
+  [ "$(cat "$XX_STOW_TARGET/bin/winetricks")" = mine ]
+  DPKG_STUB_INSTALLED="$(cat_get wine pkg)" run method_check wine
+  [ "$status" -ne 0 ]
+}
+
+# uad-ng: tarball, plus a short `uad-ng` command
+
+@test "uad-ng installs from its tarball and adds a short uad-ng command; remove cleans both" {
+  CAT_DATA["uad-ng|url"]="https://example.test/uad-ng-noselfupdate-linux.tar.gz"
+  patch_fixture uad-ng uad-ng-noselfupdate-linux.tar.gz
+  method_install uad-ng
+  [ -x "$HOME/.local/bin/uad-ng-noselfupdate-linux" ]
+  [ -L "$HOME/.local/bin/uad-ng" ]
+  method_check uad-ng
+  method_remove uad-ng
+  [ ! -e "$HOME/.local/bin/uad-ng" ]
+  [ ! -e "$HOME/.local/bin/uad-ng-noselfupdate-linux" ]
+}
+
+@test "uad-ng needs adb installed first" {
+  [[ " $(cat_resolve uad-ng | tr '\n' ' ')" == *" adb uad-ng "* ]]
+}
+
+# generic methods for other Task 12 apps work with fixtures
+
+@test "an AppImage app from part B (vicinae) installs into ~/Applications" {
+  CAT_DATA["vicinae|url"]="https://example.test/Demo-1.0.AppImage"
+  patch_fixture vicinae Demo-1.0.AppImage
+  method_install vicinae
+  [ -x "$HOME/Applications/Vicinae.AppImage" ]
+}
+
+@test "chirp-next (manual) skips cleanly when no file is given" {
+  run method_install chirp-next
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = user_skipped ]
+}
+
+@test "blackmail (bookmark) is saved to the bookmarks file" {
+  method_install blackmail
+  method_check blackmail
+  grep -q 'HREF="https://black.com"' "$XX_CONFIG_DIR/bookmarks.html"
 }

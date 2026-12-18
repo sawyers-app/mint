@@ -19,9 +19,25 @@ for lib in brand core ui state journal download catalog methods preflight runner
   source "$root/lib/$lib.sh"
 done
 
+# The test image is a minimal Mint without a desktop. Some .deb post-install scripts
+# (xdg-desktop-menu) need the menu folders a real Mint desktop always has.
+sudo mkdir -p /etc/xdg/menus/applications-merged /usr/share/desktop-directories
+
 xx_paths_init
 log_init
 cat_load "$root/apps.sh"
+
+# Flatpak talks to the system message bus, which a container does not run. Start one
+# (a real Mint desktop always has it) when a requested app comes from Flathub.
+for id in "$@"; do
+  if [ "$(cat_get "$id" method)" = flatpak ]; then
+    sudo apt-get update -qq >/dev/null
+    sudo apt-get install -y -qq dbus >/dev/null
+    sudo mkdir -p /run/dbus
+    sudo dbus-daemon --system --fork
+    break
+  fi
+done
 
 rc=0
 run_install "$@" || rc=$?
