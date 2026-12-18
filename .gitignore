@@ -1,9 +1,5 @@
 .DS_Store
-.claude-flow/
-.swarm/
-ruvector.db
 .superpowers/
 # Phase 2 input assets (large KML/zip) — not tracked yet
 Android/
-agentdb.rvf
-agentdb.rvf.lock
+
