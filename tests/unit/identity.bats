@@ -1,0 +1,198 @@
+#!/usr/bin/env bats
+load '../helpers'
+bats_require_minimum_version 1.5.0
+
+setup() {
+  setup_sandbox
+  export XX_UI=plain
+  for l in brand core ui identity; do source "$REPO_ROOT/lib/$l.sh"; done
+  export XX_REPO_DIR="$REPO_ROOT"
+  xx_paths_init
+  log_init
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  ln -s "$REPO_ROOT/bin/dispatch" "$BATS_TEST_TMPDIR/bin/xx-user"
+  ln -s "$REPO_ROOT/bin/dispatch" "$BATS_TEST_TMPDIR/bin/xx-bogus"
+  ln -s "$REPO_ROOT/bin/dispatch" "$BATS_TEST_TMPDIR/bin/dispatch"
+}
+
+mode_of() { stat -c %a "$1"; }
+
+@test "callsign: lowercase normalizes to upper" {
+  run id_valid_call kd7abc
+  [ "$status" -eq 0 ]; [ "$output" = KD7ABC ]
+}
+@test "callsign: /P suffix is stripped" {
+  run id_valid_call KD7ABC/P
+  [ "$status" -eq 0 ]; [ "$output" = KD7ABC ]
+  run id_valid_call kd7abc/qrp
+  [ "$output" = KD7ABC ]
+}
+@test "callsign: KD7 is invalid" {
+  run id_valid_call KD7
+  [ "$status" -ne 0 ]
+}
+@test "callsign: garbage and empty are invalid" {
+  run id_valid_call 'KD7ABC; rm'
+  [ "$status" -ne 0 ]
+  run id_valid_call ''
+  [ "$status" -ne 0 ]
+}
+@test "grid: cn87 normalizes to CN87" {
+  run id_valid_grid cn87
+  [ "$status" -eq 0 ]; [ "$output" = CN87 ]
+}
+@test "grid: CN87UP normalizes to CN87up" {
+  run id_valid_grid CN87UP
+  [ "$status" -eq 0 ]; [ "$output" = CN87up ]
+}
+@test "grid: CN8 and ZZ99 are invalid" {
+  run id_valid_grid CN8
+  [ "$status" -ne 0 ]
+  run id_valid_grid ZZ99
+  [ "$status" -ne 0 ]
+  run id_valid_grid CN87zz
+  [ "$status" -ne 0 ]
+}
+@test "save then load round-trips, file is mode 600" {
+  XX_CALL=KD7ABC XX_GRID=CN87up XX_NAME_OP="Pat Q. Smith"
+  id_save
+  [ "$(mode_of "$XX_CONFIG_DIR/user.conf")" = 600 ]
+  XX_CALL="" XX_GRID="" XX_NAME_OP=""
+  id_load
+  [ "$XX_CALL" = KD7ABC ]; [ "$XX_GRID" = CN87up ]; [ "$XX_NAME_OP" = "Pat Q. Smith" ]
+}
+@test "id_load never executes file contents" {
+  printf 'XX_CALL=$(touch %s/pwned)\nXX_NAME_OP=`touch %s/pwned2`\n' "$BATS_TEST_TMPDIR" "$BATS_TEST_TMPDIR" > "$XX_CONFIG_DIR/user.conf"
+  XX_CALL="" XX_GRID="" XX_NAME_OP=""
+  id_load
+  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]; [ ! -e "$BATS_TEST_TMPDIR/pwned2" ]
+  [[ "$XX_CALL" == '$(touch '* ]]
+}
+@test "id_load: non-empty env wins over file, empty env does not" {
+  XX_CALL=KD7ABC XX_GRID=CN87 XX_NAME_OP=Pat
+  id_save
+  XX_CALL=W1AW XX_GRID="" XX_NAME_OP=""
+  id_load
+  [ "$XX_CALL" = W1AW ]; [ "$XX_GRID" = CN87 ]; [ "$XX_NAME_OP" = Pat ]
+}
+@test "id_save rejects newline values and leaves the old file" {
+  XX_CALL=KD7ABC XX_GRID=CN87 XX_NAME_OP=Pat
+  id_save
+  XX_NAME_OP=$'Pat\nXX_CALL=EVIL'
+  run id_save
+  [ "$status" -ne 0 ]
+  XX_CALL="" XX_NAME_OP=""
+  id_load
+  [ "$XX_CALL" = KD7ABC ]; [ "$XX_NAME_OP" = Pat ]
+}
+@test "name validation: trims, rejects empty/long/control" {
+  run id_valid_name "  Pat  "
+  [ "$status" -eq 0 ]; [ "$output" = Pat ]
+  run id_valid_name "   "
+  [ "$status" -ne 0 ]
+  run id_valid_name "$(printf 'a%.0s' $(seq 65))"
+  [ "$status" -ne 0 ]
+  run id_valid_name $'Pa\x01t'
+  [ "$status" -ne 0 ]
+}
+@test "id_prompt re-prompts with an example, then accepts" {
+  XX_CALL="" XX_GRID="" XX_NAME_OP=""
+  run id_prompt <<< $'KD7\nkd7abc/p\ncn87\nPat'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Callsign looks wrong — example: KD7ABC"* ]]
+  XX_CALL="" XX_GRID="" XX_NAME_OP=""
+  id_prompt <<< $'KD7\nkd7abc/p\ncn87\nPat' >/dev/null 2>&1
+  [ "$XX_CALL" = KD7ABC ]; [ "$XX_GRID" = CN87 ]; [ "$XX_NAME_OP" = Pat ]
+}
+@test "id_prompt cancel keeps existing values" {
+  XX_CALL=KD7ABC XX_GRID=CN87 XX_NAME_OP=Pat
+  run id_prompt < /dev/null
+  [ "$status" -eq 0 ]
+  id_prompt < /dev/null >/dev/null 2>&1
+  [ "$XX_CALL" = KD7ABC ]; [ "$XX_GRID" = CN87 ]
+}
+@test "id_prompt cancel on first run returns 1" {
+  XX_CALL="" XX_GRID="" XX_NAME_OP=""
+  run id_prompt < /dev/null
+  [ "$status" -eq 1 ]
+}
+@test "id_prompt under gum Esc keeps existing" {
+  export XX_UI=gum GUM_STUB_ESC=1
+  XX_CALL=KD7ABC XX_GRID=CN87 XX_NAME_OP=Pat
+  run id_prompt
+  [ "$status" -eq 0 ]
+}
+@test "secret_set/get round trip, mode 600, not in log" {
+  secret_set winlink <<< 'hunter2-s3cret' >/dev/null 2>&1
+  [ "$(mode_of "$XX_CONFIG_DIR/secrets.conf")" = 600 ]
+  [ "$(secret_get winlink)" = hunter2-s3cret ]
+  ! grep -rq 'hunter2-s3cret' "$XX_LOG_DIR"
+}
+@test "secret_set replaces, keeps other keys; missing key returns 1" {
+  secret_set winlink <<< 'one' >/dev/null 2>&1
+  secret_set other <<< 'two' >/dev/null 2>&1
+  secret_set winlink <<< 'three' >/dev/null 2>&1
+  [ "$(secret_get winlink)" = three ]; [ "$(secret_get other)" = two ]
+  [ "$(grep -c '^winlink=' "$XX_CONFIG_DIR/secrets.conf")" = 1 ]
+  run secret_get nope
+  [ "$status" -eq 1 ]; [ -z "$output" ]
+}
+@test "secret_get does not execute stored values" {
+  printf 'winlink=$(touch %s/pwned)\n' "$BATS_TEST_TMPDIR" > "$XX_CONFIG_DIR/secrets.conf"
+  run secret_get winlink
+  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
+  [[ "$output" == '$(touch '* ]]
+}
+@test "secret_set rejects empty and bad key" {
+  run secret_set winlink <<< ''
+  [ "$status" -ne 0 ]
+  run secret_set 'bad key' <<< 'x'
+  [ "$status" -ne 0 ]
+}
+@test "dispatch as xx-user runs cmd/user.sh and shows identity, no secrets" {
+  XX_CALL=KD7ABC XX_GRID=CN87 XX_NAME_OP=Pat
+  id_save
+  secret_set winlink <<< 'topsecret' >/dev/null 2>&1
+  run "$BATS_TEST_TMPDIR/bin/xx-user"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Callsign: KD7ABC"* ]]
+  [[ "$output" == *"Grid: CN87"* ]]
+  [[ "$output" == *"Name: Pat"* ]]
+  [[ "$output" != *topsecret* ]]
+}
+@test "dispatch as dispatch <cmd> works" {
+  run "$BATS_TEST_TMPDIR/bin/dispatch" user
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Callsign:"* ]]
+}
+@test "xx-bogus prints usage listing commands and exits 2" {
+  run "$BATS_TEST_TMPDIR/bin/xx-bogus"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"xx-user"* ]]
+}
+@test "xx-user --edit prompts, saves, calls template_render_all if defined" {
+  cat > "$BATS_TEST_TMPDIR/tr.sh" <<'T'
+template_render_all() { echo RENDERED; }
+T
+  run bash -c "XX_UI=plain; source '$BATS_TEST_TMPDIR/tr.sh'; export -f template_render_all; printf 'kd7abc\ncn87up\nPat\n' | '$BATS_TEST_TMPDIR/bin/xx-user' --edit"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *RENDERED* ]]
+  XX_CALL="" XX_GRID="" XX_NAME_OP=""
+  id_load
+  [ "$XX_CALL" = KD7ABC ]; [ "$XX_GRID" = CN87up ]
+}
+@test "xx-user --edit cancelled on first run saves nothing, exits 1" {
+  run "$BATS_TEST_TMPDIR/bin/xx-user" --edit < /dev/null
+  [ "$status" -eq 1 ]
+  [ ! -e "$XX_CONFIG_DIR/user.conf" ]
+}
+@test "xx-user --set-winlink-password stores the secret" {
+  run bash -c "printf 'pw123\n' | '$BATS_TEST_TMPDIR/bin/xx-user' --set-winlink-password"
+  [ "$status" -eq 0 ]
+  [ "$(secret_get winlink)" = pw123 ]
+}
+@test "dispatcher resolves its own repo through the symlink when XX_REPO_DIR is unset" {
+  run env -u XX_REPO_DIR "$BATS_TEST_TMPDIR/bin/xx-user"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Callsign:"* ]]
+}

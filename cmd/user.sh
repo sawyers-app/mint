@@ -1,0 +1,44 @@
+# shellcheck shell=bash
+# xx-user: show or change the operator identity. Sourced by bin/dispatch.
+
+_user_usage() {
+  cat <<U
+Usage: ${XX_PREFIX}-user [--edit | --set-winlink-password]
+  (no options)             show your callsign, grid and name
+  --edit                   change them
+  --set-winlink-password   store your Winlink password
+U
+}
+
+cmd_main() {
+  case "${1:-}" in
+    "")
+      id_load
+      printf 'Callsign: %s\n' "${XX_CALL:-(not set)}"
+      printf 'Grid: %s\n' "${XX_GRID:-(not set)}"
+      printf 'Name: %s\n' "${XX_NAME_OP:-(not set)}"
+      ;;
+    --edit)
+      id_load
+      if ! id_prompt; then
+        printf 'Nothing was saved. Run %s-user --edit again when you are ready.\n' "$XX_PREFIX" >&2
+        return 1
+      fi
+      id_save
+      ui_ok "Saved your identity."
+      if declare -F template_render_all >/dev/null; then
+        template_render_all
+      fi
+      ;;
+    --set-winlink-password)
+      secret_set winlink
+      ui_ok "Saved your Winlink password."
+      ;;
+    -h|--help) _user_usage ;;
+    *)
+      printf 'Unknown option: %s\n' "$1" >&2
+      _user_usage >&2
+      return 2
+      ;;
+  esac
+}
