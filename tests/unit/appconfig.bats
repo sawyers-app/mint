@@ -134,6 +134,7 @@ load_apps() {
     printf '#!/bin/sh\necho "ran in $PWD"\n' > "$_M_TDIR/$1"; chmod +x "$_M_TDIR/$1"
     printf '[tnc]\nmycall = NOCALL\n' > "$_M_TDIR/$1.ini"
     : > "$_M_TDIR/in.mbox"; printf 'help\n' > "$_M_TDIR/doc/help.txt"
+    [ "$1" = arim ] || printf 'PNG' > "$_M_TDIR/$1.png"
     ln -sfn "$_M_TDIR/$1" "$_M_TLINK"
   }
 }
@@ -182,4 +183,11 @@ load_apps() {
   [ ! -e "$HOME/.local/bin/garim" ]
   [ ! -e "$HOME/.local/share/applications/garim.desktop" ]
   [ -f "$HOME/garim/garim.ini" ]
+}
+
+@test "review: gARIM and vARIM menu entries use the icon from the package" {
+  load_apps
+  garim::install
+  _m_tarball_paths garim
+  grep -qx "Icon=$_M_TDIR/garim.png" "$HOME/.local/share/applications/garim.desktop"
 }

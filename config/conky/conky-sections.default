@@ -6,8 +6,9 @@
 #                     amcon  nextnet  netwhen  cpu  mem  temp  wifi
 #
 #   amcon    AmRRON's current AmCON level and how old it is. While this row is
-#            here, a background job reads it from amrron.com every 15 minutes;
-#            remove the row and that job is switched off.
+#            here, a background job reads it from amrron.com every 15 minutes.
+#            To switch that job off, remove the row and then run
+#            "amrron setup --only conky" (logging out and in is not enough).
 #   nextnet  the name of your next net; netwhen: when it starts, and how soon.
 #            Your nets are in nets.conf, next to this file.
 #   cpu, mem, temp, wifi: computer load, memory in use, CPU temperature and

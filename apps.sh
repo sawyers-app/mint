@@ -723,13 +723,17 @@ _apps_write_launcher() {
   chmod 755 "$path.tmp" && mv -f "$path.tmp" "$path"
 }
 
-# _apps_write_desktop <id> <Name> <comment> <command>: an app-menu entry.
+# _apps_write_desktop <id> <Name> <comment> <command> [icon file]: an app-menu entry.
 _apps_write_desktop() {
-  local id="$1" name="$2" comment="$3" cmd="$4" dir="$HOME/.local/share/applications" exec_q
+  local id="$1" name="$2" comment="$3" cmd="$4" icon="${5:-}" dir="$HOME/.local/share/applications" exec_q
   exec_q="$(_m_desktop_quote "$cmd")"
   mkdir -p "$dir" || return 1
-  printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=%s\nTerminal=false\nCategories=HamRadio;Network;\n' \
-    "$name" "$comment" "$exec_q" > "$dir/$id.desktop"
+  {
+    printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=%s\nTerminal=false\nCategories=HamRadio;Network;\n' \
+      "$name" "$comment" "$exec_q"
+    # Icon= takes a plain path (no quoting rules), so only one without a line break.
+    if [ -n "$icon" ] && [[ "$icon" != *$'\n'* ]]; then printf 'Icon=%s\n' "$icon"; fi
+  } > "$dir/$id.desktop"
 }
 
 # _apps_venv <id> [venv options]: a fresh Python venv for the app.
@@ -1062,7 +1066,9 @@ _apps_arim_install() {
     return 1
   fi
   if [ $# -ge 3 ]; then
-    _apps_write_desktop "$id" "$2" "$3" "$(_apps_launcher_path "$id")" \
+    local icon=""
+    [ ! -f "$_M_TDIR/$id.png" ] || icon="$_M_TDIR/$id.png"
+    _apps_write_desktop "$id" "$2" "$3" "$(_apps_launcher_path "$id")" "$icon" \
       || { method_fail unknown "Could not add $2 to the app menu. Check permissions on ~/.local/share/applications and retry."; return 1; }
   fi
 }

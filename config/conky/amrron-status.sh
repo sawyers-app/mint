@@ -56,9 +56,10 @@ ago() {
 # ---- next net ----
 # Adapted from AmRRON's amrron-nextnet (AmRRON-Setup-Script.sh v1.12,
 # https://gitlab.com/amrron/setup-scripts, GPL-3.0, by the AmRRON team), with thanks.
-# Same nets.conf format. Changes: the next month is counted from the 1st (theirs used
-# "date -d '1 month'", which skips a month from the 29th-31st); times, zones and
-# weekdays are checked; and it prints one Conky row per call.
+# Same nets.conf format. Changes: months are counted from the 1st (theirs used
+# "date -d '1 month'", which skips a month from the 29th-31st), in the net's own time
+# zone, and four of them are scanned (a 5th-weekday net can be three months away);
+# times, zones and weekdays are checked; and it prints one Conky row per call.
 #   nets.conf line: name|weekday|which weeks (1,3 or 2,4 or *)|HH:MM|UTC, local or a zone
 
 dow_num() {
@@ -87,8 +88,6 @@ next_net() {
   local -a nth
   now="${XX_NOW:-$(date +%s)}"
   NN_NAME="" NN_TS=0 NN_LABEL=""
-  read -r cy cm < <(date -d "@$now" '+%Y %m')
-  cm=$((10#$cm))
   while IFS='|' read -r name days which when zone || [ -n "$name" ]; do
     [[ -z "${name// }" || "$name" == \#* ]] && continue
     name="${name#"${name%%[![:space:]]*}"}"; name="${name%"${name##*[![:space:]]}"}"
@@ -105,7 +104,14 @@ next_net() {
     fi
     [ "$which" != "*" ] || which="1,2,3,4,5"
     IFS=',' read -ra nth <<< "$which"
-    for offset in 0 1; do
+    # This month in the net's own zone (local nets: this computer's zone).
+    if [ -n "$tz" ]; then
+      read -r cy cm < <(TZ="$tz" date -d "@$now" '+%Y %m')
+    else
+      read -r cy cm < <(date -d "@$now" '+%Y %m')
+    fi
+    cm=$((10#$cm))
+    for offset in 0 1 2 3; do
       m=$((cm + offset)); y=$cy
       if [ "$m" -gt 12 ]; then m=$((m - 12)); y=$((y + 1)); fi
       for n in "${nth[@]}"; do
@@ -173,9 +179,10 @@ case "$field" in
   amcon)
     f="$XX_STATE_DIR/amcon" lvl=""
     if [ ! -f "$f" ]; then printf 'not fetched yet\n'; exit 0; fi
-    IFS= read -r lvl < "$f" || [ -n "$lvl" ]
+    IFS= read -r lvl < "$f" || true # allow-fail: an empty or unreadable cache shows "unknown" below
     if ! [[ "$lvl" =~ ^AmCON-[1-5]$ ]]; then printf 'unknown\n'; exit 0; fi
-    age=$(( ${XX_NOW:-$(date +%s)} - $(stat -c %Y "$f") ))
+    mt="$(stat -c %Y "$f" 2>/dev/null)" || { printf 'unknown\n'; exit 0; }
+    age=$(( ${XX_NOW:-$(date +%s)} - mt ))
     [ "$age" -ge 0 ] || age=0
     printf '%s (%s ago)\n' "$lvl" "$(ago "$age")" ;;
   nextnet|netwhen)

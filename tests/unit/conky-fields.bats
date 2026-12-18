@@ -248,3 +248,26 @@ EOF
   [ ! -e "$XDG_CONFIG_HOME/autostart/$XX_NAME-conky.desktop" ]
   grep -qx 'm_apt_remove conky' "$STUB_LOG"
 }
+
+# ---- review fixes ----
+
+@test "review: an empty or unreadable AmCON cache shows unknown, never a blank row" {
+  : > "$XX_STATE_DIR/amcon"
+  run "$ST" amcon
+  [ "$status" -eq 0 ]
+  [ "$output" = "unknown" ]
+}
+
+@test "review: a 5th-weekday net three months away is still found" {
+  nets 'Fifth Monday|mon|5|19:00|UTC'
+  run "$ST" nextnet; [ "$output" = "Fifth Monday" ]
+  run "$ST" netwhen; [ "$output" = "Mar 29 19:00Z, in 101d 7h" ]
+}
+
+@test "review: the month is taken in the net's own zone (east of UTC at a month end)" {
+  # 2026-12-31 20:00Z is already January 1 in Japan; the UTC net is still on Dec 31.
+  export TZ=JST-9 XX_NOW=1798747200
+  nets 'Year end|thu|5|23:00|UTC'
+  run "$ST" netwhen
+  [ "$output" = "Dec 31 23:00Z, in 3h 0m" ]
+}

@@ -130,3 +130,46 @@ apps_with_entries() {
   [ -f "$XX_DESKTOP_DIR/wsjtx.desktop" ]
   [ "$(cat "$XX_STATE_DIR/desktop-shortcuts")" = yes ]
 }
+
+# ---- review fixes ----
+
+@test "review: Easy Install puts VARA on the desktop right after the VARA step" {
+  apps_with_entries
+  _setup_run() { _setup_desktop_offer; }
+  _setup_sub() {
+    [ "$1" != vara ] || entry "$APPS/amrron-vara-hf.desktop" "/home/x/.local/share/amrron/bin/vara-hf"
+  }
+  _setup_next() { :; }
+  # desktop offer: yes; set up VARA: yes; set up radio: no
+  run _setup_easy <<< $'y\ny\nn'
+  [ "$status" -eq 0 ]
+  [ -f "$XX_DESKTOP_DIR/wsjtx.desktop" ]
+  [ -x "$XX_DESKTOP_DIR/amrron-vara-hf.desktop" ]
+}
+
+@test "review: no answer (end of input) is not saved as no; asked again next time" {
+  apps_with_entries
+  run _setup_desktop_offer < /dev/null
+  [ "$status" -eq 0 ]
+  [ ! -e "$XX_STATE_DIR/desktop-shortcuts" ]
+  [ -z "$(ls -A "$XX_DESKTOP_DIR")" ]
+}
+
+@test "review: a long app list is shortened in the question" {
+  run _setup_desktop_question A B C
+  [ "$output" = "Put shortcuts on the desktop for A, B, C?" ]
+  run _setup_desktop_question A B C D E F G
+  [ "$output" = "Put shortcuts on the desktop for your 7 radio apps (A, B, C, …)?" ]
+}
+
+@test "review: prune leaves a file the user put in place of our shortcut" {
+  apps_with_entries
+  _setup_desktop_offer <<< "y"
+  rm "$XX_DESKTOP_DIR/wsjtx.desktop"
+  printf 'my own launcher\n' > "$XX_DESKTOP_DIR/wsjtx.desktop"
+  rm "$SYS/wsjtx.desktop"
+  run _setup_desktop_prune
+  [ "$status" -eq 0 ]
+  [ "$(cat "$XX_DESKTOP_DIR/wsjtx.desktop")" = "my own launcher" ]
+  run -1 grep -q 'wsjtx.desktop' "$XX_STATE_DIR/desktop-shortcuts.list"
+}

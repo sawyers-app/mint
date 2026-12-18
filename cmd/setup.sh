@@ -588,8 +588,9 @@ _setup_confirm_remove() {
 # executable and trusted (gio metadata::trusted) so the desktop starts them without
 # a warning. Asked once (the answer is kept in $XX_STATE_DIR/desktop-shortcuts);
 # after a yes, apps installed later get theirs too. Every shortcut we make is listed
-# in desktop-shortcuts.list (shortcut TAB menu entry) and removed again when its app's
-# menu entry goes away. A file already on the desktop is never overwritten.
+# in desktop-shortcuts.list (shortcut TAB menu entry TAB sha256 of our copy) and
+# removed again when its app's menu entry goes away, but only while it is still our
+# unchanged copy. A file already on the desktop is never overwritten.
 # Test overrides: XX_DESKTOP_DIR, XX_APPLICATIONS_DIRS (colon-separated).
 
 _setup_desktop_dir() {
@@ -645,7 +646,7 @@ _setup_desktop_candidates() {
   desk="$(_setup_desktop_dir)"
   list="$(_setup_desktop_list)"
   if [ -f "$list" ]; then
-    while IFS=$'\t' read -r _ f; do [ -z "$f" ] || done_src[$f]=1; done < "$list"
+    while IFS=$'\t' read -r _ f _; do [ -z "$f" ] || done_src[$f]=1; done < "$list"
   fi
   _setup_desktop_index
   while IFS= read -r id; do
@@ -690,7 +691,7 @@ _setup_desktop_add() {
       ui_note "Could not put ${src##*/} on the desktop. Check free disk space, then run: $XX_PREFIX setup --desktop-shortcuts"
       continue
     fi
-    printf '%s\t%s\n' "$dest" "$src" >> "$list" \
+    printf '%s\t%s\t%s\n' "$dest" "$src" "$(_setup_desktop_sum "$dest")" >> "$list" \
       || log_warn "Could not record $dest in $list; remove that shortcut yourself if you remove its app."
     if ! command -v gio >/dev/null 2>&1 || ! gio set "$dest" metadata::trusted true >>"${XX_LOG_FILE:-/dev/null}" 2>&1; then
       untrusted=1
@@ -701,28 +702,60 @@ _setup_desktop_add() {
   [ "$untrusted" = 0 ] || ui_note "If a desktop shortcut says it is untrusted, right-click it and choose Allow Launching (or 'Trust and Launch')."
 }
 
-# _setup_desktop_prune: remove shortcuts we made whose app's menu entry is gone.
+# _setup_desktop_sum <file>: its sha256 (empty if it cannot be read).
+_setup_desktop_sum() {
+  local s
+  s="$(sha256sum < "$1" 2>/dev/null)" || s=""
+  printf '%s\n' "${s%% *}"
+}
+
+# _setup_desktop_prune: remove shortcuts we made whose app's menu entry is gone. A file
+# that is no longer our unchanged copy (you replaced or edited it) is left alone.
 _setup_desktop_prune() {
-  local list dest src tmp
+  local list dest src sum tmp
   list="$(_setup_desktop_list)"
   [ -s "$list" ] || return 0
   tmp="$list.tmp"
   : > "$tmp" || { log_warn "Could not update $list."; return 0; }
-  while IFS=$'\t' read -r dest src; do
+  while IFS=$'\t' read -r dest src sum; do
     [ -n "$src" ] || continue
     if [ -e "$src" ]; then
-      printf '%s\t%s\n' "$dest" "$src" >> "$tmp"
-    elif [ -e "$dest" ]; then
+      printf '%s\t%s\t%s\n' "$dest" "$src" "$sum" >> "$tmp"
+    elif [ -e "$dest" ] && [ -n "$sum" ] && [ "$(_setup_desktop_sum "$dest")" = "$sum" ]; then
       rm -f "$dest" || log_warn "Could not remove the desktop shortcut $dest; delete it yourself."
     fi
   done < "$list"
   mv -f "$tmp" "$list" || log_warn "Could not update $list."
 }
 
+# _setup_desktop_question <names…>: the yes/no question, short even for many apps.
+_setup_desktop_question() {
+  local line
+  if [ $# -gt 5 ]; then
+    printf 'Put shortcuts on the desktop for your %d radio apps (%s, %s, %s, …)?\n' "$#" "$1" "$2" "$3"
+  else
+    line="$(printf '%s, ' "$@")"
+    printf 'Put shortcuts on the desktop for %s?\n' "${line%, }"
+  fi
+}
+
+# _setup_desktop_ask <question>: rc 0 yes, 1 no, 2 no real answer (end of input,
+# Esc or Ctrl+C), which is not saved so the question comes again next time.
+_setup_desktop_ask() {
+  local rc=0 ans
+  if _ui_use_gum; then
+    gum confirm --default=true "$1" || rc=$?
+    case "$rc" in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
+  fi
+  printf '%s [Y/n]: ' "$1" >&2
+  IFS= read -r ans || { printf '\n' >&2; return 2; }
+  case "$ans" in ''|y|Y|yes|YES|Yes) return 0 ;; *) return 1 ;; esac
+}
+
 # _setup_desktop_offer: after installs. Asks once (never under --yes); after a yes,
 # adds the new apps' shortcuts without asking.
 _setup_desktop_offer() {
-  local choice="" f line name src
+  local choice="" f name src rc=0
   local -a names=() srcs=()
   f="$XX_STATE_DIR/desktop-shortcuts"
   _setup_desktop_prune
@@ -736,8 +769,12 @@ _setup_desktop_offer() {
   if [ "$choice" != yes ]; then
     [ "${XX_YES:-}" != 1 ] || return 0
     printf '\n'
-    line="$(printf '%s, ' "${names[@]}")"
-    if ! ui_confirm "Put shortcuts on the desktop for ${line%, }?" --default-yes; then
+    _setup_desktop_ask "$(_setup_desktop_question "${names[@]}")" || rc=$?
+    if [ "$rc" = 2 ]; then
+      ui_note "No shortcuts for now; you will be asked again next time. Or run: $XX_PREFIX setup --desktop-shortcuts"
+      return 0
+    fi
+    if [ "$rc" != 0 ]; then
       printf 'no\n' > "$f" || log_warn "Could not save your answer in $f; you may be asked again."
       ui_note "No shortcuts. Add them any time with: $XX_PREFIX setup --desktop-shortcuts"
       return 0
@@ -775,7 +812,8 @@ _setup_easy() {
     printf '\n'
     ui_note "VARA HF is a fast modem for Winlink. Its author doesn't allow sharing it, so you download the zip yourself from https://rosmodem.wordpress.com/ and this installer sets it up."
     if ui_confirm "Set up VARA now? (Only if you already downloaded the VARA zip.)"; then
-      _setup_sub vara || rc=3
+      # Its launchers can go on the desktop now (asks nothing new once answered).
+      if _setup_sub vara; then _setup_desktop_offer; else rc=3; fi
     else
       ui_note "No problem. Run '$XX_PREFIX vara' whenever you have the VARA zip."
     fi
