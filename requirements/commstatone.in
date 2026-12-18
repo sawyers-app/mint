@@ -1,0 +1,8 @@
+# Top-level Python libraries for CommStat One (see install.py in its repository).
+# The locked, hash-checked list is requirements/commstatone.txt; regenerate with dev/lock-requirements.
+feedparser
+file-read-backwards
+folium
+pandas
+numpy<2.4
+maidenhead

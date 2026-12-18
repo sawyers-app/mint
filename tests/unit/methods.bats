@@ -440,6 +440,24 @@ source_cat() {
   [ "$output" = 0 ]
 }
 
+@test "stow_only links just those top-level folders and keeps the rest private in /opt" {
+  cat_from "app hello name=\"Hello\" cat=utilities platform=none easy=no method=source ver=1.0 url=\"$U/hello-1.0.tar.gz\" sha256=\"$(sha hello-1.0.tar.gz)\" stow_only=bin build='mkdir -p \"\$DESTDIR\$PREFIX/bin\" \"\$DESTDIR\$PREFIX/lib\" && cp hello \"\$DESTDIR\$PREFIX/bin/hello\" && touch \"\$DESTDIR\$PREFIX/lib/libx.so\"' desc=\"d\""
+  method_install hello
+  [ -e "$XX_OPT_DIR/hello-1.0/lib/libx.so" ]
+  grep -q 'stow --ignore=.*bin.* -d' "$STUB_LOG"
+  journal_list install | grep -q 'stow --ignore'
+  method_check hello
+  method_remove hello
+  grep -q 'stow --ignore=.* -D\|stow -D --ignore\|stow --ignore=.*-D' "$STUB_LOG"
+}
+
+@test "without stow_only the whole tree is stowed (no ignore option)" {
+  source_cat
+  method_install hello
+  run grep -c 'ignore' "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
 @test "source build runs as the user, not through sudo" {
   source_cat '/usr/bin/id -u > "$HOME/build-uid"; mkdir -p "$DESTDIR$PREFIX"'
   method_install hello

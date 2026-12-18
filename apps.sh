@@ -54,6 +54,10 @@
 #                The installer then copies the result to /opt/<id>-<ver>
 #                and links it into /usr/local with GNU stow.
 #   build_deps   apt packages needed only to build a source app.
+#   stow_only    Source apps: link ONLY these top-level folders (e.g. "bin")
+#                into /usr/local; everything else stays private in /opt/<id>-<ver>.
+#                Hamlib uses it so programs that need the system's own Hamlib
+#                library keep it.
 #   i386         yes = the app is a 32-bit program, so the installer first
 #                turns on 32-bit (i386) packages.
 #   core         yes = always installed, never optional.
@@ -89,13 +93,13 @@ catdesc desktop "Desktop look, clocks and conveniences for your radio station."
 # source: https://github.com/Hamlib/Hamlib/releases/tag/4.7.2
 app hamlib \
   name="Hamlib" cat=utilities platform=none easy=yes \
-  method=source ver=4.7.2 bin=rigctl \
+  method=source ver=4.7.2 bin=rigctl stow_only=bin \
   url="https://github.com/Hamlib/Hamlib/releases/download/{ver}/hamlib-{ver}.tar.gz" \
   sha256=ae1fcf2dbc80ea0786ea8f047b09399c3f7737d1930442f61a031708ed33e88f \
   build_deps="build-essential pkg-config libusb-1.0-0-dev libltdl-dev libreadline-dev libxml2-dev" \
   build='./configure --prefix=$PREFIX && make -j$(nproc) && make install DESTDIR=$DESTDIR' \
   desc="Rig-control library that lets radio programs talk to your transceiver (rigctl, rigctld)." \
-  note="Version 4.7.2, newer than Linux Mint's. fldigi, flrig and Mercury are built against it."
+  note="Version 4.7.2, newer than Linux Mint's. Kept private in /opt: only rigctl/rigctld are added to your commands, so apps that use Linux Mint's own Hamlib (like JS8Call) are not disturbed. fldigi, flrig and Mercury are built against it."
 
 # --- Digital modes -----------------------------------------------------------
 
@@ -106,7 +110,7 @@ app fldigi \
   url="https://www.w1hkj.org/files/fldigi/fldigi-{ver}.tar.gz" \
   sha256=a1e8d990359ce9c0cce3ceb5116fd0cf72c95528969766898640ca6ca2dba8d4 \
   build_deps="build-essential pkg-config libfltk1.3-dev libpng-dev libjpeg-dev libsamplerate0-dev libsndfile1-dev portaudio19-dev libpulse-dev libasound2-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev libxrender-dev libx11-dev libfontconfig1-dev libudev-dev libusb-1.0-0-dev gettext" \
-  build='export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig && ./configure --prefix=$PREFIX && make -j$(nproc) && make install DESTDIR=$DESTDIR' \
+  build='export PKG_CONFIG_PATH=/opt/hamlib-4.7.2/lib/pkgconfig LDFLAGS=-Wl,-rpath,/opt/hamlib-4.7.2/lib && ./configure --prefix=$PREFIX && make -j$(nproc) && make install DESTDIR=$DESTDIR' \
   desc="Multimode soundcard modem: PSK31, RTTY, Olivia, MFSK and more. Also installs flarq for file transfer." \
   note="Built from source (Linux Mint's version is about ten releases old). Includes flarq."
 
@@ -117,7 +121,7 @@ app flrig \
   url="https://www.w1hkj.org/files/flrig/flrig-{ver}.tar.gz" \
   sha256=c16dc007b68e7be5dab363381085d0bc5c8842906116ecd9e16ee75c9d5accbf \
   build_deps="build-essential pkg-config libfltk1.3-dev libpng-dev libjpeg-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev libxrender-dev libx11-dev libfontconfig1-dev libudev-dev libusb-1.0-0-dev gettext" \
-  build='export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig && ./configure --prefix=$PREFIX && make -j$(nproc) && make install DESTDIR=$DESTDIR' \
+  build='export PKG_CONFIG_PATH=/opt/hamlib-4.7.2/lib/pkgconfig LDFLAGS=-Wl,-rpath,/opt/hamlib-4.7.2/lib && ./configure --prefix=$PREFIX && make -j$(nproc) && make install DESTDIR=$DESTDIR' \
   desc="Controls your radio's frequency, mode and power from the computer, and works with fldigi." \
   note="Built from source (Linux Mint's version cannot talk to newer radios)."
 
@@ -215,7 +219,7 @@ app mercury \
   url="https://github.com/Rhizomatica/mercury/archive/refs/tags/v{ver}.tar.gz" \
   sha256=f8632866368221e71f73f43433c0cbd08bc214ff3f402c39255a6d4d80276880 \
   build_deps="build-essential pkg-config libasound2-dev libpulse-dev make" \
-  build='export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig && make -j$(nproc) && make install prefix=$PREFIX DESTDIR=$DESTDIR' \
+  build='export PKG_CONFIG_PATH=/opt/hamlib-4.7.2/lib/pkgconfig LDFLAGS=-Wl,-rpath,/opt/hamlib-4.7.2/lib && make -j$(nproc) && make install prefix=$PREFIX DESTDIR=$DESTDIR' \
   desc="Open-source HF data modem with error correction, used by the HERMES emergency network." \
   note="New and still changing quickly; both stations need the same version."
 
@@ -346,7 +350,7 @@ app chirp \
   name="CHIRP" cat=programming platform=none easy=yes \
   method=apt pkg=chirp bin=chirp \
   desc="Program channels and settings into hundreds of handheld and mobile radios." \
-  note="Linux Mint's package (older radio list). The author's newer AppImage is not offered because its download site blocks automated downloads, so its checksum could not be verified."
+  note="Linux Mint's package: its radio list dates from February 2024, so newer radios may be missing. For the newest radios, download the official CHIRP-next AppImage by hand from https://chirpmyradio.com/projects/chirp/wiki/ChirpOnLinux (the site blocks automated downloads, so the installer cannot fetch it)."
 
 # source: https://github.com/hmatuschek/qdmr
 app qdmr \
@@ -417,8 +421,9 @@ app gps \
 # === Shared helpers ===
 # Used by several override sections below. Not apps, so no `::` in the names.
 
-# _apps_data_dir: where this installer keeps app folders and Python venvs.
-_apps_data_dir() { printf '%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}/$XX_NAME"; }
+# _apps_data_dir: parent of apps/ (app folders) and venvs/ (Python environments);
+# both sit beside the installer checkout (src/), never inside it.
+_apps_data_dir() { printf '%s\n' "${XX_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/$XX_NAME}"; }
 
 # _apps_tgt: the folder tree single files are installed into (default /usr/local).
 _apps_tgt() { printf '%s\n' "${XX_STOW_TARGET:-/usr/local}"; }
@@ -426,15 +431,23 @@ _apps_tgt() { printf '%s\n' "${XX_STOW_TARGET:-/usr/local}"; }
 # _apps_launcher_path <name>: where the command launcher lives.
 _apps_launcher_path() { printf '%s/.local/bin/%s\n' "$HOME" "$1"; }
 
+# _apps_sq <text>: the text as one POSIX-shell word, in single quotes.
+_apps_sq() {
+  local s="$1" q="'"
+  printf "'%s'" "${s//$q/$q\\$q$q}"
+}
+
 # _apps_write_launcher <name> <folder to run in> <command and args...>
 _apps_write_launcher() {
-  local name="$1" dir="$2" path
+  local name="$1" dir="$2" path arg
   shift 2
   path="$(_apps_launcher_path "$name")"
   mkdir -p "$(dirname "$path")" || return 1
   {
-    printf '#!/bin/sh\n# Written by %s. Delete it, or reinstall the app, to change it.\ncd %q || exit 1\nexec' "$XX_NAME" "$dir"
-    printf ' %q' "$@"
+    printf '#!/bin/sh\n# Written by %s. Delete it, or reinstall the app, to change it.\ncd %s || exit 1\nexec' "$XX_NAME" "$(_apps_sq "$dir")"
+    for arg in "$@"; do
+      printf ' %s' "$(_apps_sq "$arg")"
+    done
     printf ' "$@"\n'
   } > "$path.tmp" || { rm -f "$path.tmp"; return 1; }
   chmod 755 "$path.tmp" && mv -f "$path.tmp" "$path"
@@ -460,13 +473,33 @@ _apps_venv() {
     || { method_fail dependency "Could not create a Python environment for $(_m_name "$id"). Run 'sudo apt install python3-venv' and retry; details are in the log (latest.log)."; return 1; }
 }
 
-# _apps_pip <id> <pip arguments...>: pip inside the app's venv.
-_apps_pip() {
-  local id="$1" venv
-  shift
+# _apps_pip_locked <id>: install exactly the hash-locked libraries in
+# requirements/<id>.txt into the app's venv. pip refuses anything whose hash
+# differs, anything not listed, and anything without a prebuilt wheel.
+_apps_pip_locked() {
+  local id="$1" venv lock
   venv="$(_apps_data_dir)/venvs/$id"
-  run_logged "$venv/bin/python" -m pip install --disable-pip-version-check "$@" \
-    || { method_fail network "Could not download the Python libraries $(_m_name "$id") needs. Check your internet connection and retry; details are in the log (latest.log)."; return 1; }
+  lock="$XX_REPO_DIR/requirements/$id.txt"
+  if [ ! -s "$lock" ]; then
+    method_fail unsupported "The library list $lock is missing, so $(_m_name "$id") was not installed. Re-run the installer to restore it."
+    return 1
+  fi
+  run_logged "$venv/bin/python" -m pip install --disable-pip-version-check \
+    --require-hashes --only-binary=:all: --no-deps -r "$lock" \
+    || { method_fail network "Could not download the Python libraries $(_m_name "$id") needs, or one did not match its checksum. Check your internet connection and retry; details are in the log (latest.log)."; return 1; }
+}
+
+# _apps_copy_keep <src> <dest> <names to keep...>: copy a folder over dest, but
+# never overwrite the named files if dest already has them (your data/settings).
+_apps_copy_keep() {
+  local src="$1" dest="$2" k
+  shift 2
+  local -a excl=()
+  mkdir -p "$dest" || return 1
+  for k in "$@"; do
+    [ ! -e "$dest/$k" ] || excl+=("--exclude=./$k")
+  done
+  ( cd "$src" && tar -cf - "${excl[@]}" . ) | tar -xf - -C "$dest"
 }
 
 # _apps_git_pin <repo url> <full commit id> <folder>: fetch exactly one commit
@@ -500,7 +533,7 @@ _apps_user_remove() {
   [ ! -d "$dir" ] || ui_note "Removed $id, but kept its folder $dir because it may hold your data. Delete it yourself if you don't need it."
 }
 
-# _apps_installed_file <id>: the path the install of a single binary goes to.
+# _apps_bin_path <name>: where a single program file is installed.
 _apps_bin_path() { printf '%s/bin/%s\n' "$(_apps_tgt)" "$1"; }
 
 # _apps_install_bin <id> <source file> <name>: install one program into bin/, journaled.
@@ -605,10 +638,7 @@ commstat::install() {
   run_logged unzip -q -o "$_M_FILE" -x 'traffic.db3' 'config.ini' 'docs/*' -d "$dir" \
     || { method_fail unknown "Could not unpack CommStat into $dir. Delete $_M_FILE and retry."; return 1; }
   _apps_venv commstat --system-site-packages || return 1
-  _apps_pip commstat 'branca>=0.6.0' folium 'numpy<2.4' pandas maidenhead certifi || return 1
-  # pyenchant (spell-check) is optional: CommStat starts without it.
-  _apps_pip commstat pyenchant \
-    || log_warn "CommStat's spell-check library (pyenchant) could not be installed; CommStat works without it."
+  _apps_pip_locked commstat || return 1
   if ! { _apps_write_launcher commstat "$dir" "$(_apps_data_dir)/venvs/commstat/bin/python" commstat.py \
       && _apps_write_desktop commstat "CommStat" "STATREP and message map for JS8Call" "$(_apps_launcher_path commstat)"; }; then
     method_fail disk_full "Could not write the CommStat launcher. Check free disk space and retry."
@@ -637,15 +667,15 @@ commstatone::install() {
     rm -rf "$tmp"
     return 1
   fi
-  # Reinstalls keep your database and settings: only copy files that are new.
-  if ! { mkdir -p "$dir" && cp -a -n "$tmp/src/." "$dir/"; }; then
+  # Reinstalls update the program files but keep your database and settings.
+  if ! _apps_copy_keep "$tmp/src" "$dir" traffic.db3 config.ini; then
     rm -rf "$tmp"
     method_fail disk_full "Could not copy CommStat One into $dir. Check free disk space and retry."
     return 1
   fi
   rm -rf "$tmp"
   _apps_venv commstatone --system-site-packages || return 1
-  _apps_pip commstatone feedparser file-read-backwards folium pandas maidenhead || return 1
+  _apps_pip_locked commstatone || return 1
   if ! { _apps_write_launcher commstatone "$dir" "$(_apps_data_dir)/venvs/commstatone/bin/python" commstat.py \
       && _apps_write_desktop commstatone "CommStat One" "JS8Call net and STATREP tool" "$(_apps_launcher_path commstatone)"; }; then
     method_fail disk_full "Could not write the CommStat One launcher. Check free disk space and retry."
@@ -679,9 +709,10 @@ ardopcf::install() {
 
 ardopcf::check() { [ -x "$(_apps_bin_path ardopcf)" ]; }
 
+# Undo through the journal: puts back a program you already had there.
 ardopcf::remove() {
-  run_logged sudo rm -f "$(_apps_bin_path ardopcf)" \
-    || { method_fail unknown "Could not delete $(_apps_bin_path ardopcf). Remove it with 'sudo rm'."; return 1; }
+  journal_file_uninstall install "$(_apps_bin_path ardopcf)" \
+    || { method_fail unknown "Could not remove $(_apps_bin_path ardopcf). Check that sudo works ('sudo -v') and retry."; return 1; }
 }
 
 # === findardop ===
@@ -705,8 +736,11 @@ findardop::install() {
 findardop::check() { [ -x "$(_apps_bin_path findardop)" ] && [ -x "$(_apps_bin_path getardoplist)" ]; }
 
 findardop::remove() {
-  run_logged sudo rm -f "$(_apps_bin_path findardop)" "$(_apps_bin_path getardoplist)" \
-    || { method_fail unknown "Could not delete findardop from $(_apps_tgt)/bin. Remove it with 'sudo rm'."; return 1; }
+  if ! { journal_file_uninstall install "$(_apps_bin_path findardop)" \
+      && journal_file_uninstall install "$(_apps_bin_path getardoplist)"; }; then
+    method_fail unknown "Could not remove findardop from $(_apps_tgt)/bin. Check that sudo works ('sudo -v') and retry."
+    return 1
+  fi
 }
 
 # === ARIM / gARIM / vARIM ===
@@ -727,8 +761,8 @@ qttermtcp::install() {
 qttermtcp::check() { [ -x "$(_apps_bin_path QtTermTCP)" ]; }
 
 qttermtcp::remove() {
-  run_logged sudo rm -f "$(_apps_bin_path QtTermTCP)" \
-    || { method_fail unknown "Could not delete $(_apps_bin_path QtTermTCP). Remove it with 'sudo rm'."; return 1; }
+  journal_file_uninstall install "$(_apps_bin_path QtTermTCP)" \
+    || { method_fail unknown "Could not remove $(_apps_bin_path QtTermTCP). Check that sudo works ('sudo -v') and retry."; return 1; }
 }
 
 # === Mercury / Modem 73 ===

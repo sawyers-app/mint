@@ -12,7 +12,7 @@ CAT_VALID_CATS="digital winlink packet sdr mesh programming propagation comms em
 CAT_VALID_PLATFORMS="hf-digital hf-data winlink packet mesh messaging email fileshare sdr none"
 CAT_VALID_METHODS="apt deb appimage tarball apt-repo flatpak pipx source script manual bookmark config"
 CAT_REQUIRED_FIELDS="name cat platform easy method desc"
-CAT_OPTIONAL_FIELDS="deps bin i386 core note pkg allow_float build_deps sha256 ver url"
+CAT_OPTIONAL_FIELDS="deps bin i386 core note pkg allow_float build_deps sha256 ver url stow_only"
 CAT_METHOD_FIELDS="build key_url key_fpr sources hint"
 CAT_ALL_FIELDS="$CAT_REQUIRED_FIELDS $CAT_OPTIONAL_FIELDS $CAT_METHOD_FIELDS"
 
@@ -276,6 +276,10 @@ cat_lint() {
     if [ -n "$v" ]; then
       case "$m" in flatpak) f=flatpak ;; pipx) f=pipx ;; *) f=apt ;; esac
       cat_valid_words "$f" "$v" || _cat_problem "$id: pkg '$v' is not a valid $f package name. Use plain names (no leading '-', no special characters)."
+    fi
+    v="${CAT_DATA["$id|stow_only"]:-}"
+    if [ -n "$v" ] && ! [[ "$v" =~ ^[a-z0-9]+( [a-z0-9]+)*$ ]]; then
+      _cat_problem "$id: stow_only '$v' must be top-level folder names such as: bin (lowercase, space-separated)."
     fi
     v="${CAT_DATA["$id|build_deps"]:-}"
     if [ -n "$v" ]; then

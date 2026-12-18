@@ -13,8 +13,11 @@ xx_paths_init() {
   XX_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/$XX_NAME"
   XX_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/$XX_NAME"
   XX_LOG_DIR="$XX_STATE_DIR/logs"
-  XX_REPO_DIR="${XX_REPO_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/$XX_NAME}"
-  export XX_CONFIG_DIR XX_STATE_DIR XX_CACHE_DIR XX_LOG_DIR XX_REPO_DIR
+  # XX_DATA_DIR holds everything we keep per user: the installer checkout (src/),
+  # app folders (apps/) and Python venvs (venvs/) sit side by side, never inside src/.
+  XX_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/$XX_NAME"
+  XX_REPO_DIR="${XX_REPO_DIR:-$XX_DATA_DIR/src}"
+  export XX_CONFIG_DIR XX_STATE_DIR XX_CACHE_DIR XX_LOG_DIR XX_REPO_DIR XX_DATA_DIR
   mkdir -p "$XX_CONFIG_DIR" "$XX_STATE_DIR" "$XX_CACHE_DIR" "$XX_LOG_DIR"
 }
 

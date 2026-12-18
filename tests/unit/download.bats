@@ -191,3 +191,18 @@ setup() {
   run dl_class_for_rc 99
   [ "$status" -ne 0 ]
 }
+
+@test "plain http URLs are refused and curl is never called" {
+  run --separate-stderr dl_fetch http://example.test/good.deb "$GOOD_SHA"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *https* ]]
+  run grep -c '^curl' "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "curl itself is limited to https, including redirects" {
+  run --separate-stderr dl_fetch https://example.test/good.deb "$GOOD_SHA"
+  assert_success
+  grep -q -- '--proto =https' "$STUB_LOG"
+  grep -q -- '--proto-redir =https' "$STUB_LOG"
+}

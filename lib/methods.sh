@@ -569,14 +569,26 @@ m_pipx_remove() {
 
 # _m_source_paths <id>: sets _M_SDIRNAME, _M_STARGET, _M_SDO, _M_SUNDO.
 _m_source_paths() {
-  local ver opt tgt
+  local ver opt tgt only alt
   ver="$(_m_ver "$1")" || return 1
+  only="$(cat_get "$1" stow_only)" || return 1
+  _M_SIGN=()
+  if [ -n "$only" ]; then
+    # Link only these top-level folders (e.g. bin); the rest stays private in /opt.
+    alt="${only// /|}"
+    _M_SIGN=("--ignore=^(?!($alt)(/|\$))[^/]+(/.*)?")
+  fi
   opt="$(_m_opt_dir)"
   tgt="${XX_STOW_TARGET:-/usr/local}"
   _M_SDIRNAME="$1-$ver"
   _M_STARGET="$opt/$_M_SDIRNAME"
-  printf -v _M_SDO 'sudo stow -d %q -t %q %q' "$opt" "$tgt" "$_M_SDIRNAME"
-  printf -v _M_SUNDO 'sudo stow -D -d %q -t %q %q && sudo rm -rf %q' "$opt" "$tgt" "$_M_SDIRNAME" "$_M_STARGET"
+  if [ "${#_M_SIGN[@]}" -gt 0 ]; then
+    printf -v _M_SDO 'sudo stow --ignore=%q -d %q -t %q %q' "${_M_SIGN[0]#--ignore=}" "$opt" "$tgt" "$_M_SDIRNAME"
+    printf -v _M_SUNDO 'sudo stow -D --ignore=%q -d %q -t %q %q && sudo rm -rf %q' "${_M_SIGN[0]#--ignore=}" "$opt" "$tgt" "$_M_SDIRNAME" "$_M_STARGET"
+  else
+    printf -v _M_SDO 'sudo stow -d %q -t %q %q' "$opt" "$tgt" "$_M_SDIRNAME"
+    printf -v _M_SUNDO 'sudo stow -D -d %q -t %q %q && sudo rm -rf %q' "$opt" "$tgt" "$_M_SDIRNAME" "$_M_STARGET"
+  fi
 }
 
 m_source_install() {
@@ -637,7 +649,7 @@ _m_source_deploy() {
   local staged="$1" opt
   opt="$(_m_opt_dir)"
   if [ -d "$_M_STARGET" ]; then
-    run_logged sudo stow -D -d "$opt" -t "${XX_STOW_TARGET:-/usr/local}" "$_M_SDIRNAME" || return 1
+    run_logged sudo stow -D "${_M_SIGN[@]}" -d "$opt" -t "${XX_STOW_TARGET:-/usr/local}" "$_M_SDIRNAME" || return 1
     run_logged sudo rm -rf "$_M_STARGET" || return 1
   fi
   run_logged sudo mkdir -p "$opt" || return 1

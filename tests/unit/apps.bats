@@ -13,6 +13,7 @@ setup() {
   source "$REPO_ROOT/lib/download.sh"
   source "$REPO_ROOT/lib/catalog.sh"
   source "$REPO_ROOT/lib/methods.sh"
+  unset XX_REPO_DIR
   xx_paths_init
   log_init
   export USER=tester XX_UI=plain
@@ -122,13 +123,6 @@ PART_A_IDS="hamlib fldigi flrig flmsg flamp flwrap amrron-forms flmsgviewer js8c
     b="$(cat_get "$id" build)"
     [[ "$b" == *'$DESTDIR'* ]] || { echo "$id build never uses DESTDIR"; false; }
     [[ "$b" == *'$PREFIX'* || "$b" == *'prefix=$PREFIX'* ]] || { echo "$id build never uses PREFIX"; false; }
-  done
-}
-
-@test "fldigi, flrig and mercury build against our Hamlib in /usr/local" {
-  local id
-  for id in fldigi flrig mercury; do
-    [[ "$(cat_get "$id" build)" == *PKG_CONFIG_PATH=/usr/local/lib/pkgconfig* ]]
   done
 }
 
@@ -253,4 +247,199 @@ patch_fixture() {
   run "$l" extra
   [ "$status" -eq 0 ]
   [ "$output" = "hello world extra" ]
+}
+
+# --- fix round 1 -----------------------------------------------------------------
+
+@test "Hamlib is private: only bin/ is linked into /usr/local, the library stays in /opt" {
+  [ "$(cat_get hamlib stow_only)" = bin ]
+  local v b id
+  v="$(cat_get hamlib ver)"
+  for id in fldigi flrig mercury; do
+    b="$(cat_get "$id" build)"
+    [[ "$b" == *"PKG_CONFIG_PATH=/opt/hamlib-$v/lib/pkgconfig"* ]] || { echo "$id: PKG_CONFIG_PATH"; false; }
+    [[ "$b" == *"-Wl,-rpath,/opt/hamlib-$v/lib"* ]] || { echo "$id: rpath"; false; }
+    [[ "$b" != *"/usr/local/lib/pkgconfig"* ]] || { echo "$id still uses /usr/local pkgconfig"; false; }
+  done
+}
+
+@test "chirp stays apt and its note points to the official CHIRP-next page" {
+  [ "$(cat_get chirp method)" = apt ]
+  [[ "$(cat_get chirp note)" == *"February 2024"* ]]
+  [[ "$(cat_get chirp note)" == *"chirpmyradio.com/projects/chirp/wiki/ChirpOnLinux"* ]]
+}
+
+@test "known-container-gaps.txt lists each app once, as '<id> | <reason>'" {
+  local f="$REPO_ROOT/tests/integration/known-container-gaps.txt" ids line
+  ids="$(grep -v '^#' "$f" | grep -v '^[[:space:]]*$' | cut -d'|' -f1 | tr -d ' ')"
+  [ -z "$(printf '%s\n' "$ids" | sort | uniq -d)" ]
+  while IFS= read -r line; do
+    [[ "$line" =~ ^[a-z0-9-]+\ \|\ .+ ]] || { echo "bad line: $line"; false; }
+  done < <(grep -v '^#' "$f" | grep -v '^[[:space:]]*$')
+  for id in $ids; do cat_get "$id" name >/dev/null; done
+}
+
+@test "CommStat and CommStat One use hash-locked requirement files" {
+  local n f
+  for n in commstat commstatone; do
+    f="$REPO_ROOT/requirements/$n.txt"
+    [ -s "$f" ]
+    # every pinned line carries at least one hash
+    run awk '/^[A-Za-z0-9_.-]+==/ { if ($0 !~ /--hash=sha256:/ && $0 !~ /\\$/) bad++ } END { exit bad > 0 }' "$f"
+    [ "$status" -eq 0 ]
+    [ "$(grep -c -- '--hash=sha256:' "$f")" -ge 10 ]
+  done
+  grep -q '^pyenchant==' "$REPO_ROOT/requirements/commstat.txt"
+  grep -q '^numpy==2\.3' "$REPO_ROOT/requirements/commstatone.txt"
+}
+
+@test "the Python overrides install only from the lock files, with hashes required" {
+  grep -q -- '--require-hashes' "$APPS"
+  grep -q -- '--only-binary=:all:' "$APPS"
+  grep -q -- '--no-deps -r "\$lock"' "$APPS"
+  # the only pip call in the catalog is the locked one
+  [ "$(grep -c '"\$venv/bin/python" -m pip install' "$APPS")" = 1 ]
+  run grep -nE "_apps_pip (commstat|commstatone)" "$APPS"
+  [ "$status" -ne 0 ]
+}
+
+@test "app data and venvs live beside the checkout, not inside it" {
+  [ "$(_apps_data_dir)" = "$XX_DATA_DIR" ]
+  [[ "$XX_REPO_DIR" == "$XX_DATA_DIR/src" ]]
+}
+
+# remove hooks go through the journal (they must restore a user's own file)
+
+@test "ardopcf remove puts back the user's own binary" {
+  mkdir -p "$XX_STOW_TARGET/bin"
+  printf 'users-own' > "$XX_STOW_TARGET/bin/ardopcf"
+  CAT_DATA["ardopcf|url"]="https://example.test/ardopcf-fixture"
+  patch_fixture ardopcf ardopcf-fixture
+  method_install ardopcf
+  [ "$(cat "$XX_STOW_TARGET/bin/ardopcf")" != users-own ]
+  method_remove ardopcf
+  [ "$(cat "$XX_STOW_TARGET/bin/ardopcf")" = users-own ]
+  [ "$(journal_list install | wc -l | tr -d ' ')" = 0 ]
+}
+
+@test "ardopcf remove deletes the file when it was not there before" {
+  CAT_DATA["ardopcf|url"]="https://example.test/ardopcf-fixture"
+  patch_fixture ardopcf ardopcf-fixture
+  method_install ardopcf
+  method_remove ardopcf
+  [ ! -e "$XX_STOW_TARGET/bin/ardopcf" ]
+}
+
+@test "findardop remove restores both pre-existing scripts" {
+  mkdir -p "$XX_STOW_TARGET/bin"
+  printf 'mine1' > "$XX_STOW_TARGET/bin/findardop"
+  printf 'mine2' > "$XX_STOW_TARGET/bin/getardoplist"
+  CAT_DATA["findardop|url"]="https://example.test/findardop-fixture"
+  patch_fixture findardop findardop-fixture
+  _GETARDOPLIST_URL="https://example.test/getardoplist-fixture"
+  _GETARDOPLIST_SHA="$(sha256sum "$FX/getardoplist-fixture" | cut -d' ' -f1)"
+  method_install findardop
+  method_check findardop
+  method_remove findardop
+  [ "$(cat "$XX_STOW_TARGET/bin/findardop")" = mine1 ]
+  [ "$(cat "$XX_STOW_TARGET/bin/getardoplist")" = mine2 ]
+  [ "$(journal_list install | wc -l | tr -d ' ')" = 0 ]
+}
+
+@test "qttermtcp remove restores a pre-existing QtTermTCP" {
+  mkdir -p "$XX_STOW_TARGET/bin"
+  printf 'mine' > "$XX_STOW_TARGET/bin/QtTermTCP"
+  CAT_DATA["qttermtcp|url"]="https://example.test/qttermtcp-fixture"
+  patch_fixture qttermtcp qttermtcp-fixture
+  method_install qttermtcp
+  method_remove qttermtcp
+  [ "$(cat "$XX_STOW_TARGET/bin/QtTermTCP")" = mine ]
+}
+
+# _apps_git_pin
+
+@test "git pin: the exact commit is fetched and .git is removed" {
+  local repo="$BATS_TEST_TMPDIR/repo" c
+  git init -q "$repo"
+  echo one > "$repo/f"
+  git -C "$repo" add f
+  git -C "$repo" -c user.email=t@t -c user.name=t commit -q -m one
+  c="$(git -C "$repo" rev-parse HEAD)"
+  _apps_git_pin "file://$repo" "$c" "$BATS_TEST_TMPDIR/out"
+  [ "$(cat "$BATS_TEST_TMPDIR/out/f")" = one ]
+  [ ! -e "$BATS_TEST_TMPDIR/out/.git" ]
+}
+
+@test "git pin: a commit id that does not match exactly is class checksum" {
+  local repo="$BATS_TEST_TMPDIR/repo" c
+  git init -q "$repo"
+  echo one > "$repo/f"
+  git -C "$repo" add f
+  git -C "$repo" -c user.email=t@t -c user.name=t commit -q -m one
+  c="$(git -C "$repo" rev-parse HEAD)"
+  run _apps_git_pin "file://$repo" "$(printf '%s' "$c" | tr a-f A-F)" "$BATS_TEST_TMPDIR/out"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = checksum ]
+}
+
+@test "git pin: a commit the server does not have is class network" {
+  local repo="$BATS_TEST_TMPDIR/repo"
+  git init -q "$repo"
+  echo one > "$repo/f"
+  git -C "$repo" add f
+  git -C "$repo" -c user.email=t@t -c user.name=t commit -q -m one
+  run _apps_git_pin "file://$repo" 0123456789abcdef0123456789abcdef01234567 "$BATS_TEST_TMPDIR/out"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = network ]
+}
+
+# ragtime
+
+@test "ragtime installs the AppImage found inside the zip" {
+  CAT_DATA["ragtime|url"]="https://example.test/ragtime-fixture.zip"
+  patch_fixture ragtime ragtime-fixture.zip
+  method_install ragtime
+  [ -x "$HOME/Applications/Ragtime.AppImage" ]
+  method_check ragtime
+}
+
+@test "ragtime: a zip without an AppImage fails with class dependency" {
+  CAT_DATA["ragtime|url"]="https://example.test/ragtime-noimage.zip"
+  patch_fixture ragtime ragtime-noimage.zip
+  run method_install ragtime
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = dependency ]
+  [ ! -e "$HOME/Applications/Ragtime.AppImage" ]
+}
+
+# launchers and upgrades
+
+@test "launcher quoting is POSIX-safe for single quotes and spaces" {
+  _apps_write_launcher demo "$BATS_TEST_TMPDIR/it's a dir" /bin/echo "a b" "it's"
+  mkdir -p "$BATS_TEST_TMPDIR/it's a dir"
+  run "$HOME/.local/bin/demo"
+  [ "$status" -eq 0 ]
+  [ "$output" = "a b it's" ]
+  run grep -c 'printf\|%q' "$HOME/.local/bin/demo"
+  [ "$output" = 0 ]
+}
+
+@test "upgrading a copied app overwrites code but keeps the database and settings" {
+  local src="$BATS_TEST_TMPDIR/src" dst="$BATS_TEST_TMPDIR/dst"
+  mkdir -p "$src" "$dst"
+  echo newcode > "$src/app.py"; echo freshdb > "$src/traffic.db3"; echo freshcfg > "$src/config.ini"
+  echo oldcode > "$dst/app.py"; echo userdb > "$dst/traffic.db3"; echo usercfg > "$dst/config.ini"
+  _apps_copy_keep "$src" "$dst" traffic.db3 config.ini
+  [ "$(cat "$dst/app.py")" = newcode ]
+  [ "$(cat "$dst/traffic.db3")" = userdb ]
+  [ "$(cat "$dst/config.ini")" = usercfg ]
+}
+
+@test "a first install of a copied app still gets the shipped database and settings" {
+  local src="$BATS_TEST_TMPDIR/src" dst="$BATS_TEST_TMPDIR/dst"
+  mkdir -p "$src"
+  echo freshdb > "$src/traffic.db3"; echo code > "$src/app.py"
+  _apps_copy_keep "$src" "$dst" traffic.db3 config.ini
+  [ "$(cat "$dst/traffic.db3")" = freshdb ]
+  [ "$(cat "$dst/app.py")" = code ]
 }

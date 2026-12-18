@@ -20,7 +20,8 @@ fake_os() {
   [ "$XX_STATE_DIR" = "$XDG_STATE_HOME/radio-setup" ]
   [ "$XX_CACHE_DIR" = "$XDG_CACHE_HOME/radio-setup" ]
   [ "$XX_LOG_DIR" = "$XX_STATE_DIR/logs" ]
-  [ "$XX_REPO_DIR" = "$XDG_DATA_HOME/radio-setup" ]
+  [ "$XX_REPO_DIR" = "$XDG_DATA_HOME/radio-setup/src" ]
+  [ "$XX_DATA_DIR" = "$XDG_DATA_HOME/radio-setup" ]
   [ -d "$XX_CONFIG_DIR" ] && [ -d "$XX_LOG_DIR" ] && [ -d "$XX_CACHE_DIR" ]
 }
 
@@ -35,7 +36,8 @@ fake_os() {
   xx_paths_init
   [ "$XX_CONFIG_DIR" = "$HOME/.config/radio-setup" ]
   [ "$XX_STATE_DIR" = "$HOME/.local/state/radio-setup" ]
-  [ "$XX_REPO_DIR" = "$HOME/.local/share/radio-setup" ]
+  [ "$XX_REPO_DIR" = "$HOME/.local/share/radio-setup/src" ]
+  [ "$XX_DATA_DIR" = "$HOME/.local/share/radio-setup" ]
 }
 
 @test "os_is_supported accepts every Mint 22 codename" {

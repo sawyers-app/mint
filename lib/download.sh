@@ -45,6 +45,12 @@ dl_fetch() {
     name="${url%%\?*}"
     name="${name##*/}"
   fi
+  case "$url" in
+    https://*) ;;
+    *)
+      log_error "Refusing to download $url: only https:// links are allowed. Use an https link."
+      return 2 ;;
+  esac
   case "$name" in
     ''|.|..|*/*)
       log_error "Cannot pick a file name for $url. Pass a plain file name without '/'."
@@ -81,7 +87,7 @@ dl_fetch() {
 
   rm -f "$part"
   log_info "Downloading $url"
-  curl --fail --location --retry 3 --retry-delay 2 --connect-timeout 15 \
+  curl --proto =https --proto-redir =https --fail --location --retry 3 --retry-delay 2 --connect-timeout 15 \
     --speed-limit 1024 --speed-time 60 \
     --silent --show-error -o "$part" "$url" 2>>"${XX_LOG_FILE:-/dev/null}" || rc=$?
   if [ "$rc" -ne 0 ]; then

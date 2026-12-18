@@ -142,6 +142,29 @@ journal_cmd() {
   _journal_append "$scope" cmd "$do_cmd" "$undo_cmd"
 }
 
+# journal_file_uninstall <scope> <dest>: undo one journal_file_install: restore the
+# backup (or delete the file if it did not exist before us) and drop the row.
+# A file we never installed is left alone (rc 0).
+journal_file_uninstall() {
+  local scope="${1:-}" dest="${2:-}" f line a1 a2
+  _journal_check_scope "$scope" || return 2
+  _journal_check "$dest" || return 2
+  f="$(_journal_file)"
+  line=""
+  if [ -f "$f" ]; then
+    line="$(XX_J_S="$scope" XX_J_A1="$dest" awk -F'\t' '$2 == ENVIRON["XX_J_S"] && $3 == "file" && $4 == ENVIRON["XX_J_A1"] { print; exit }' "$f")" \
+      || { log_error "Could not read the journal. Retry."; return 1; }
+  fi
+  if [ -z "$line" ]; then
+    log_info "$dest was not installed by us; leaving it alone."
+    return 0
+  fi
+  IFS=$'\t' read -r _ _ _ a1 a2 <<< "$line"
+  _journal_undo_one file "$a1" "$a2" \
+    || { log_error "Could not restore $dest. Fix the problem (see latest.log) and retry."; return 1; }
+  _journal_remove_line "$line"
+}
+
 # journal_list [scope]: print matching rows (raw TSV).
 journal_list() {
   local f

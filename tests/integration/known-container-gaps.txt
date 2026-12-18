@@ -1,8 +1,31 @@
-# Apps whose install is smoke-tested in the container but whose runtime behaviour
-# cannot be fully checked there. Format: <id> | <reason>
-# Every app below DID install and pass its check; the gap is only what the check cannot see.
-fldigi, flrig, flmsg, flamp, flmsgviewer, commstat, commstatone, yaac, js8call, js8call-improved, wsjtx, sdrpp, garim, varim, arim, data2g, ragtime, meshchatx, qdmr, chirp, pythonprop | GUI programs: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
-ardopcf, direwolf, mercury, modem73, pat | Need a sound card or radio to do anything; install and installed-check only.
-qttermtcp | 32-bit program: installed and its i386 Qt libraries resolved, but it was not started (no display).
-gps | gpsd/chrony services are not started in the container (no GPS device, no systemd).
-chirp | Installed from Linux Mint's apt package. The newer AppImage from archive.chirpmyradio.com could not be used: the site answers scripted downloads with a Cloudflare challenge (HTTP 403), so no checksum could be verified.
+# Apps that install fine in the test container but whose runtime behaviour cannot be fully checked there.
+# Format: <id> | <reason>   (one line per app). Every app listed DID install and pass its check.
+
+fldigi | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+flrig | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+flmsg | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+flamp | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+flmsgviewer | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+commstat | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+commstatone | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+yaac | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+js8call | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+js8call-improved | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+wsjtx | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+sdrpp | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+garim | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+varim | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+data2g | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+ragtime | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+meshchatx | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+qdmr | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+pythonprop | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+ardopcf | Needs a sound card or radio to do anything; only the install and the installed-check are exercised.
+direwolf | Needs a sound card or radio to do anything; only the install and the installed-check are exercised.
+mercury | Needs a sound card or radio to do anything; only the install and the installed-check are exercised.
+modem73 | Needs a sound card or radio to do anything; only the install and the installed-check are exercised.
+pat | Needs a sound card or radio to do anything; only the install and the installed-check are exercised.
+arim | Needs a sound card or radio to do anything; only the install and the installed-check are exercised.
+qttermtcp | 32-bit GUI program: installed and its i386 Qt libraries resolved, but it was not started (no display).
+gps | The gpsd and chrony services are not started in the container (no GPS device, no systemd).
+chirp | GUI program, and installed from Linux Mint's apt package: the newer CHIRP-next AppImage cannot be downloaded by script (archive.chirpmyradio.com answers with a Cloudflare 403 challenge), so no checksum could be verified.

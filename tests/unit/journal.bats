@@ -265,3 +265,36 @@ rows() { journal_list "${1:-}" | wc -l | tr -d ' '; }
   [ "$(rows)" = 0 ]
   [ "$(cat "$SB/t")" = orig ]
 }
+
+@test "file_uninstall restores a pre-existing file and drops its row" {
+  printf 'orig' > "$SB/t"
+  printf 'new' > "$SB/s"
+  journal_file_install install "$SB/s" "$SB/t" 0755
+  [ "$(cat "$SB/t")" = new ]
+  journal_file_uninstall install "$SB/t"
+  [ "$(cat "$SB/t")" = orig ]
+  [ "$(rows)" = 0 ]
+}
+
+@test "file_uninstall of a file that did not exist before removes it" {
+  printf 'new' > "$SB/s"
+  journal_file_install install "$SB/s" "$SB/fresh" 0755
+  journal_file_uninstall install "$SB/fresh"
+  [ ! -e "$SB/fresh" ]
+  [ "$(rows)" = 0 ]
+}
+
+@test "file_uninstall leaves a file alone that we never installed" {
+  printf 'mine' > "$SB/theirs"
+  journal_file_uninstall install "$SB/theirs"
+  [ "$(cat "$SB/theirs")" = mine ]
+}
+
+@test "file_uninstall keeps rows of other scopes and other files" {
+  printf 'a' > "$SB/s"
+  journal_file_install install "$SB/s" "$SB/one"
+  journal_file_install radio "$SB/s" "$SB/two"
+  journal_file_uninstall install "$SB/one"
+  [ "$(rows radio)" = 1 ]
+  [ -f "$SB/two" ]
+}

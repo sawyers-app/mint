@@ -1,0 +1,9 @@
+# Top-level Python libraries for CommStat (see install.py inside the CommStat zip).
+# The locked, hash-checked list is requirements/commstat.txt; regenerate with dev/lock-requirements.
+branca>=0.6.0
+folium
+numpy<2.4
+pandas
+maidenhead
+certifi
+pyenchant
