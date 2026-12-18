@@ -21,6 +21,9 @@ setup() {
   export XX_MODPROBE_DIR="$BATS_TEST_TMPDIR/modprobe"
   export XX_SOUND_SYSFS="$BATS_TEST_TMPDIR/sound"
   export UDEVADM_STUB_DIR="$BATS_TEST_TMPDIR/udevprops"
+  # The systemctl stub reports units active unless listed here: `amrron test` takes the
+  # direct serial path unless a test says rigctld is running.
+  export SYSTEMCTL_STUB_INACTIVE=amrron-rigctld.service
   mkdir -p "$XX_SERIAL_BYID_DIR" "$UDEVADM_STUB_DIR"
   CONF="$XX_CONFIG_DIR/radio.conf"
 }
@@ -567,7 +570,7 @@ raw_level() {
   write_conf cat cat
   rm "$BATS_TEST_TMPDIR/cat"
   raw_level '\x00\x10' 200
-  export SYSTEMCTL_STUB_ACTIVE=amrron-rigctld.service
+  unset SYSTEMCTL_STUB_INACTIVE
   run "$REPO_ROOT/bin/dispatch" test <<< "y"
   assert_success
   grep -qxF "rigctl -m 2 -r 127.0.0.1:4532 f" "$STUB_LOG"

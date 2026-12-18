@@ -1,0 +1,24 @@
+# Your Conky panel: one line per row, top to bottom.
+#
+#   Label|what-to-show
+#
+# What you can show:  call  grid  mode  rig  radio  ip  battery  utc  local
+#
+# To REMOVE a row:  put a # at the start of its line (or delete the line).
+# To REORDER rows:  move the lines up or down.
+# To ADD a row:     copy any line below and change the label and/or the field.
+# To RENAME a row:  change the text before the |.
+# (At most 16 rows. Labels cannot contain $ { } or ].)
+#
+# This file is yours: updates never overwrite it. After saving, run
+# "amrron setup --only conky" (or just log out and in) to refresh the panel;
+# running Conky also notices a changed config by itself.
+Call|call
+Grid|grid
+UTC|utc
+Local|local
+Mode|mode
+Rig|rig
+Radio|radio
+IP|ip
+Power|battery

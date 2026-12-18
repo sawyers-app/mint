@@ -1,0 +1,258 @@
+# shellcheck shell=bash
+# summary: Update the installer and your apps (--check, --rollback)
+# Sourced by bin/dispatch; defines cmd_main.
+
+_update_usage() {
+  cat <<U
+Usage: ${XX_PREFIX} update [--check | --rollback | --apps]
+  (no options)   switch to the newest released version, then upgrade your apps
+  --check        say whether a newer version exists; change nothing
+  --rollback     go back to the version you had before the last update
+  --apps         only upgrade your installed apps (no installer version change)
+U
+}
+
+_update_tag_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
+
+_update_git() { git -C "$XX_REPO_DIR" "$@"; }
+
+# _update_newest: the newest vMAJOR.MINOR.PATCH tag (pre-releases and other tags ignored).
+_update_newest() {
+  _update_git tag -l | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' | sort -V | tail -n 1
+}
+
+# _update_current: the tag we are on, else the commit id.
+_update_current() {
+  _update_git describe --tags --exact-match HEAD 2>/dev/null || _update_git rev-parse HEAD
+}
+
+_update_is_ref() { [[ "$1" =~ $_update_tag_re ]] || [[ "$1" =~ ^[0-9a-f]{40}$ ]]; }
+
+# _update_short <ref>: a commit id shortened for display; tags unchanged.
+_update_short() {
+  if [[ "$1" =~ ^[0-9a-f]{40}$ ]]; then printf '%s\n' "${1:0:8}"; else printf '%s\n' "$1"; fi
+}
+
+# _update_prepare: checks shared by update/rollback: a git checkout without local edits.
+_update_prepare() {
+  local dirty
+  if ! _update_git rev-parse --git-dir >/dev/null 2>&1; then
+    printf 'This copy of %s was not installed with git, so it cannot update itself. Re-run the install command from the project page.\n' "$XX_NAME" >&2
+    return 1
+  fi
+  if ! dirty="$(_update_git status --porcelain --untracked-files=no)"; then
+    log_error "Could not read the state of $XX_REPO_DIR. Run 'git -C $XX_REPO_DIR status' to see why."
+    return 1
+  fi
+  if [ -n "$dirty" ]; then
+    printf 'There are changes in %s that you made yourself, and updating could overwrite them.\nSave or undo them (see: git -C %s status), then run %s update again.\n' "$XX_REPO_DIR" "$XX_REPO_DIR" "$XX_PREFIX" >&2
+    return 1
+  fi
+}
+
+_update_fetch() {
+  # https only (a GIT_ALLOW_PROTOCOL in the environment overrides this, as git defines).
+  if ! run_logged git -C "$XX_REPO_DIR" -c protocol.allow=never -c protocol.https.allow=always \
+      fetch --tags --prune --prune-tags --quiet origin; then
+    printf 'Could not download the list of versions. Updates are only fetched over https, so check your internet connection and that the project address in %s starts with https://, then try again. Details: %s log\n' "$XX_REPO_DIR" "$XX_PREFIX" >&2
+    return 1
+  fi
+}
+
+# _update_checkout <tag|commit>: detached checkout, output to the log.
+_update_checkout() {
+  local ref="$1"
+  if [[ "$ref" =~ $_update_tag_re ]]; then ref="refs/tags/$ref"; fi
+  if ! run_logged git -C "$XX_REPO_DIR" checkout --quiet --detach "$ref"; then
+    printf 'Could not switch to %s. Details: %s log\n' "$1" "$XX_PREFIX" >&2
+    return 1
+  fi
+}
+
+_update_write_prev() { # atomic write of $XX_STATE_DIR/prev_tag
+  local f="$XX_STATE_DIR/prev_tag"
+  if ! { printf '%s\n' "$1" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"; }; then
+    rm -f "$f.tmp.$$"
+    log_error "Could not save the previous version. Check free disk space and retry."
+    return 1
+  fi
+}
+
+# _update_up_to_date <current> <newest>
+_update_up_to_date() {
+  local top
+  if [[ "$1" =~ $_update_tag_re ]]; then
+    top="$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)"
+    [ "$top" = "$1" ]
+  else
+    [ "$1" = "$(_update_git rev-parse "refs/tags/$2^{commit}")" ]
+  fi
+}
+
+# _update_stale_ids: installed apps whose catalog version differs from the recorded one.
+_update_stale_ids() {
+  local id ver method status want
+  [ -f "$XX_STATE_DIR/state.tsv" ] || return 0
+  while IFS=$'\t' read -r id ver method status _; do
+    [ "$status" = ok ] || continue
+    if ! want="$(_runner_ver "$id" 2>/dev/null)"; then
+      ui_note "Skipped $id: it is no longer in the catalog." >&2
+      continue
+    fi
+    [ "$want" != float ] || continue
+    [ "$want" = "$ver" ] || printf '%s\n' "$id"
+  done < "$XX_STATE_DIR/state.tsv"
+}
+
+# _update_float_apps: lines "flatpak" and "apt <pkg>" for installed floating apps.
+_update_float_apps() {
+  local id method status pkg
+  [ -f "$XX_STATE_DIR/state.tsv" ] || return 0
+  while IFS=$'\t' read -r id _ _ status _; do
+    [ "$status" = ok ] || continue
+    method="$(cat_get "$id" method 2>/dev/null)" || continue  # already reported by _update_stale_ids
+    case "$method" in
+      flatpak) printf 'flatpak\n' ;;
+      apt-repo)
+        pkg="$(cat_get "$id" pkg)"
+        if [ -z "$pkg" ] || ! cat_valid_words apt "$pkg"; then
+          ui_note "Skipped $id: its catalog entry has no usable package name. Report this." >&2
+          continue
+        fi
+        printf 'apt %s\n' "$pkg" ;;
+    esac
+  done < "$XX_STATE_DIR/state.tsv"
+}
+
+# _update_apps: upgrade version-pinned apps, then floating ones. rc 0 ok, 3 anything failed.
+_update_apps() {
+  local rc=0 ids line have_flatpak=0 w
+  local -a stale=() pkgs=()
+  while IFS= read -r line; do
+    [ -z "$line" ] || stale+=("$line")
+  done < <(_update_stale_ids)
+  if [ "${#stale[@]}" -gt 0 ]; then
+    ui_note "Upgrading ${#stale[@]} app(s) to the versions in this release…"
+    run_install "${stale[@]}" || rc=3
+  fi
+  while IFS= read -r line; do
+    case "$line" in
+      flatpak) have_flatpak=1 ;;
+      apt\ *) for w in ${line#apt }; do pkgs+=("$w"); done ;;
+    esac
+  done < <(_update_float_apps)
+  if [ "$have_flatpak" -eq 1 ]; then
+    if ui_spin "Updating Flatpak apps…" run_logged flatpak update --user -y; then
+      ui_ok "Flatpak apps are up to date"
+    else
+      ui_fail "Flatpak apps could not be updated — check your internet connection, then run: $XX_PREFIX update --apps"
+      rc=3
+    fi
+  fi
+  if [ "${#pkgs[@]}" -gt 0 ]; then
+    ids="${pkgs[*]}"
+    XX_FAIL_CLASS=""
+    if _m_apt_refresh force && _m_apt_sudo DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y "${pkgs[@]}"; then
+      ui_ok "Apps from extra package sources are up to date ($ids)"
+    else
+      ui_fail "Could not upgrade $ids — ${RUNNER_REASON[${XX_FAIL_CLASS:-unknown}]:-${RUNNER_REASON[unknown]}} Then run: $XX_PREFIX update --apps"
+      rc=3
+    fi
+  fi
+  return "$rc"
+}
+
+_update_post() { # <prev|"">
+  local rc=0 now
+  if [ -n "${1:-}" ]; then
+    now="$(_update_current)" || now="?"
+    ui_ok "Updated from $(_update_short "$1") to $(_update_short "$now")"
+  fi
+  _update_apps || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    printf '\nThe new version is in place, but some apps did not upgrade (see above).\nTo try the apps again: %s update --apps\nTo go back to the previous version: %s update --rollback\n' "$XX_PREFIX" "$XX_PREFIX" >&2
+  else
+    ui_ok "All up to date."
+  fi
+  return "$rc"
+}
+
+_update_rollback() {
+  local prev
+  if [ ! -s "$XX_STATE_DIR/prev_tag" ]; then
+    printf 'Nothing to roll back to — no earlier version is recorded (that happens after an update).\n' >&2
+    return 1
+  fi
+  prev="$(head -n 1 "$XX_STATE_DIR/prev_tag")"
+  if ! _update_is_ref "$prev"; then
+    log_error "The saved previous version ('$prev') does not look right. Delete $XX_STATE_DIR/prev_tag and reinstall if you need an older version."
+    return 1
+  fi
+  _update_prepare || return 1
+  _update_checkout "$prev" || return 1
+  ui_ok "Rolled back to $(_update_short "$prev")"
+  printf 'Your installed apps were not changed. Run: %s setup   to line them up with this version.\n' "$XX_PREFIX"
+}
+
+cmd_main() {
+  local mode="" newest cur oldprev
+  case "${1:-}" in
+    "") ;;
+    --check) mode=check ;;
+    --rollback) mode=rollback ;;
+    --apps) mode=apps ;;
+    --post) mode=post ;;
+    -h|--help) _update_usage; return 0 ;;
+    *) printf 'Unknown option: %s\n' "$1" >&2; _update_usage >&2; return 2 ;;
+  esac
+  if [ "$mode" = post ]; then
+    if [ $# -gt 2 ] || { [ $# -eq 2 ] && ! _update_is_ref "$2"; }; then
+      printf 'Internal option --post got a bad version. Run: %s update\n' "$XX_PREFIX" >&2
+      return 2
+    fi
+  elif [ $# -gt 1 ]; then
+    printf 'Too many options: %s\n' "$*" >&2
+    _update_usage >&2
+    return 2
+  fi
+
+  case "$mode" in
+    rollback) _update_rollback; return ;;
+    apps) _update_post ""; return ;;
+    post) _update_post "${2:-}"; return ;;
+  esac
+
+  if [ "$mode" != check ]; then
+    _update_prepare || return 1
+  elif ! _update_git rev-parse --git-dir >/dev/null 2>&1; then
+    printf 'This copy of %s was not installed with git, so it cannot check for updates.\n' "$XX_NAME" >&2
+    return 1
+  fi
+  _update_fetch || return 1
+  newest="$(_update_newest)"
+  if [ -z "$newest" ]; then
+    printf 'No released versions were found yet, so there is nothing to update to.\n'
+    return 0
+  fi
+  cur="$(_update_current)" || { log_error "Could not tell which version is installed. Run 'git -C $XX_REPO_DIR status'."; return 1; }
+  if _update_up_to_date "$cur" "$newest"; then
+    ui_ok "You already have the newest version ($(_update_short "$cur"))."
+    return 0
+  fi
+  if ! [[ "$cur" =~ $_update_tag_re ]] && ! _update_git merge-base --is-ancestor HEAD "refs/tags/$newest"; then
+    printf 'This copy is a development version (%s) that is not part of release %s, so it is left alone. Check out a release yourself, or reinstall, to use releases.\n' "$(_update_short "$cur")" "$newest" >&2
+    return 1
+  fi
+  if [ "$mode" = check ]; then
+    printf 'A newer version is available: %s (you have %s). Run: %s update\n' "$newest" "$(_update_short "$cur")" "$XX_PREFIX"
+    return 0
+  fi
+  oldprev=""
+  [ ! -s "$XX_STATE_DIR/prev_tag" ] || oldprev="$(head -n 1 "$XX_STATE_DIR/prev_tag")"
+  _update_write_prev "$cur" || return 1
+  if ! _update_checkout "$newest"; then
+    if [ -n "$oldprev" ]; then _update_write_prev "$oldprev"; else rm -f "$XX_STATE_DIR/prev_tag"; fi
+    return 1
+  fi
+  exec "$XX_REPO_DIR/bin/dispatch" update --post "$cur"
+}

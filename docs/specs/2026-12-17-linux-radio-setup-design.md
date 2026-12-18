@@ -1,5 +1,7 @@
 # Linux Radio Setup — Design
 
+> **Naming (2026-12-17):** the command is `amrron <subcommand>` (e.g. `amrron doctor`); read every `xx-<cmd>` below as `amrron <cmd>`; XX_NAME=amrron; installer checkout is ~/.local/share/amrron/src.
+
 **Date:** 2026-12-17 · **Status:** Approved 2026-12-17 · **Working name:** TBD (placeholder command prefix `xx-`, defined in one place) · **License:** GPL-3.0 (Sawyer's decision)
 
 ## 1. Intent

@@ -1,0 +1,13 @@
+{{! VARA HF under Wine, started by the launcher 'amrron vara' installed (it sets the Wine prefix). The launcher needs DISPLAY (amrron mode copies it into this unit) or AMRRON_VARA_HEADLESS=1 + xvfb-run. }}
+[Unit]
+Description=amrron: VARA HF modem (Wine)
+After=amrron-rigctld.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+{{?XX_VARA_DISPLAY}}Environment=DISPLAY={{XX_VARA_DISPLAY}}
+{{?XX_VARA_XAUTH}}Environment=XAUTHORITY={{XX_VARA_XAUTH}}
+ExecStart={{XX_VARA_LAUNCHER}}
+Restart=on-failure
+RestartSec=5

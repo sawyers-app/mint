@@ -49,6 +49,10 @@ _journal_file_owner() {
 
 # _journal_append <scope> <action> <arg1> <arg2>: append a row; the row is left in _JOURNAL_LAST.
 _journal_append() {
+  if [ -z "${_JOURNAL_MARKED:-}" ]; then
+    _JOURNAL_MARKED=1
+    log_mark_latest
+  fi
   _JOURNAL_LAST="$(printf '%s\t%s\t%s\t%s\t%s' "$(date +%s)" "$1" "$2" "$3" "$4")"
   printf '%s\n' "$_JOURNAL_LAST" >> "$(_journal_file)"
 }

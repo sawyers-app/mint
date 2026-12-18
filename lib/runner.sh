@@ -65,6 +65,8 @@ _runner_name() {
 _runner_record() {
   local id="$1" kind="$2" class="${3:-}" detail="${4:-}" ver method status
   [ "$_RUNNER_CUR" != "$id" ] || _RUNNER_CUR=""
+  # Section marker read by `log --failures` (cmd/log.sh); keep the two in step.
+  log_info "==== $id end: $kind${class:+ ($class)} ===="
   RUN_ORDER+=("$id")
   RUN_STATUS[$id]="$kind"
   RUN_CLASS[$id]="$class"
@@ -175,6 +177,7 @@ _runner_one() {
   fi
 
   _RUNNER_CUR="$id"
+  log_info "==== $id begin ===="
   : > "$XX_FAIL_FILE"
   rm -f "$_RUNNER_DIR/job.pid" "$_RUNNER_DIR/job.rc"
   ui_spin "[$n/$total] Installing $name…" _runner_job "$id" || rc=$?
@@ -224,6 +227,7 @@ run_install() {
     printf 'Internal error: run_install called before log_init. Call log_init first.\n' >&2
     return 70
   fi
+  log_mark_latest
   resolved="$(cat_resolve "$@")" || return 2
   while IFS= read -r id; do
     [ -z "$id" ] || ids+=("$id")
@@ -292,7 +296,7 @@ run_summary() {
     [ "${RUN_STATUS[$id]:-}" = failed ] || continue
     failed+=("$id")
     ui_fail "$(_runner_name "$id") — ${RUN_DETAIL[$id]:-${RUNNER_REASON[${RUN_CLASS[$id]}]}}"
-    printf '    Retry: %s-setup --only %s\n' "$XX_PREFIX" "$id" >&2
+    printf '    Retry: %s setup --only %s\n' "$XX_PREFIX" "$id" >&2
   done
   for kind in installed skipped current; do
     for id in "${RUN_ORDER[@]:-}"; do
@@ -302,14 +306,14 @@ run_summary() {
         installed) ui_ok "$(_runner_name "$id") — installed" ;;
         skipped)
           ui_skip "$(_runner_name "$id") — skipped — you can run it later"
-          printf '    Retry: %s-setup --only %s\n' "$XX_PREFIX" "$id"
+          printf '    Retry: %s setup --only %s\n' "$XX_PREFIX" "$id"
           ;;
         current) ui_skip "$(_runner_name "$id") — already current" ;;
       esac
     done
   done
   if [ "${#failed[@]}" -ge 2 ]; then
-    printf '\nRetry all failed: %s-setup --only %s\n' "$XX_PREFIX" "$(IFS=,; printf '%s' "${failed[*]}")"
+    printf '\nRetry all failed: %s setup --only %s\n' "$XX_PREFIX" "$(IFS=,; printf '%s' "${failed[*]}")"
   fi
   if [ "$_RUNNER_INTERRUPTED" = yes ]; then
     local -a left=() leftnames=()
@@ -321,7 +325,7 @@ run_summary() {
     done
     if [ "${#left[@]}" -gt 0 ]; then
       printf '\nNot started: %s\n' "$(IFS=,; printf '%s' "${leftnames[*]}" | sed 's/,/, /g')"
-      printf 'Retry: %s-setup --only %s\n' "$XX_PREFIX" "$(IFS=,; printf '%s' "${left[*]}")"
+      printf 'Retry: %s setup --only %s\n' "$XX_PREFIX" "$(IFS=,; printf '%s' "${left[*]}")"
     fi
   fi
   printf '\nFull log: %s\n' "${XX_LOG_FILE:-}"

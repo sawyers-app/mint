@@ -7,7 +7,8 @@ setup() {
 
 @test "brand defines name and prefix" {
   source "$REPO_ROOT/lib/brand.sh"
-  [ "$XX_PREFIX" = "xx" ]
+  [ "$XX_PREFIX" = "amrron" ]
+  [ "$XX_NAME" = "amrron" ]
 }
 
 @test "sandbox isolates HOME" {

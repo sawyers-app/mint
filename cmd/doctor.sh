@@ -1,0 +1,237 @@
+# shellcheck shell=bash
+# summary: Check that everything is installed and working (changes nothing)
+# Sourced by bin/dispatch; defines cmd_main. Never runs sudo and never changes anything.
+
+_doctor_usage() {
+  cat <<U
+Usage: ${XX_PREFIX} doctor [--journal]
+  (no options)   check your system, apps, radio and background services
+  --journal      list every system change the installer has made (what it can undo)
+U
+}
+
+_DOCTOR_BAD=0
+
+_doctor_ok() { ui_ok "$1"; }
+_doctor_info() { ui_note "$1"; }
+# _doctor_bad <problem> <fix>
+_doctor_bad() {
+  ui_fail "$1"
+  printf '    Fix: %s\n' "$2" >&2
+  _DOCTOR_BAD=$((_DOCTOR_BAD + 1))
+}
+
+# --- names shared with the radio, mode and Conky tasks: change them here only ---
+
+# radio.conf keys read here (parsed, never sourced).
+_doctor_radio_conf() { printf '%s/radio.conf\n' "$XX_CONFIG_DIR"; }
+
+# _doctor_conf_get <key>: value from radio.conf, quotes stripped; empty if absent.
+_doctor_conf_get() {
+  local f v
+  f="$(_doctor_radio_conf)"
+  [ -f "$f" ] || return 0
+  v="$(sed -n "s/^$1=//p" "$f" | tail -n 1)"
+  v="${v#\"}"; v="${v%\"}"; v="${v#\'}"; v="${v%\'}"
+  printf '%s\n' "$v"
+}
+
+# Device paths (udev symlinks) the radio setup created: the ones radio.conf points at.
+_doctor_radio_devices() {
+  local d
+  for d in "$(_doctor_conf_get XX_CAT_DEV)" "$(_doctor_conf_get XX_PTT_DEV)"; do
+    case "$d" in /*) printf '%s\n' "$d" ;; esac
+  done
+}
+
+# Groups the user must be in: lib/radio.sh's list when it is loaded, else the same literal.
+_doctor_required_groups() {
+  if declare -p _RADIO_GROUPS >/dev/null 2>&1; then
+    local -a gs
+    read -ra gs <<< "$_RADIO_GROUPS"
+    printf '%s\n' "${gs[@]}"
+  else
+    printf '%s\n' dialout audio plugdev
+  fi
+}
+
+# Load the radio and mode libraries when this checkout has them and they are not loaded yet.
+_doctor_load_libs() {
+  if ! declare -p _RADIO_GROUPS >/dev/null 2>&1 && [ -f "$XX_REPO_DIR/lib/radio.sh" ]; then
+    # shellcheck source=/dev/null
+    source "$XX_REPO_DIR/lib/radio.sh"
+  fi
+  if ! declare -F mode_units_for >/dev/null && [ -f "$XX_REPO_DIR/lib/modes.sh" ]; then
+    # shellcheck source=/dev/null
+    source "$XX_REPO_DIR/lib/modes.sh"
+  fi
+}
+
+_doctor_conky_installed() { command -v conky >/dev/null 2>&1; }
+_doctor_conky_running() { pgrep -x conky >/dev/null 2>&1; }
+_doctor_conky_start_hint() { printf 'conky -d -c %s/conky/%s.conf' "${XDG_CONFIG_HOME:-$HOME/.config}" "$XX_NAME"; }
+
+_doctor_mode_file() { printf '%s/mode\n' "$XX_STATE_DIR"; }
+
+# _doctor_mode_units <mode>: systemd user unit names for the mode (none if unknown).
+# Uses lib/modes.sh when loaded, so a VOX setup is not told rigctld should run.
+_doctor_mode_units() {
+  local u
+  if declare -F mode_units_for >/dev/null && declare -F _mode_unit_name >/dev/null; then
+    while IFS= read -r u; do
+      [ -z "$u" ] || _mode_unit_name "$u"
+    done < <(mode_units_for "$1")
+    return 0
+  fi
+  declare -p MODE_UNITS >/dev/null 2>&1 || return 0
+  for u in ${MODE_UNITS[$1]:-}; do
+    printf '%s-%s.service\n' "$XX_PREFIX" "$u"
+  done
+}
+
+# --- sections -------------------------------------------------------------------
+
+# Preflight, reused without prompts, sudo or repairs. Blocking problems are failures.
+_doctor_system() {
+  local name rc
+  printf '\n%s\n' "System"
+  for name in os arch not_root internet disk dpkg_state battery wayland; do
+    rc=0
+    "pf_$name" || rc=$?
+    case "$rc" in
+      0) _doctor_ok "$(_pf_label "$name")" ;;
+      2) _doctor_info "$PF_MSG Fix: $PF_FIX" ;;
+      *) _doctor_bad "$PF_MSG" "$PF_FIX" ;;
+    esac
+  done
+}
+
+_doctor_apps() {
+  local id status name skipped=0
+  printf '\n%s\n' "Apps"
+  if [ ! -f "$XX_STATE_DIR/state.tsv" ]; then
+    _doctor_info "No apps installed yet — run: $XX_PREFIX setup"
+    return 0
+  fi
+  while IFS=$'\t' read -r id _ _ status _; do
+    [ -n "$id" ] || continue
+    # Apps no longer in the catalog (older state rows) are not checked.
+    if ! name="$(cat_get "$id" name 2>/dev/null)"; then skipped=$((skipped + 1)); continue; fi
+    [ -n "$name" ] || name="$id"
+    case "$status" in
+      ok)
+        if ( method_check "$id" ) >> "$XX_LOG_FILE" 2>&1; then
+          _doctor_ok "$name"
+        else
+          _doctor_bad "$name is installed but not working." "$XX_PREFIX setup --only $id"
+        fi ;;
+      failed:*)
+        _doctor_bad "$name did not install (${status#failed:})." "$XX_PREFIX setup --only $id" ;;
+    esac
+  done < "$XX_STATE_DIR/state.tsv"
+  if [ "$skipped" -gt 0 ]; then
+    _doctor_info "$skipped installed app(s) are not in this version's catalog, so they were not checked."
+  fi
+}
+
+# _doctor_is_primary <user> <group>: 0 when <group> is the user's primary group.
+_doctor_is_primary() {
+  local pw gid pgid line
+  pw="$(getent passwd "$1")" || return 1
+  IFS=: read -r _ _ _ gid _ <<< "$pw"
+  line="$(getent group "$2")" || return 1
+  IFS=: read -r _ _ pgid _ <<< "$line"
+  [ -n "$gid" ] && [ "$gid" = "${pgid:-}" ]
+}
+
+_doctor_groups() {
+  local g me session configured line
+  me="$(id -un)"
+  session=" $(id -nG) "
+  while IFS= read -r g; do
+    line="$(getent group "$g")" || line=""
+    configured=no
+    case ",${line##*:}," in *",$me,"*) configured=yes ;; esac
+    if [ "$configured" = no ] && _doctor_is_primary "$me" "$g"; then configured=yes; fi
+    if [ "$configured" = no ]; then
+      _doctor_bad "You are not in the '$g' group, which the radio needs." "$XX_PREFIX radio"
+    elif [[ "$session" != *" $g "* ]]; then
+      _doctor_bad "You were added to '$g' but this login session doesn't have it yet." "log out and back in (or restart), then run $XX_PREFIX doctor again"
+    else
+      _doctor_ok "Group '$g'"
+    fi
+  done < <(_doctor_required_groups)
+}
+
+_doctor_radio() {
+  local d
+  printf '\n%s\n' "Radio"
+  if [ ! -f "$(_doctor_radio_conf)" ]; then
+    _doctor_info "Radio not set up yet — run: $XX_PREFIX radio"
+    return 0
+  fi
+  _doctor_groups
+  while IFS= read -r d; do
+    if [ -e "$d" ]; then
+      _doctor_ok "Radio device $d is present"
+    else
+      _doctor_bad "Radio device $d is missing." "plug in and power on the radio or interface, check the cable, then run $XX_PREFIX radio if it stays missing"
+    fi
+  done < <(_doctor_radio_devices)
+}
+
+_doctor_conky() {
+  _doctor_conky_installed || return 0
+  if _doctor_conky_running; then
+    _doctor_ok "Conky status overlay is running"
+  elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    _doctor_bad "Conky is installed but not running." "$(_doctor_conky_start_hint)"
+  fi
+}
+
+_doctor_mode() {
+  local mode u
+  [ -s "$(_doctor_mode_file)" ] || return 0
+  mode="$(head -n 1 "$(_doctor_mode_file)")"
+  case "$mode" in ''|idle|*[!a-z0-9_-]*) return 0 ;; esac
+  while IFS= read -r u; do
+    if systemctl --user is-active "$u" >/dev/null 2>&1; then
+      _doctor_ok "Mode $mode: $u is running"
+    else
+      _doctor_bad "Mode $mode: $u is not running." "$XX_PREFIX mode $mode   (details: systemctl --user status $u)"
+    fi
+  done < <(_doctor_mode_units "$mode")
+}
+
+_doctor_journal() {
+  local lines
+  lines="$(journal_list)" || return 1
+  if [ -z "$lines" ]; then
+    printf 'The installer has not made any system changes yet.\n'
+    return 0
+  fi
+  printf 'System changes the installer has made (undo with the matching %s command):\n' "$XX_PREFIX"
+  printf '%s\n' "$lines" | tr '\t' ' '
+}
+
+cmd_main() {
+  case "${1:-}" in
+    "") ;;
+    --journal) [ $# -eq 1 ] || { _doctor_usage >&2; return 2; }; _doctor_journal; return ;;
+    -h|--help) _doctor_usage; return 0 ;;
+    *) printf 'Unknown option: %s\n' "$1" >&2; _doctor_usage >&2; return 2 ;;
+  esac
+  [ $# -eq 0 ] || { _doctor_usage >&2; return 2; }
+  _DOCTOR_BAD=0
+  _doctor_load_libs
+  _doctor_system
+  _doctor_apps
+  _doctor_radio
+  _doctor_conky
+  _doctor_mode
+  if [ "$_DOCTOR_BAD" -gt 0 ]; then
+    ui_fail "$_DOCTOR_BAD problem(s) found — see the Fix lines above."
+    return 1
+  fi
+  ui_ok "Everything checks out."
+}

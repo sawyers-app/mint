@@ -1,9 +1,10 @@
 # shellcheck shell=bash
-# xx-user: show or change the operator identity. Sourced by bin/dispatch.
+# summary: show or change your callsign, grid and name
+# Sourced by bin/dispatch (amrron user).
 
 _user_usage() {
   cat <<U
-Usage: ${XX_PREFIX}-user [--edit | --set-winlink-password]
+Usage: ${XX_PREFIX} user [--edit | --set-winlink-password]
   (no options)             show your callsign, grid and name
   --edit                   change them
   --set-winlink-password   store your Winlink password
@@ -26,7 +27,7 @@ cmd_main() {
     --edit)
       id_load
       if ! id_prompt; then
-        printf 'Nothing was saved. Run %s-user --edit again when you are ready.\n' "$XX_PREFIX" >&2
+        printf 'Nothing was saved. Run %s user --edit again when you are ready.\n' "$XX_PREFIX" >&2
         return 1
       fi
       id_save || return 1

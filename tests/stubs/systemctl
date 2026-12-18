@@ -1,14 +1,19 @@
 #!/bin/bash
 # systemctl stub: logs argv. `is-enabled <unit>` exits 0 only for units listed in
-# $SYSTEMCTL_STUB_ENABLED; `is-active <unit>` only for units in $SYSTEMCTL_STUB_ACTIVE
-# (both space separated; `--user` and `--quiet` are ignored). Everything else exits 0.
+# $SYSTEMCTL_STUB_ENABLED (space separated). `is-active <unit>` exits 3 for units listed in
+# $SYSTEMCTL_STUB_INACTIVE (a leading --user is ignored). Everything else exits 0.
 printf 'systemctl %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
-args=()
-for a in "$@"; do case "$a" in --user|--quiet|-q) ;; *) args+=("$a") ;; esac; done
-case "${args[0]:-}" in
+# SYSTEMCTL_STUB_FAIL_ON=<word>: exit 1 when that word is among the args.
+# SYSTEMCTL_STUB_SYSRUN_RC=<n>: `is-system-running` prints "offline" and exits n.
+case " $* " in *" ${SYSTEMCTL_STUB_FAIL_ON:-@@none@@} "*) echo "stub failure" >&2; exit 1 ;; esac
+case "$*" in *is-system-running*)
+  [ -z "${SYSTEMCTL_STUB_SYSRUN_RC:-}" ] || { echo offline; exit "$SYSTEMCTL_STUB_SYSRUN_RC"; } ;; esac
+args=("$@")
+[ "${args[0]}" != --user ] || args=("${args[@]:1}")
+case "${args[0]}" in
   is-enabled)
-    case " ${SYSTEMCTL_STUB_ENABLED:-} " in *" ${args[*]: -1} "*) echo enabled; exit 0 ;; *) echo disabled; exit 1 ;; esac ;;
+    case " ${SYSTEMCTL_STUB_ENABLED:-} " in *" ${*: -1} "*) echo enabled; exit 0 ;; *) echo disabled; exit 1 ;; esac ;;
   is-active)
-    case " ${SYSTEMCTL_STUB_ACTIVE:-} " in *" ${args[*]: -1} "*) echo active; exit 0 ;; *) echo inactive; exit 3 ;; esac ;;
+    case " ${SYSTEMCTL_STUB_INACTIVE:-} " in *" ${*: -1} "*) echo inactive; exit 3 ;; *) echo active; exit 0 ;; esac ;;
 esac
 exit 0

@@ -23,7 +23,7 @@ app gridtracker \
 
 app vara \
   name="VARA HF" cat=winlink platform=none easy=no \
-  method=manual hint="Download it from the author's site and run xx-vara" \
+  method=manual hint="Download it from the author's site and run amrron vara" \
   desc="Fast HF modem for Winlink (you supply the file)"
 
 app hamclock \

@@ -1,0 +1,3 @@
+#!/bin/bash
+# pkill stub: logs argv, exits 0.
+printf 'pkill %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
