@@ -10,7 +10,8 @@
 # exists only the keys the template manages are changed and everything else the user
 # has there is kept:
 #   ini    [section] key=value, replaced inside the right section (pure Bash)
-#   json   deep merge with jq (an empty secure_login_password never wipes a real one)
+#   json   deep merge with jq (an empty secure_login_password never wipes a real one);
+#          a new file starts from <template>.defaults when there is one (see _tpl_json_merge)
 #   xml    one <ELEMENT>text</ELEMENT> per line: element text replaced (fldigi)
 #   colon  key:value lines (flrig / FLTK preferences)
 #   eq     KEY=VALUE lines (ardop.env)
@@ -321,17 +322,44 @@ _tpl_ini_merge() {
   done
 }
 
-# _tpl_json_merge <existing-file> <rendered-text>: jq deep merge, rendered values win.
+# JSON addresses that must never be missing or empty, as jq paths. Pat does not fill its
+# defaults into an existing config.json: an empty http_addr makes its web page listen on
+# every network ("host:port" with no host), and a varahf/varafm block with a rig but no
+# addr is refused ("invalid addr format"), so `pat http` would not start.
+_tpl_json_ensure() {
+  case "$1" in
+    pat.json) printf '%s\n' '[["http_addr"],["varahf","addr"],["varahf","bandwidth"],["varafm","addr"],["ardop","addr"]]' ;;
+    *) printf '%s\n' '[]' ;;
+  esac
+}
+
+# _tpl_json_merge <dest> <rendered-text> <defaults-file|""> <ensure-paths> [new]
+# Print the JSON to write: the existing dest (or, with "new", the defaults file: the
+# complete config the app itself would write) deep-merged with the rendered text, rendered
+# values winning (an empty secure_login_password never wipes a real one). Then every
+# ensure path still missing or empty gets its value from the defaults file, so a user's
+# own address is kept but a missing one is filled in.
 # The rendered text reaches jq through a file descriptor, never argv (it may hold a password).
 _tpl_json_merge() {
-  local out
+  local dest="$1" defs="${3:-}" ens="${4:-[]}" new="${5:-}" out base
   command -v jq >/dev/null 2>&1 || {
     log_error "jq is needed to update JSON configs and was not found. Install it with: sudo apt install jq"
     return 1
   }
-  out="$(jq -s '(.[0] // {}) * (.[1] | if (.secure_login_password // null) == "" then del(.secure_login_password) else . end)' \
-    "$1" <(printf '%s\n' "$2") 2>&1)" || {
-    log_error "Could not merge into $1 (is it valid JSON?): ${out%%$'\n'*}. Fix or remove the file (a copy is kept as $1.amrron-bak once we have touched it) and try again."
+  if [ -n "$new" ]; then base=/dev/null; else base="$dest"; fi
+  out="$(jq -n --argjson ens "$ens" --argjson new "$([ -n "$new" ] && printf true || printf false)" \
+    --slurpfile d "${defs:-/dev/null}" --slurpfile cur "$base" --slurpfile r <(printf '%s\n' "$2") '
+    def ensure($dv): reduce $ens[] as $p (.;
+      if (getpath($p) // "") == "" and ($dv | getpath($p)) != null then setpath($p; $dv | getpath($p)) else . end);
+    ($d[0] // {}) as $dv
+    | (if $new then $dv else ($cur[0] // {}) end)
+      * ($r[0] | if $new or (.secure_login_password // null) != "" then . else del(.secure_login_password) end)
+    | ensure($dv)' 2>&1)" || {
+    if [ -n "$new" ]; then
+      log_error "The rendered $dest is not valid JSON (${out%%$'\n'*}). Check the values in user.conf and radio.conf."
+    else
+      log_error "Could not merge into $dest (is it valid JSON?): ${out%%$'\n'*}. Fix or remove the file (a copy is kept as $dest.amrron-bak once we have touched it) and try again."
+    fi
     return 1
   }
   printf '%s\n' "$out"
@@ -359,7 +387,7 @@ _tpl_seen_add() {
 
 # template_render <tmpl> <dest>: render one template to dest (merge if dest exists).
 template_render() {
-  local tmpl="${1:-}" dest="${2:-}" base kind emode secret=0 line text tmp dmode merged
+  local tmpl="${1:-}" dest="${2:-}" base kind emode secret=0 line text tmp dmode merged defs=""
   [ -f "$tmpl" ] || { log_error "Template '$tmpl' was not found. Re-run the installer to restore it."; return 1; }
   [ -n "$dest" ] || { log_error "template_render: no destination given."; return 2; }
   _tpl_derive || return 1
@@ -375,6 +403,9 @@ template_render() {
     *) kind=plain ;;
   esac
   if [ "$base" = pat.json ]; then secret=1; fi
+  # <name>.defaults next to a JSON template: the app's complete default config, used as the
+  # starting point of a brand-new file.
+  if [ "$kind" = json ] && [ -f "${tmpl%.tmpl}.defaults" ]; then defs="${tmpl%.tmpl}.defaults"; fi
   text=""
   local re_cond='^\{\{\?([A-Za-z_][A-Za-z0-9_]*)\}\}(.*)$' cv cn
   while IFS= read -r line || [ -n "$line" ]; do
@@ -394,11 +425,13 @@ template_render() {
   if [ -f "$dest" ]; then
     case "$kind" in
       ini) merged=_tpl_ini_merge ;;
-      json) merged=_tpl_json_merge ;;
+      json) merged=json ;;
       xml|colon|eq|dw) merged="_tpl_plain_merge $kind" ;;
       *) merged="" ;;
     esac
-    if [ -n "$merged" ]; then
+    if [ "$merged" = json ]; then
+      _tpl_json_merge "$dest" "$_TPL_OUT" "$defs" "$(_tpl_json_ensure "$base")" > "$tmp" || { rm -f "$tmp"; log_error "Could not update $dest; it was left as it was."; return 1; }
+    elif [ -n "$merged" ]; then
       # shellcheck disable=SC2086  # $merged is "function [kind]", split on purpose
       $merged "$dest" "$_TPL_OUT" > "$tmp" || { rm -f "$tmp"; log_error "Could not update $dest; it was left as it was."; return 1; }
     else
@@ -407,8 +440,8 @@ template_render() {
     dmode="$(stat -c %a "$dest")" || { rm -f "$tmp"; log_error "Could not read the permissions of $dest, so it was left alone."; return 1; }
   else
     if [ "$kind" = json ]; then
-      # Validate (and pretty-print) brand-new JSON too, so a bad value cannot leave a broken file.
-      merged="$(printf '%s' "$_TPL_OUT" | jq . 2>&1)" || { rm -f "$tmp"; log_error "The rendered $dest is not valid JSON (${merged%%$'\n'*}). Check the values in user.conf and radio.conf."; return 1; }
+      # Built (and so validated and pretty-printed) by jq too, so a bad value cannot leave a broken file.
+      merged="$(_tpl_json_merge "$dest" "$_TPL_OUT" "$defs" "$(_tpl_json_ensure "$base")" new)" || { rm -f "$tmp"; return 1; }
       _TPL_OUT="$merged"$'\n'
     fi
     printf '%s' "$_TPL_OUT" > "$tmp" || { rm -f "$tmp"; log_error "Could not write $dest. Check free disk space."; return 1; }
