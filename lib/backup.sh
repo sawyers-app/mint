@@ -9,8 +9,8 @@
 #
 # Secrets go in only with --with-secrets: the password store (secrets.conf, and Pat's
 # copy of the Winlink password, blanked otherwise), the VARA licence keys (VARA.ini,
-# VARAFM.ini) and Reticulum's config and identities (private keys and the network
-# passphrase). ~/.gnupg (PGP private keys) needs --with-gpg. Never included at all: SSH
+# VARAFM.ini), Reticulum's config and identities (private keys and the network
+# passphrase) and QtTermTCP's settings (~/.config/G8BPQ: they can hold host passwords). ~/.gnupg (PGP private keys) needs --with-gpg. Never included at all: SSH
 # private keys, logs. System files (udev rules, time sync) are not backed up: they are
 # journaled changes, and '$XX_PREFIX radio' writes them again from the saved settings.
 #
@@ -45,7 +45,6 @@ _bk_items() {
     "$HOME/arim" \
     "$HOME/garim" \
     "$HOME/varim" \
-    "$cfg/G8BPQ" \
     "$HOME/.ssh/authorized_keys" \
     "$HOME/.ssh/config"
   if [ "${1:-0}" = 1 ]; then
@@ -53,7 +52,8 @@ _bk_items() {
       "$vara/VARA/VARA.ini" \
       "$vara/VARA FM/VARAFM.ini" \
       "$HOME/.reticulum/config" \
-      "$HOME/.reticulum/storage/*identity*"
+      "$HOME/.reticulum/storage/*identity*" \
+      "$cfg/G8BPQ"
   fi
   [ "${2:-0}" = 0 ] || printf '%s\n' "$HOME/.gnupg"
 }
@@ -62,8 +62,10 @@ _bk_items() {
 _bk_is_secret() {
   local cfgrel="${XX_CONFIG_DIR#"$HOME"/}" patrel="${XDG_CONFIG_HOME:-$HOME/.config}/pat/config.json"
   patrel="${patrel#"$HOME"/}"
+  local g8rel="${XDG_CONFIG_HOME:-$HOME/.config}/G8BPQ"
+  g8rel="${g8rel#"$HOME"/}"
   case "$1" in
-    "$cfgrel/secrets.conf"|"$patrel"|*/VARA.ini|*/VARAFM.ini|.reticulum/*|.gnupg/*) return 0 ;;
+    "$cfgrel/secrets.conf"|"$patrel"|*/VARA.ini|*/VARAFM.ini|.reticulum/*|.gnupg/*|"$g8rel"/*) return 0 ;;
   esac
   return 1
 }
@@ -115,14 +117,19 @@ _bk_stage_file() {
 _bk_pack() {
   local stage="$1" out="$2" tmp part
   _BK_PRIVATE=0
-  tmp="$(mktemp "$XX_CACHE_DIR/archive.XXXXXX")" \
-    || { log_error "Could not prepare the backup. Check free disk space in your home folder, then retry."; return 1; }
+  if ! tmp="$(mktemp "$XX_CACHE_DIR/archive.XXXXXX")"; then
+    log_error "Could not prepare the backup. Check free disk space in your home folder, then retry."
+    return 1
+  fi
+  _BK_TMP="$tmp"
   if ! (umask 077 && cd "$stage" && find . -type f -printf '%P\0' | tar -czf "$tmp" --null -T -) 2>> "$XX_LOG_FILE"; then
     rm -f "$tmp"
     log_error "Could not build the backup. Check free disk space in your home folder, then retry."
     return 1
   fi
-  if ! part="$(mktemp "$(dirname "$out")/.$(basename "$out").part.XXXXXX" 2>> "$XX_LOG_FILE")"; then
+  if part="$(mktemp "$(dirname "$out")/.$(basename "$out").part.XXXXXX" 2>> "$XX_LOG_FILE")"; then
+    _BK_PART="$part"
+  else
     rm -f "$tmp"
     log_error "Could not write in $(dirname "$out"). Fix: check that you may write there, that it has free space and that the drive is not read-only, or choose another place with --output."
     return 1
@@ -133,6 +140,7 @@ _bk_pack() {
     return 1
   fi
   rm -f "$tmp"
+  _BK_TMP="" _BK_PART=""
   if chmod 600 "$out" 2>> "$XX_LOG_FILE"; then
     _BK_PRIVATE=1
   else
@@ -190,9 +198,9 @@ _bk_create_in() {
   [ "$_BK_PRIVATE" = 0 ] || ui_note "Only you can read this file."
   ui_note "Keep a copy on a USB stick or another computer; restore it with: $XX_PREFIX restore \"$out\""
   if [ "$secrets" = 1 ]; then
-    ui_note "This backup holds secrets: your saved passwords (Winlink), the VARA licence key and Reticulum's identity and network passphrase. Anyone who gets the file can use them: keep it somewhere safe."
+    ui_note "This backup holds secrets: your saved passwords (Winlink), the VARA licence key, Reticulum's identity and network passphrase, and QtTermTCP's host logins. Anyone who gets the file can use them: keep it somewhere safe."
   else
-    ui_note "Left out: your saved passwords (Winlink), the VARA licence key (VARA.ini/VARAFM.ini), and Reticulum's identity and network passphrase (~/.reticulum). To include them: $XX_PREFIX backup --with-secrets"
+    ui_note "Left out: your saved passwords (Winlink), the VARA licence key (VARA.ini/VARAFM.ini), Reticulum's identity and network passphrase (~/.reticulum), and QtTermTCP's settings with its host passwords (~/.config/G8BPQ). To include them: $XX_PREFIX backup --with-secrets"
   fi
   if [ "$gpg" = 1 ]; then
     ui_note "This backup holds your PGP PRIVATE keys (~/.gnupg). Anyone who gets the file can sign and read messages as you: keep it offline and safe."
@@ -207,7 +215,7 @@ backup_default_name() { printf '%s-backup-%s.tar.gz\n' "$XX_NAME" "$(date +%Y%m%
 
 # backup_create <out file or folder> <secrets:0|1> <gpg:0|1>
 backup_create() {
-  local out="$1" secrets="${2:-0}" gpg="${3:-0}" stage rc=0
+  local out="$1" secrets="${2:-0}" gpg="${3:-0}" stage rc=0 saved_int saved_term
   if [ -d "$out" ] && [ ! -L "$out" ]; then out="${out%/}/$(backup_default_name)"; fi
   if [ -e "$out" ] || [ -L "$out" ]; then
     log_error "$out already exists, so it was not overwritten. Fix: choose another name with --output, or move the old file away."
@@ -219,9 +227,32 @@ backup_create() {
   fi
   stage="$(umask 077 && mktemp -d "$XX_CACHE_DIR/backup.XXXXXX")" \
     || { log_error "Could not prepare the backup. Check free disk space, then retry."; return 1; }
+  # Ctrl+C (or TERM) mid-backup: remove the stage, the cache archive and any half-copied
+  # .part file (world-readable on a FAT32 stick), then stop.
+  _BK_STAGE="$stage" _BK_TMP="" _BK_PART=""
+  saved_int="$(trap -p INT)"; saved_term="$(trap -p TERM)"
+  # The trap can run inside a command's redirect to the log: keep the terminal's stderr.
+  exec {_BK_ERR}>&2
+  trap _bk_on_int INT TERM
   _bk_create_in "$stage" "$out" "$secrets" "$gpg" || rc=$?
-  rm -rf "$stage"
+  trap - INT TERM
+  exec {_BK_ERR}>&-
+  [ -z "$saved_int" ] || eval "$saved_int"
+  [ -z "$saved_term" ] || eval "$saved_term"
+  _bk_cleanup
   return "$rc"
+}
+
+_bk_cleanup() {
+  rm -rf "${_BK_STAGE:-}" "${_BK_TMP:-}" "${_BK_PART:-}"
+  _BK_STAGE="" _BK_TMP="" _BK_PART=""
+}
+
+_bk_on_int() {
+  trap '' INT TERM
+  _bk_cleanup
+  { printf '\n'; ui_fail "Backup stopped (Ctrl+C): nothing was saved."; } 2>&"$_BK_ERR"
+  exit 130
 }
 
 # ---- restore -----------------------------------------------------------------
@@ -267,30 +298,63 @@ _bk_pre_restore() {
   printf '%s\n' "$out"
 }
 
-# _bk_merge_keys <archive>: add each key line of the backup's authorized_keys that is not
-# already in ~/.ssh/authorized_keys; never removes one. Prints how many were added.
-_bk_merge_keys() {
-  local file="$1" dest="$HOME/.ssh/authorized_keys" line added=0 keys
+# _bk_new_keys <archive> <outfile>: write the backup's login keys that are not in
+# ~/.ssh/authorized_keys yet, one per line: CR stripped, blank, whitespace-only and comment
+# lines skipped, duplicates once. rc 1 = could not read the archive.
+_bk_new_keys() {
+  local file="$1" out="$2" dest="$HOME/.ssh/authorized_keys" keys line
+  : > "$out" || return 1
   if ! keys="$(tar -xzOf "$file" .ssh/authorized_keys 2>> "$XX_LOG_FILE")"; then
     log_error "Could not read the SSH keys from the backup. Fix: copy the backup file again and retry."
     return 1
   fi
-  if ! (umask 077 && mkdir -p "$HOME/.ssh" && : >> "$dest") || ! chmod 600 "$dest"; then
+  while IFS= read -r line; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+    if [ -f "$dest" ] && tr -d '\r' < "$dest" | grep -qxF -- "$line"; then continue; fi
+    grep -qxF -- "$line" "$out" && continue
+    printf '%s\n' "$line" >> "$out"
+  done <<< "$keys"
+}
+
+# _bk_key_desc <key line>: "SHA256:… comment (TYPE)" from ssh-keygen, else the key type and
+# comment with a note that the fingerprint could not be read.
+_bk_key_desc() {
+  local tmp fp="" type comment
+  tmp="$(mktemp "$XX_CACHE_DIR/key.XXXXXX")" || return 1
+  printf '%s\n' "$1" > "$tmp"
+  if command -v ssh-keygen >/dev/null 2>&1; then
+    fp="$(ssh-keygen -lf "$tmp" 2>> "$XX_LOG_FILE" | head -n 1)" || fp=""
+  fi
+  rm -f "$tmp"
+  if [ -n "$fp" ]; then printf '%s\n' "${fp#* }"; return 0; fi
+  # Options may come first; the type is the word before the base64 blob.
+  read -r type comment < <(printf '%s\n' "$1" | awk '{ for (i = 1; i < NF; i++) if ($(i+1) ~ /^AAAA/) { c = ""; for (j = i + 2; j <= NF; j++) c = c (c == "" ? "" : " ") $j; print $i, c; exit } }')
+  printf '%s %s (fingerprint could not be read)\n' "${type:-unknown-type}" "${comment:-no comment}"
+}
+
+# _bk_add_keys <keyfile>: append those lines to ~/.ssh/authorized_keys (never removes one;
+# a missing final newline is added first so the current last key stays intact). Prints
+# how many were added.
+_bk_add_keys() {
+  local keys="$1" dest="$HOME/.ssh/authorized_keys" line added=0
+  if ! (umask 077 && mkdir -p "$HOME/.ssh" && : >> "$dest") 2>> "$XX_LOG_FILE" || ! chmod 600 "$dest" 2>> "$XX_LOG_FILE"; then
     log_error "Could not open $dest. Fix: run 'chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys', then retry."
     return 1
   fi
+  if [ -s "$dest" ] && [ -n "$(tail -c 1 "$dest")" ]; then
+    printf '\n' >> "$dest" || { log_error "Could not update $dest. Check free disk space, then retry."; return 1; }
+  fi
   while IFS= read -r line; do
-    case "$line" in ''|'#'*) continue ;; esac
-    grep -qxF -- "$line" "$dest" && continue
     printf '%s\n' "$line" >> "$dest" || { log_error "Could not add a key to $dest. Check free disk space, then retry."; return 1; }
     added=$((added + 1))
-  done <<< "$keys"
+  done < "$keys"
   printf '%s\n' "$added"
 }
 
 # backup_restore <archive> <yes:0|1>
 backup_restore() {
-  local file="$1" yes="${2:-0}" man names listing m n=0 over pre="" secrets shown=0 ak=.ssh/authorized_keys added
+  local file="$1" yes="${2:-0}" man names listing m n=0 over pre="" secrets shown=0 ak=.ssh/authorized_keys added=0 newkeys="" nk=0 kr=0
   man="$(_bk_manifest_name)"
   if [ ! -f "$file" ]; then
     log_error "Cannot find the backup file $file. Fix: check the name and folder (for example: $XX_PREFIX restore ~/$XX_NAME-backup-20261218-120000.tar.gz)."
@@ -337,26 +401,31 @@ backup_restore() {
       printf '    %s\n' "$m"
     done < "$over"
   fi
-  ! printf '%s\n' "$names" | grep -qxF -- "$ak" \
-    || ui_note "SSH keys in the backup are added to your current ~/.ssh/authorized_keys; none are removed."
-  ui_note "Only restore backups you made yourself: app settings can run commands."
+  if printf '%s\n' "$names" | grep -qxF -- "$ak"; then
+    newkeys="$(mktemp "$XX_CACHE_DIR/keys.XXXXXX")" || { rm -f "$over"; log_error "Could not prepare the restore. Check free disk space, then retry."; return 1; }
+    _bk_new_keys "$file" "$newkeys" || { rm -f "$over" "$newkeys"; return 1; }
+    nk="$(wc -l < "$newkeys")"
+    if [ "$nk" -gt 0 ]; then
+      ui_note "The backup has $nk SSH login key(s) that are not on this computer yet. Anyone holding the matching private key could log in here:"
+      while IFS= read -r m; do printf '    %s\n' "$(_bk_key_desc "$m")"; done < "$newkeys"
+      ui_note "Keys are only ever added, never removed. You are asked about them separately."
+    fi
+  fi
+  ui_note "Only restore backups you made yourself: app settings (and ~/.ssh/config) can run commands."
   ui_note "Close the radio programs first (fldigi, flrig, JS8Call, WSJT-X, Pat, VARA): they save their settings when they close and would undo the restore."
   if [ "$yes" != 1 ] && ! ui_confirm "Restore now?"; then
-    rm -f "$over"
+    rm -f "$over" "$newkeys"
     ui_note "Nothing was restored."
     return 0
   fi
   if [ -s "$over" ]; then
-    pre="$(_bk_pre_restore "$file" "$over")" || { rm -f "$over"; return 1; }
+    pre="$(_bk_pre_restore "$file" "$over")" || { rm -f "$over" "$newkeys"; return 1; }
   fi
   rm -f "$over"
   if ! tar -xzf "$file" -C "$HOME" --no-same-owner --keep-directory-symlink --anchored --exclude="$man" --exclude="$ak" 2>> "$XX_LOG_FILE"; then
+    rm -f "$newkeys"
     log_error "The restore stopped partway (see '$XX_PREFIX log'). Fix: free some disk space and run it again.${pre:+ Your files from before are saved in $pre (restore them with: $XX_PREFIX restore \"$pre\").}"
     return 1
-  fi
-  added=0
-  if printf '%s\n' "$names" | grep -qxF -- "$ak"; then
-    added="$(_bk_merge_keys "$file")" || return 1
   fi
   # Keep private things private, whatever the umask did on the way in.
   while IFS= read -r m; do
@@ -370,6 +439,22 @@ backup_restore() {
   fi
   if printf '%s\n' "$names" | grep -q '^\.gnupg/'; then
     chmod -R go-rwx "$HOME/.gnupg" || log_warn "Could not make ~/.gnupg private. Run: chmod -R go-rwx ~/.gnupg"
+  fi
+  # Login keys last (after the privacy pass, so a failure here cannot skip it), and only
+  # with a person's own yes: --yes never adds them.
+  if [ "$nk" -gt 0 ]; then
+    if [ "$yes" = 1 ]; then
+      ui_note "The $nk SSH login key(s) were NOT added: adding a login key always needs your own yes. To add them, run: $XX_PREFIX restore \"$file\" (without --yes)"
+    elif ui_confirm "Add these $nk SSH login key(s) to ~/.ssh/authorized_keys?"; then
+      added="$(_bk_add_keys "$newkeys")" || kr=1
+    else
+      ui_note "SSH login keys were not added."
+    fi
+  fi
+  rm -f "$newkeys"
+  if [ "$kr" = 1 ]; then
+    log_error "Your files were restored, but the SSH keys could not be added (see above)."
+    return 1
   fi
   ui_ok "Restored $n files."
   [ "$added" = 0 ] || ui_note "$added SSH key(s) added to ~/.ssh/authorized_keys."

@@ -57,6 +57,7 @@ members() { tar -tzf "$1"; }
   assert_output --partial "Left out"
   assert_output --partial "VARA"
   assert_output --partial "Reticulum"
+  assert_output --partial "QtTermTCP"
   assert_output --partial "--with-secrets"
   assert_output --partial "--with-gpg"
   assert_output --partial "SSH private keys"
@@ -65,12 +66,12 @@ members() { tar -tzf "$1"; }
   for m in .config/amrron/user.conf .config/amrron/radio.conf .fldigi/fldigi_def.xml .flrig/IC-7300.prefs \
            .nbems/CUSTOM/form.html .config/JS8Call.ini .config/WSJT-X.ini .config/pat/config.json \
            .config/direwolf/direwolf.conf ".config/conky/$XX_NAME.conf" .local/share/pat/mailbox/N0CALL/in/ABC.b2f \
-           arim/arim.ini garim/garim.ini varim/varim.ini .config/G8BPQ/QtTermTCP.ini \
+           arim/arim.ini garim/garim.ini varim/varim.ini \
            .ssh/authorized_keys .ssh/config "$XX_NAME-backup.txt"; do
     printf '%s\n' "$output" | grep -qxF -- "$m" || { echo "missing $m"; false; }
   done
   for m in .config/amrron/secrets.conf .ssh/id_ed25519 .gnupg/private-keys-v1.d/abc.key .fldigi/trace.txt arim/arim.log \
-           .reticulum/storage/identity .reticulum/storage/transport_identity .reticulum/config \
+           .reticulum/storage/identity .reticulum/storage/transport_identity .reticulum/config .config/G8BPQ/QtTermTCP.ini \
            ".local/share/$XX_NAME/wine/vara/drive_c/VARA/VARA.ini" ".local/share/$XX_NAME/wine/vara/drive_c/VARA FM/VARAFM.ini"; do
     if printf '%s\n' "$output" | grep -qxF -- "$m"; then echo "should not contain $m"; false; fi
   done
@@ -101,7 +102,7 @@ members() { tar -tzf "$1"; }
   assert_output --partial "VARA"
   assert_output --partial "Reticulum"
   members "$OUT" | grep -qx .config/amrron/secrets.conf
-  for m in .reticulum/config .reticulum/storage/identity .reticulum/storage/transport_identity \
+  for m in .reticulum/config .reticulum/storage/identity .reticulum/storage/transport_identity .config/G8BPQ/QtTermTCP.ini \
            ".local/share/$XX_NAME/wine/vara/drive_c/VARA/VARA.ini" ".local/share/$XX_NAME/wine/vara/drive_c/VARA FM/VARAFM.ini"; do
     members "$OUT" | grep -qxF -- "$m" || { echo "missing $m"; false; }
   done
@@ -359,21 +360,21 @@ _evil() {  # _evil <name> <tar args...>: build an archive with our manifest plus
 @test "restore: SSH keys are merged, never removed (no lock-out with key-only SSH)" {
   backup_create "$OUT" 0 0
   printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINEWKEY now\n' > "$HOME/.ssh/authorized_keys"
-  run backup_restore "$OUT" 1
+  run backup_restore "$OUT" 0 <<< $'y\ny'
   [ "$status" -eq 0 ]
   grep -q 'INEWKEY now' "$HOME/.ssh/authorized_keys"
   grep -q 'AAAAIGq0 me' "$HOME/.ssh/authorized_keys"
   [ "$(wc -l < "$HOME/.ssh/authorized_keys")" -eq 2 ]
   assert_output --partial "1 SSH key"
-  # restoring again adds nothing twice
-  backup_restore "$OUT" 1
+  # restoring again adds nothing twice (and asks nothing about keys)
+  backup_restore "$OUT" 0 <<< "y"
   [ "$(wc -l < "$HOME/.ssh/authorized_keys")" -eq 2 ]
 }
 
 @test "restore: on a fresh home ~/.ssh comes back 700 and authorized_keys 600" {
   backup_create "$OUT" 0 0
   rm -rf "$HOME/.ssh"
-  backup_restore "$OUT" 1
+  backup_restore "$OUT" 0 <<< $'y\ny'
   [ "$(stat -c %a "$HOME/.ssh")" = 700 ]
   [ "$(stat -c %a "$HOME/.ssh/authorized_keys")" = 600 ]
   grep -q 'AAAAIGq0 me' "$HOME/.ssh/authorized_keys"
@@ -398,4 +399,95 @@ _evil() {  # _evil <name> <tar args...>: build an archive with our manifest plus
   tar -xzOf "$pre" .config/pat/config.json | grep -q hunter2
   [ "$(tar -xzOf "$pre" "$XX_NAME-backup.txt" | grep -c '^secrets=yes$')" -eq 1 ]
   assert_output --partial "delete old ones"
+}
+
+
+# ---- fix round 3: SSH key merge hardening, QtTermTCP secret, cleanup on Ctrl+C ----
+
+@test "restore: a current last key with no newline and no comment survives byte for byte (N1)" {
+  backup_create "$OUT" 0 0
+  printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICUR' > "$HOME/.ssh/authorized_keys"
+  run backup_restore "$OUT" 0 <<< $'y\ny'
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 1p "$HOME/.ssh/authorized_keys")" = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICUR' ]
+  [ "$(sed -n 2p "$HOME/.ssh/authorized_keys")" = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq0 me' ]
+  [ "$(wc -l < "$HOME/.ssh/authorized_keys")" -eq 2 ]
+}
+
+@test "restore: CRLF and blank/whitespace lines in the backup's keys are normalised; count is exact (N2)" {
+  printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq0 me\r\n   \r\n\t\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOLD old\r\n' > "$HOME/.ssh/authorized_keys"
+  backup_create "$OUT" 0 0
+  printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq0 me\n' > "$HOME/.ssh/authorized_keys"
+  run backup_restore "$OUT" 0 <<< $'y\ny'
+  [ "$status" -eq 0 ]
+  assert_output --partial "1 SSH key(s) added"
+  [ "$(wc -l < "$HOME/.ssh/authorized_keys")" -eq 2 ]
+  [ "$(sed -n 2p "$HOME/.ssh/authorized_keys")" = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOLD old' ]
+  run grep -c $'\r' "$HOME/.ssh/authorized_keys"
+  [ "$output" = 0 ]
+}
+
+@test "restore: new login keys are listed with type, comment and fingerprint, and need their own yes (N3)" {
+  backup_create "$OUT" 0 0
+  printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINEWKEY now\n' > "$HOME/.ssh/authorized_keys"
+  run backup_restore "$OUT" 0 <<< $'y\nn'
+  [ "$status" -eq 0 ]
+  assert_output --partial "SHA256:"
+  assert_output --partial "me (ED25519)"
+  assert_output --partial "could log in"
+  run grep -c 'AAAAIGq0 me' "$HOME/.ssh/authorized_keys"
+  [ "$output" = 0 ]
+}
+
+@test "restore --yes never adds login keys; it says how to add them (N3 ruling)" {
+  backup_create "$OUT" 0 0
+  printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINEWKEY now\n' > "$HOME/.ssh/authorized_keys"
+  run backup_restore "$OUT" 1
+  [ "$status" -eq 0 ]
+  assert_output --partial "were NOT added"
+  assert_output --partial "without --yes"
+  [ "$(cat "$HOME/.ssh/authorized_keys")" = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINEWKEY now' ]
+}
+
+@test "restore: a key whose fingerprint cannot be read is still listed by type and comment" {
+  backup_create "$OUT" 0 0
+  printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINEWKEY now\n' > "$HOME/.ssh/authorized_keys"
+  SSH_KEYGEN_STUB_RC=1 run backup_restore "$OUT" 0 <<< $'y\nn'
+  assert_output --partial "ssh-ed25519"
+  assert_output --partial "me"
+  assert_output --partial "fingerprint could not be read"
+}
+
+@test "restore: privacy modes are set even when adding the keys fails (ordering)" {
+  backup_create "$OUT" 1 0
+  rm -rf "$HOME/.reticulum" "$HOME/.ssh/authorized_keys"
+  mkdir "$HOME/.ssh/authorized_keys"   # adding keys will fail
+  run backup_restore "$OUT" 0 <<< $'y\ny'
+  [ "$status" -eq 1 ]
+  [ "$(stat -c %a "$HOME/.reticulum")" = 700 ]
+  [ "$(stat -c %a "$HOME/.reticulum/config")" = 600 ]
+}
+
+@test "backup: Ctrl+C mid-backup leaves no stage folder, no cache archive and no .part file (N5)" {
+  mkdir -p "$BATS_TEST_TMPDIR/stick" "$BATS_TEST_TMPDIR/fakebin"
+  real="$(command -v cp)"
+  # Ctrl+C arrives while the archive is copied to the destination.
+  printf '#!/bin/bash\ncase "${*: -1}" in *.part.*) kill -INT $PPID ;; esac\nexec %s "$@"\n' "$real" > "$BATS_TEST_TMPDIR/fakebin/cp"
+  chmod +x "$BATS_TEST_TMPDIR/fakebin/cp"
+  PATH="$BATS_TEST_TMPDIR/fakebin:$PATH" run backup_create "$BATS_TEST_TMPDIR/stick/b.tar.gz" 1 0
+  [ "$status" -eq 130 ]
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/stick")" ]
+  saved_out="$output"
+  run find "$XX_CACHE_DIR" -name 'backup.*' -o -name 'archive.*'
+  [ -z "$output" ]
+  [[ "$saved_out" == *"nothing was saved"* ]]
+}
+
+@test "backup: the caller's INT/TERM traps are the same afterwards" {
+  trap 'echo mine' INT
+  before_int="$(trap -p INT)" before_term="$(trap -p TERM)"
+  backup_create "$OUT" 0 0
+  [ "$(trap -p INT)" = "$before_int" ]
+  [ "$(trap -p TERM)" = "$before_term" ]
+  trap - INT
 }

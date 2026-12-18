@@ -9,11 +9,12 @@ _backup_usage() {
   cat <<U
 Usage: ${XX_PREFIX} backup [--output <file|folder>] [--with-secrets] [--with-gpg]
   Saves your ${XX_DISPLAY_NAME} settings and the radio apps' settings (fldigi, flrig, flmsg,
-  JS8Call, WSJT-X, Pat and its mailbox, Dire Wolf, ARIM, QtTermTCP) into one file only you can read.
+  JS8Call, WSJT-X, Pat and its mailbox, Dire Wolf, ARIM) into one file only you can read.
   --output <file|folder>  where to save it (default: ~/${XX_NAME}-backup-<date>.tar.gz;
                     a folder, such as a USB stick, gets that dated name inside it)
   --with-secrets    also save secrets: your passwords (Winlink), the VARA licence key
-                    (VARA.ini, VARAFM.ini) and Reticulum's identity and network passphrase.
+                    (VARA.ini, VARAFM.ini), Reticulum's identity and network passphrase,
+                    and QtTermTCP's settings (they can hold host passwords).
                     Keep that file safe.
   --with-gpg        also save ~/.gnupg, which holds your PGP PRIVATE keys. Keep that file offline.
   SSH private keys are never saved. Restore with: ${XX_PREFIX} restore <file>
