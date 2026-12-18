@@ -1,0 +1,15 @@
+#!/bin/bash
+# ufw stub: logs argv. `status [verbose]` prints $UFW_STUB_STATUS (active|inactive, default inactive);
+# `show added` prints $UFW_STUB_ADDED ("\n" escapes). Everything else exits 0.
+printf 'ufw %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+case "$1" in
+  status)
+    if [ "${UFW_STUB_STATUS:-inactive}" = active ]; then
+      echo "Status: active"
+      [ "${2:-}" != verbose ] || echo "Default: ${UFW_STUB_DEFAULTS:-deny (incoming), allow (outgoing), disabled (routed)}"
+    else
+      echo "Status: inactive"
+    fi ;;
+  show) [ "${2:-}" != added ] || { [ -z "${UFW_STUB_ADDED:-}" ] || printf '%b\n' "$UFW_STUB_ADDED"; } ;;
+esac
+exit 0
