@@ -7,8 +7,8 @@ setup() {
   export XX_UI=plain
   source "$REPO_ROOT/lib/brand.sh"
   export XX_REPO_DIR="$REPO_ROOT"
-  PREFIX_DIR="$XDG_DATA_HOME/radio-setup/wine/vara"
-  STATE="$XDG_STATE_HOME/radio-setup/state.tsv"
+  PREFIX_DIR="$XDG_DATA_HOME/amrron/wine/vara"
+  STATE="$XDG_STATE_HOME/amrron/state.tsv"
   ZIP="$BATS_TEST_TMPDIR/VARA HF v4.9.3 setup.zip"
   cp "$REPO_ROOT/tests/fixtures/vara-fixture.zip" "$ZIP"
   FMZIP="$BATS_TEST_TMPDIR/VARA FM v4.4.3 setup.zip"
@@ -71,7 +71,7 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
 @test "success writes launcher script and desktop entry for the mode task" {
   run vara --hf --zip "$ZIP"
   [ "$status" -eq 0 ]
-  l="$XDG_DATA_HOME/radio-setup/bin/${XX_PREFIX}-vara-hf"
+  l="$XDG_DATA_HOME/amrron/bin/${XX_PREFIX}-vara-hf"
   [ -x "$l" ]
   grep -q 'WINEARCH=win32' "$l"
   grep -q 'VARA.exe' "$l"
@@ -86,7 +86,7 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   [ "$status" -eq 0 ]
   grep -qF '/DIR=C:\VARA FM' "$STUB_LOG"
   grep -qP '^vara-fm\t.*\tok\t' "$STATE"
-  grep -q 'VARAFM.exe' "$XDG_DATA_HOME/radio-setup/bin/${XX_PREFIX}-vara-fm"
+  grep -q 'VARAFM.exe' "$XDG_DATA_HOME/amrron/bin/${XX_PREFIX}-vara-fm"
 }
 
 @test "flavor is guessed from the zip name when no flag is given" {
@@ -176,7 +176,7 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   run bash -c "echo y | '$REPO_ROOT/bin/dispatch' vara --undo"
   [ "$status" -eq 0 ]
   [ ! -e "$PREFIX_DIR" ]
-  [ ! -e "$XDG_DATA_HOME/radio-setup/bin/${XX_PREFIX}-vara-hf" ]
+  [ ! -e "$XDG_DATA_HOME/amrron/bin/${XX_PREFIX}-vara-hf" ]
   [ ! -e "$XDG_DATA_HOME/applications/${XX_PREFIX}-vara-hf.desktop" ]
 }
 

@@ -28,7 +28,7 @@ if [ -z "${XX_CONFIG_DIR:-}" ] || [ -z "${XX_STATE_DIR:-}" ]; then
       case "$line" in 'export XX_NAME="'*'"') name="${line#export XX_NAME=\"}"; name="${name%\"}" ;; esac
     done < "$here/../../lib/brand.sh"
   fi
-  name="${name:-radio-setup}"
+  name="${name:-amrron}"
   XX_CONFIG_DIR="${XX_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/$name}"
   XX_STATE_DIR="${XX_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/$name}"
 fi
