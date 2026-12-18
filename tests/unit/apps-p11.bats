@@ -409,6 +409,15 @@ _AMRRONNET_SECRET_SHAS="1fa3c9f51040469efa705aa6f6ab248ba4a3451e48a02651efae9a57
   [[ " $(cat_get mercury build_deps) " == *" xorg-dev "* ]]
 }
 
+@test "18: Mercury's window link step is told where private Hamlib's library is" {
+b="$(cat_get mercury build)"
+# mercury_link_linux.go hard-codes -lhamlib with no -L, so without this the link fails
+# with "cannot find -lhamlib" (Hamlib lives in /opt/hamlib-<ver>, not on the default path).
+# Mercury's Makefile turns $LDFLAGS into the window's link flags (EXTRA_LDFLAGS), so the -L
+# and the run-time rpath must both be in the LDFLAGS exported before make.
+[[ "$b" == *'LDFLAGS="-L/opt/hamlib-4.7.2/lib -Wl,-rpath,/opt/hamlib-4.7.2/lib"'* ]]
+}
+
 @test "18: mercury setup creates mercury.ini from the example once and adds a menu entry" {
   local ex="$XX_OPT_DIR/mercury-1.9.28/share/doc/mercury/mercury.ini.example" ini="$XDG_CONFIG_HOME/mercury/mercury.ini"
   mkdir -p "$(dirname "$ex")" "$XX_STOW_TARGET/bin"
