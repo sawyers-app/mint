@@ -351,6 +351,25 @@ _radio_groups() {
   fi
 }
 
+# radio_session_ready: rc 0 when this login session already has the groups that let the radio
+# apps open serial ports and sound cards (dialout, audio). `amrron radio` adds them, but new
+# groups only take effect at the next login, so until then the radio cannot be used.
+radio_session_ready() {
+  local have g
+  if ! have="$(id -nG)"; then
+    log_warn "Could not list this session's groups (id -nG failed); assuming the radio permissions are in place."
+    return 0
+  fi
+  for g in dialout audio; do
+    [[ " $have " == *" $g "* ]] || return 1
+  done
+}
+
+# radio_relogin_msg <command>: the fix when the session lacks the radio groups.
+radio_relogin_msg() {
+  printf 'Log out and back in (so your account gets the radio permissions), then run `%s`.\n' "$1"
+}
+
 # ---- apply ----
 
 # _radio_check_ids <radio> <iface>: both profiles exist and the interface suits the radio.

@@ -48,7 +48,9 @@ _radio_interactive() {
   if ui_confirm "Do you also have an RTL-SDR USB stick (a small receive-only SDR dongle)?"; then
     radio_sdr_apply rtlsdr || return 1
   fi
-  if ui_confirm "Run a quick radio check now ($XX_PREFIX test)?"; then
+  if ! radio_session_ready; then
+    ui_note "$(radio_relogin_msg "$XX_PREFIX test")"
+  elif ui_confirm "Run a quick radio check now ($XX_PREFIX test)?"; then
     "$XX_REPO_DIR/bin/dispatch" test
   else
     ui_note "You can check the radio any time with: $XX_PREFIX test"

@@ -6,8 +6,8 @@
 # ~/.config/systemd/user (user scope: no sudo) and removed again when the mode stops.
 # Only one mode is active at a time; the name is kept in $XX_STATE_DIR/mode.
 #
-# Sourced, never executed. Needs core.sh, ui.sh, identity.sh (_kv_get, id_*) and
-# template.sh (template_render, _tpl_load_radio).
+# Sourced, never executed. Needs core.sh, ui.sh, identity.sh (_kv_get, id_*),
+# template.sh (template_render, _tpl_load_radio) and radio.sh (radio_session_ready).
 
 declare -gA MODE_UNITS=(
   [winlink-ardop]="rigctld ardop pat"
@@ -184,6 +184,10 @@ _mode_validate() {
               ui_fail "The radio's device $d is not there. Plug in and power on the radio, then run: $XX_PREFIX mode $mode"
               exit 1
             fi
+            if _mode_has_dev "$d" && { [ ! -r "$d" ] || [ ! -w "$d" ]; }; then
+              ui_fail "Your account cannot open the radio's device $d yet. $(radio_relogin_msg "$XX_PREFIX mode $mode")"
+              exit 1
+            fi
           done ;;
         ardop) _mode_ardop_args >/dev/null || exit 1 ;;
       esac
@@ -219,6 +223,11 @@ mode_check() {
     esac
   done
   [ "$bad" -eq 0 ] || return 1
+  # Every service a mode runs opens the radio's serial port or sound card.
+  if [ $# -gt 0 ] && ! radio_session_ready; then
+    ui_fail "This login session cannot use the radio's serial port and sound card yet. $(radio_relogin_msg "$XX_PREFIX mode $m")"
+    return 1
+  fi
   _mode_validate "$m" "$@"
 }
 

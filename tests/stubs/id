@@ -1,9 +1,12 @@
 #!/bin/bash
 # id stub: -un -> $ID_STUB_USER (default tester); -nG -> $ID_STUB_GROUPS (default "tester users").
+# Bare `id -nG` (this login session's groups) -> $ID_STUB_SESSION_GROUPS when set, else as above;
+# `id -nG <user>` (the group database) always uses $ID_STUB_GROUPS.
 printf 'id %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 case "$*" in
   "-u") echo "${ID_STUB_UID:-1000}" ;;
   *-un*) echo "${ID_STUB_USER:-tester}" ;;
+  "-nG") echo "${ID_STUB_SESSION_GROUPS:-${ID_STUB_GROUPS:-tester users}}" ;;
   *-nG*) echo "${ID_STUB_GROUPS:-tester users}" ;;
   *) echo "uid=1000(${ID_STUB_USER:-tester})" ;;
 esac
