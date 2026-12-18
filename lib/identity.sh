@@ -7,22 +7,37 @@
 # id_valid_call <s>: print the normalized callsign (upper case, /P /M /MM /QRP
 # stripped) and return 0, or return 1.
 id_valid_call() {
-  local c
+  local c p best="" prev=""
+  local -a parts
   c="$(printf '%s' "${1:-}" | tr '[:lower:]' '[:upper:]')"
-  case "$c" in
-    */QRP) c="${c%/QRP}" ;;
-    */MM)  c="${c%/MM}" ;;
-    */P)   c="${c%/P}" ;;
-    */M)   c="${c%/M}" ;;
-  esac
-  [[ "$c" =~ ^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z]$ ]] || return 1
-  printf '%s\n' "$c"
+  c="${c#"${c%%[![:space:]]*}"}"
+  c="${c%"${c##*[![:space:]]}"}"
+  # strip portable suffixes (/P /M /MM /QRP /AM /A /B /<digit>) until stable
+  while [ "$c" != "$prev" ]; do
+    prev="$c"
+    case "$c" in
+      */QRP) c="${c%/QRP}" ;;
+      */MM)  c="${c%/MM}" ;;
+      */AM)  c="${c%/AM}" ;;
+      */[PMAB0-9]) c="${c%/?}" ;;
+    esac
+  done
+  case "$c" in /*|*/|*//*) return 1 ;; esac
+  IFS='/' read -r -a parts <<< "$c"
+  for p in "${parts[@]}"; do
+    [[ "$p" =~ ^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z]$ ]] || continue
+    [ "${#p}" -gt "${#best}" ] && best="$p"
+  done
+  [ -n "$best" ] || return 1
+  printf '%s\n' "$best"
 }
 
 # id_valid_grid <s>: print AA00 or AA00aa (Maidenhead) and return 0, or return 1.
 id_valid_grid() {
   local g
   g="$(printf '%s' "${1:-}" | tr '[:lower:]' '[:upper:]')"
+  g="${g#"${g%%[![:space:]]*}"}"
+  g="${g%"${g##*[![:space:]]}"}"
   [[ "$g" =~ ^[A-R]{2}[0-9]{2}([A-X]{2})?$ ]] || return 1
   if [ "${#g}" -eq 6 ]; then
     g="${g:0:4}$(printf '%s' "${g:4:2}" | tr '[:upper:]' '[:lower:]')"
@@ -85,7 +100,7 @@ _kv_write() {
     fi
     printf '%s\n' "$@"
   } > "$tmp" || { rm -f "$tmp"; printf 'Error: could not write %s. Check free disk space.\n' "$file" >&2; return 1; }
-  mv -f "$tmp" "$file" || { rm -f "$tmp"; printf 'Error: could not replace %s. Check permissions on its folder.\n' "$file" >&2; return 1; }
+  mv -fT "$tmp" "$file" || { rm -f "$tmp"; printf 'Error: could not replace %s. Check permissions on its folder.\n' "$file" >&2; return 1; }
 }
 
 # id_load: export XX_CALL XX_GRID XX_NAME_OP from user.conf. A non-empty value
@@ -157,5 +172,9 @@ secret_set() {
 
 # secret_get <key>: print the stored value on stdout only; return 1 if unset.
 secret_get() {
-  _kv_get "$XX_CONFIG_DIR/secrets.conf" "${1:-}"
+  [[ "${1:-}" =~ ^[A-Za-z0-9_]+$ ]] || {
+    printf 'Error: secret names may only use letters, digits and underscores.\n' >&2
+    return 1
+  }
+  _kv_get "$XX_CONFIG_DIR/secrets.conf" "$1"
 }

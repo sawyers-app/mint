@@ -196,3 +196,68 @@ T
   [ "$status" -eq 0 ]
   [[ "$output" == *"Callsign:"* ]]
 }
+@test "callsign: plain forms stay valid" {
+  for c in VE7ABC W1AW K7A 2E0ABC 9A1A; do
+    run id_valid_call "$c"
+    [ "$status" -eq 0 ]; [ "$output" = "$c" ]
+  done
+}
+@test "callsign: portable forms reduce to the base call" {
+  for c in KD7ABC/MM KD7ABC/AM KD7ABC/A KD7ABC/B KD7ABC/7 VE7/KD7ABC " kd7abc " VE70/KD7ABC KD7ABC/P/QRP; do
+    run id_valid_call "$c"
+    [ "$status" -eq 0 ]; [ "$output" = KD7ABC ]
+  done
+  run id_valid_call W1AW/7
+  [ "$output" = W1AW ]
+}
+@test "callsign: still invalid" {
+  for c in KD7 7ABC "" "   " "/" "KD7ABC/"; do
+    run id_valid_call "$c"
+    [ "$status" -ne 0 ]
+  done
+}
+@test "grid: whitespace is trimmed" {
+  run id_valid_grid "  cn87up "
+  [ "$status" -eq 0 ]; [ "$output" = CN87up ]
+}
+@test "secret_get validates its key" {
+  run secret_get 'bad key'
+  [ "$status" -ne 0 ]
+  run secret_get ''
+  [ "$status" -ne 0 ]
+}
+@test "xx-user --set-winlink-password with empty value fails without Saved" {
+  run bash -c "printf '\n' | '$BATS_TEST_TMPDIR/bin/xx-user' --set-winlink-password"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *Saved* ]]
+}
+@test "xx-user --edit when saving fails exits non-zero without Saved" {
+  mkdir "$XX_CONFIG_DIR/user.conf"
+  run bash -c "printf 'kd7abc\ncn87\nPat\n' | '$BATS_TEST_TMPDIR/bin/xx-user' --edit"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *Saved* ]]
+}
+@test "xx-user rejects unknown and extra arguments with exit 2" {
+  run "$BATS_TEST_TMPDIR/bin/xx-user" --bogus
+  [ "$status" -eq 2 ]
+  run "$BATS_TEST_TMPDIR/bin/xx-user" --edit extra
+  [ "$status" -eq 2 ]
+  run "$BATS_TEST_TMPDIR/bin/xx-user" extra
+  [ "$status" -eq 2 ]
+}
+@test "dispatcher: name without the prefix is unknown, exit 2" {
+  ln -s "$REPO_ROOT/bin/dispatch" "$BATS_TEST_TMPDIR/bin/user"
+  run "$BATS_TEST_TMPDIR/bin/user"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *Usage* ]]
+}
+@test "dispatcher: command file without cmd_main gives a friendly error, exit 70" {
+  mkdir -p "$BATS_TEST_TMPDIR/repo"
+  cp -R "$REPO_ROOT/lib" "$REPO_ROOT/bin" "$BATS_TEST_TMPDIR/repo/"
+  mkdir "$BATS_TEST_TMPDIR/repo/cmd"
+  echo '# nothing' > "$BATS_TEST_TMPDIR/repo/cmd/empty.sh"
+  ln -s "$BATS_TEST_TMPDIR/repo/bin/dispatch" "$BATS_TEST_TMPDIR/bin/xx-empty"
+  run env XX_REPO_DIR="$BATS_TEST_TMPDIR/repo" "$BATS_TEST_TMPDIR/bin/xx-empty"
+  [ "$status" -eq 70 ]
+  [[ "$output" == *"cmd_main"* ]]
+}

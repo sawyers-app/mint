@@ -34,8 +34,10 @@ _base="${0##*/}"
 if [ "$_base" = dispatch ]; then
   if [ $# -eq 0 ]; then _usage; exit 2; fi
   _cmd="$1"; shift
-else
+elif [[ "$_base" == "${XX_PREFIX}-"* ]]; then
   _cmd="${_base#"${XX_PREFIX}-"}"
+else
+  _cmd=""
 fi
 
 if [[ ! "$_cmd" =~ ^[a-z0-9_-]+$ ]] || [ ! -f "$XX_REPO_DIR/cmd/$_cmd.sh" ]; then
@@ -44,8 +46,11 @@ if [[ ! "$_cmd" =~ ^[a-z0-9_-]+$ ]] || [ ! -f "$XX_REPO_DIR/cmd/$_cmd.sh" ]; the
   exit 2
 fi
 
+unset -f cmd_main
 # shellcheck source=/dev/null
 source "$XX_REPO_DIR/cmd/$_cmd.sh"
-_rc=0
-cmd_main "$@" || _rc=$?
-exit "$_rc"
+if ! declare -F cmd_main >/dev/null; then
+  printf 'Internal error: cmd/%s.sh does not define cmd_main. Reinstall or update %s.\n' "$_cmd" "$XX_NAME" >&2
+  exit 70
+fi
+cmd_main "$@"

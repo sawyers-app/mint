@@ -11,6 +11,11 @@ U
 }
 
 cmd_main() {
+  if [ $# -gt 1 ]; then
+    printf 'Unknown option: %s\n' "$*" >&2
+    _user_usage >&2
+    return 2
+  fi
   case "${1:-}" in
     "")
       id_load
@@ -24,14 +29,14 @@ cmd_main() {
         printf 'Nothing was saved. Run %s-user --edit again when you are ready.\n' "$XX_PREFIX" >&2
         return 1
       fi
-      id_save
+      id_save || return 1
       ui_ok "Saved your identity."
       if declare -F template_render_all >/dev/null; then
         template_render_all
       fi
       ;;
     --set-winlink-password)
-      secret_set winlink
+      secret_set winlink || return 1
       ui_ok "Saved your Winlink password."
       ;;
     -h|--help) _user_usage ;;
