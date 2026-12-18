@@ -28,12 +28,12 @@ Usage: ${XX_PREFIX} android [options]
   --files <folder>         folder with the ATAK-CIV APK, "ATAK Plugins", KML, "Map Sources",
                            "ATAK Forms" and obtainium-presets.json (default: $(_android_default_files))
   --presets <file>         the Obtainium preset list to import (an Obtainium export)
-  --dry-run                debloat: show exactly what would be removed, remove nothing
+  --dry-run                debloat: show exactly what would be disabled, change nothing
   --include-secrets        also put your Winlink password on the phone's station card
-  --restore --all          bring back every app this command removed from the phone
+  --restore --all          turn back on every app this command switched off
   --restore <package>...   bring back only those apps
   --status                 show which steps are done, for each phone
-Removed apps stay on the phone's system storage; --restore or a factory reset brings them back.
+The debloat never uninstalls: apps are disabled (switched off) and --restore or a factory reset turns them back on.
 U
 }
 
@@ -381,7 +381,7 @@ _step_defaults() {
       bad=1
     fi
     if [ "$bad" = 0 ]; then
-      ui_ok "Your replacements are in place. The originals can now be removed safely."
+      ui_ok "Your replacements are in place. The originals can now be switched off safely."
       and_mark_done defaults
       return 0
     fi
@@ -395,7 +395,7 @@ _step_defaults() {
 
 _step_debloat() {
   ui_header "Step 9 of 12: Remove the bloat"
-  local model="" name prov setup users n reason pkg last="" st=0 lost untested=0
+  local model="" name prov setup users n reason pkg last="" st=0 untested=0
   [ -s "$AND_DIR/packages-before.txt" ] || {
     and_fail "The starting state has not been saved yet, so there would be no record to undo from." "Run: ${XX_PREFIX} android --step snapshot"
     return 1
@@ -416,7 +416,7 @@ _step_debloat() {
   fi
   model="$(and_model_detect)" || mrc=$?
   if [ "$mrc" -eq 2 ]; then
-    and_fail "Could not read the phone's model, so nothing was removed." "Keep the phone unlocked and plugged in, then run: ${XX_PREFIX} android --step debloat"
+    and_fail "Could not read the phone's model, so nothing was switched off." "Keep the phone unlocked and plugged in, then run: ${XX_PREFIX} android --step debloat"
     return 1
   fi
   if [ "$mrc" -eq 0 ]; then
@@ -449,75 +449,59 @@ _step_debloat() {
   case "$st" in
     0) ;;
     1) and_fail "Test DPC (or another app) still manages this phone." "Run: ${XX_PREFIX} android --step dpc"; return 1 ;;
-    *) and_fail "Could not confirm that nothing manages this phone, so nothing was removed." "Unlock the phone, keep it plugged in, then run: ${XX_PREFIX} android --step dpc"; return 1 ;;
+    *) and_fail "Could not confirm that nothing manages this phone, so nothing was switched off." "Unlock the phone, keep it plugged in, then run: ${XX_PREFIX} android --step dpc"; return 1 ;;
   esac
   ui_note "Getting UAD-NG's package list (pinned to commit ${AND_UAD_COMMIT:0:12})…"
   and_build_plan "$model" || return 1
   n="$(grep -c . "$AND_DIR/plan.tsv" || [ $? -eq 1 ])"
   if [ "$n" -eq 0 ]; then
-    ui_ok "Nothing left to remove: the phone is already clean."
+    ui_ok "Nothing left to switch off: the phone is already clean."
     and_mark_done debloat
     return 0
   fi
-  printf '\nThese %s apps will be removed from the phone (for its user; the system copy stays, so they can come back):\n' "$n"
+  printf '\nThese %s apps will be DISABLED (switched off, not uninstalled: they stay on the phone and --restore turns them back on):\n' "$n"
   while IFS=$'\t' read -r pkg reason _; do
     if [ "$reason" != "$last" ]; then printf '  %s:\n' "$reason"; last="$reason"; fi
     printf '    %s\n' "$pkg"
   done < "$AND_DIR/plan.tsv"
-  printf 'Kept on purpose (needed to keep the phone working, emergency calling, your keyboards, home screen and phone app, and apps you added): %s\n' "${AND_PLAN_KEPT:-0}"
+  printf 'Kept on purpose (needed to keep the phone working, emergency calling, your keyboards, home screen, phone and text apps, wallpaper pickers, and apps you added): %s\n' "${AND_PLAN_KEPT:-0}"
+  [ "${AND_PLAN_OFF:-0}" -eq 0 ] || printf 'Already switched off on the phone (left as they are): %s\n' "$AND_PLAN_OFF"
   if cut -f1 "$AND_DIR/plan.tsv" | grep -qx 'com\.google\.android\.gms'; then
-    ui_note "Removing Google Play services: no Google account, no Play Store, no push notifications for apps that rely on Google; 911 still connects but won't send your GPS location (Emergency Location Service). Aurora Store, F-Droid and ATAK keep working."
+    ui_note "Disabling Google Play services: no Google account, no Play Store, no push notifications for apps that rely on Google; 911 still connects but won't send your GPS location (Emergency Location Service). Aurora Store, F-Droid and ATAK keep working."
   elif cut -f1 "$AND_DIR/plan.tsv" | grep -qx 'com\.android\.vending'; then
-    ui_note "Removing the Google Play Store: Aurora Store, F-Droid and Obtainium replace it."
+    ui_note "Disabling the Google Play Store: Aurora Store, F-Droid and Obtainium replace it."
   fi
   if [ "$untested" = 1 ]; then
     ui_note "This phone model hasn't been tested with amrron. The same safety checks apply and everything can be restored with '${XX_PREFIX} android --restore --all'."
   fi
   ui_note "The list is saved in $AND_DIR/plan.tsv"
   if [ "${AND_DRY_RUN:-0}" = 1 ]; then
-    ui_skip "Dry run: nothing was removed. Run without --dry-run to remove these."
+    ui_skip "Dry run: nothing was switched off. Run without --dry-run to disable these."
     return 0
   fi
-  if ! ui_confirm "Remove these $n apps now?"; then
-    ui_skip "Nothing was removed. Run '${XX_PREFIX} android --step debloat' when you are ready."
+  if ! ui_confirm "Disable these $n apps now?"; then
+    ui_skip "Nothing was switched off. Run '${XX_PREFIX} android --step debloat' when you are ready."
     return 0
   fi
-  if [ "$untested" = 1 ] && ! ui_confirm "This model hasn't been tested. Remove them anyway (undo: ${XX_PREFIX} android --restore --all)?"; then
-    ui_skip "Nothing was removed. Run '${XX_PREFIX} android --step debloat' when you are ready."
+  if [ "$untested" = 1 ] && ! ui_confirm "This model hasn't been tested. Disable them anyway (undo: ${XX_PREFIX} android --restore --all)?"; then
+    ui_skip "Nothing was switched off. Run '${XX_PREFIX} android --step debloat' when you are ready."
     return 0
   fi
   log_mark_latest
-  # Apps that are not part of the system image are deleted for good by removal: save their
-  # APKs first so --restore can reinstall them.
-  if awk -F'\t' '$3 == "user"' "$AND_DIR/plan.tsv" | grep -q .; then
-    lost="$(and_backup_user_apps)" || {
-      and_fail "Could not save the install files of the non-system apps in $AND_DIR/apks, so nothing was removed." \
-        "Check free disk space and permissions on $AND_DIR, then run: ${XX_PREFIX} android --step debloat"
-      return 1
-    }
-    if [ -n "$lost" ]; then
-      ui_note "These apps are not part of the phone's system and their install files could not be saved, so removing them cannot be undone (only reinstalled from a store):"
-      printf '%s\n' "$lost" | sed 's/^/    /'
-      if ! ui_confirm "Remove them anyway (cannot be undone)?"; then
-        while IFS= read -r pkg; do _and_tsv_drop "$AND_DIR/plan.tsv" "$pkg" || return 1; done <<< "$lost"
-        ui_skip "Left on the phone: ${lost//$'\n'/ }"
-      fi
-    fi
-  fi
   and_apply_plan || {
-    and_fail "The removal stopped part way (the phone stopped answering). What was removed so far is recorded." \
+    and_fail "Disabling stopped part way (the phone stopped answering). What was switched off so far is recorded." \
       "Plug the phone back in and unlock it, then run '${XX_PREFIX} android --step debloat' to carry on, or '${XX_PREFIX} android --restore --all' to undo."
     return 1
   }
-  ui_ok "Removed ${AND_APPLY_OK:-0} apps."
+  ui_ok "Disabled ${AND_APPLY_OK:-0} apps."
   if [ "${AND_APPLY_FAILED:-0}" -gt 0 ]; then
-    ui_note "${AND_APPLY_FAILED} could not be removed (normal for some system parts; they stay): ${AND_FAILED_PKGS% }"
+    ui_note "Kept by the phone (it refused to switch them off; normal for some system parts, they stay as they are): ${AND_FAILED_PKGS% }"
   fi
   printf '%s\n' \
     "Now restart the phone and test: home screen, Settings, keyboard, Wi-Fi, Bluetooth pairing," \
     "browser, opening a file, installing an app with Obtainium, GPS outdoors, and your radio apps."
   ui_note "Something broke? Bring one app back: ${XX_PREFIX} android --restore <package>   or all of them: ${XX_PREFIX} android --restore --all"
-  ui_note "A phone firmware update can bring removed apps back. Run this step again afterwards."
+  ui_note "A phone firmware update can turn apps back on. Run this step again afterwards."
   and_mark_done debloat
 }
 

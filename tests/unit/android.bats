@@ -9,7 +9,7 @@ setup() {
   export XX_UI=plain
   export XX_REPO_DIR="$REPO_ROOT"
   export XX_ANDROID_WAIT=0
-  export XX_ANDROID_UAD_SHA256=607c98a69480f22b6f22b479d78fd33486f9d608134454ca9ba7a5639acabb85
+  export XX_ANDROID_UAD_SHA256=63dc6e434ded91f040ec4ab77e6d77e5a923dfac9f166c6233c906e460cbf76f
   export XX_ANDROID_OBTAINIUM_SHA256=391de658663d796bd91429207f95d38b4f2e997d847e85df89de346173d1b937
   export DPKG_STUB_INSTALLED="adb android-sdk-platform-tools-common qrencode"
   P="$BATS_TEST_TMPDIR/phone"
@@ -62,6 +62,9 @@ unknown_phone() {
   moto_phone
   printf '%s\n' 'ro.product.model=Pixel 9' 'ro.build.fingerprint=google/pixel/1:16/X' > "$P/props"
 }
+
+# newly_off: packages the debloat switched off (moto_phone starts with Maps already off).
+newly_off() { grep -vx com.google.android.apps.maps "$P/disabled" || true; }
 
 # inplan <package>: the package is in the saved debloat plan.
 inplan() { cut -f1 "$ST/plan.tsv" | grep -qx -- "$1"; }
@@ -301,13 +304,13 @@ snapshot() { run -0 android --step snapshot; }
   run -1 inplan com.huub.tiger
 }
 
-@test "debloat: an untested model needs one extra yes; a no there removes nothing" {
+@test "debloat: an untested model needs one extra yes; a no there disables nothing" {
   unknown_phone
   ready
   run -0 android --step debloat < <(printf 'y\nn\n')
-  run -1 grep -q 'pm uninstall -k' "$STUB_LOG"
+  run -1 grep -q 'pm disable-user' "$STUB_LOG"
   run -0 android --step debloat < <(printf 'y\ny\n')
-  grep -q 'pm uninstall -k' "$STUB_LOG"
+  grep -q 'pm disable-user' "$STUB_LOG"
 }
 
 @test "debloat: a tested model gets its own lists and no untested warning or extra question" {
@@ -330,42 +333,47 @@ snapshot() { run -0 android --step snapshot; }
   printf 'com.user.added.app\n' >> "$P/packages"
   run -0 android --step debloat --dry-run
   grep -q 'raw.githubusercontent.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/31e3dea4546c9b05eb975474d30ea7c88fd0b930/resources/assets/uad_lists.json' "$STUB_LOG"
-  for p in com.motorola.bloat.rec com.motorola.bloat.adv com.google.android.apps.maps com.android.vending com.google.android.gms com.huub.tiger; do
+  for p in com.motorola.bloat.rec com.motorola.bloat.adv com.android.vending com.google.android.gms com.huub.tiger; do
     [[ "$output" == *"$p"* ]]
   done
+  # already switched off on the phone: left out of the plan, counted
+  run -1 inplan com.google.android.apps.maps
   # protected: list, active keyboard, active home, added after the snapshot, Expert/Unsafe not targeted
   for p in com.google.android.setupwizard com.google.android.inputmethod.latin com.custom.launcher \
            com.user.added.app com.motorola.expert.thing com.motorola.unsafe.thing com.android.systemui; do
     run -1 inplan "$p"
   done
   inplan com.huub.tiger
-  run -1 grep -q 'pm uninstall' "$STUB_LOG"
+  run -1 grep -q 'pm disable-user' "$STUB_LOG"
 }
 
 @test "debloat: answer no -> nothing removed" {
   moto_phone
   ready
   run -0 android --step debloat < <(printf 'n\n')
-  [[ "$output" == *"Nothing was removed"* ]]
-  run -1 grep -q 'pm uninstall' "$STUB_LOG"
+  [[ "$output" == *"Nothing was switched off"* ]]
+  run -1 grep -q 'pm disable-user' "$STUB_LOG"
 }
 
-@test "debloat: answer yes -> pm uninstall -k --user 0 in batches, record kept, failures listed" {
+@test "debloat: answer yes -> every app is DISABLED (never uninstalled) in batches; refusals are kept by the phone" {
   moto_phone
   ready
   export ADB_STUB_FAIL_PKGS=com.huub.tiger
   run -0 android --step debloat < <(printf 'y\n')
-  [[ "$output" == *"could not be removed"*"com.huub.tiger"* ]]
-  grep -q 'pm uninstall -k --user 0 com.motorola.bloat.rec' "$STUB_LOG"
-  grep -q 'pm uninstall -k --user 0 com.google.android.gms' "$STUB_LOG"
-  run -1 grep -qx com.motorola.bloat.rec "$P/packages"
-  grep -qP '^com\.motorola\.bloat\.rec\t' "$ST/removed.tsv"
-  grep -qP '^com\.google\.android\.apps\.maps\t.*\t1\t' "$ST/removed.tsv"
+  [[ "$output" == *"Kept by the phone"*"com.huub.tiger"* ]]
+  grep -q 'pm disable-user --user 0 com.motorola.bloat.rec' "$STUB_LOG"
+  grep -q 'pm disable-user --user 0 com.motorola.bloat.adv' "$STUB_LOG"
+  grep -q 'pm disable-user --user 0 com.google.android.gms' "$STUB_LOG"
+  run -1 grep -q 'pm uninstall -k' "$STUB_LOG"
+  grep -qx com.motorola.bloat.rec "$P/packages"
+  grep -qx com.motorola.bloat.rec "$P/disabled"
+  grep -qP '^com\.motorola\.bloat\.rec\tUAD-NG Recommended\t0\t[0-9]+\tdisable$' "$ST/removed.tsv"
+  grep -qP '^com\.motorola\.bloat\.adv\tUAD-NG Advanced\t0\t[0-9]+\tdisable$' "$ST/removed.tsv"
   run -1 grep -qP '^com\.huub\.tiger\t' "$ST/removed.tsv"
   [ -s "$ST/packages-after.txt" ]
   grep -qx debloat "$ST/steps"
   # never one adb call per package: batches share one shell
-  [ "$(grep -c 'pm uninstall -k --user 0' "$STUB_LOG")" -lt 3 ]
+  [ "$(grep -c 'pm disable-user --user 0' "$STUB_LOG")" -lt 3 ]
 }
 
 @test "debloat: refuses when Android setup is not finished" {
@@ -415,22 +423,33 @@ snapshot() { run -0 android --step snapshot; }
   ready
   export XX_ANDROID_UAD_SHA256=0000000000000000000000000000000000000000000000000000000000000000
   run -1 android --step debloat < <(printf 'y\n')
-  run -1 grep -q 'pm uninstall' "$STUB_LOG"
+  run -1 grep -q 'pm disable-user' "$STUB_LOG"
 }
 
 # --- restore ------------------------------------------------------------------
 
-@test "restore --all: every removed app comes back, disabled ones stay disabled" {
+@test "restore --all: every disabled app is enabled again; apps that were already off stay off" {
   moto_phone
   ready
   run -0 android --step debloat < <(printf 'y\n')
   : > "$STUB_LOG"
   run -0 android --restore --all
-  grep -q 'cmd package install-existing --user 0 com.motorola.bloat.rec' "$STUB_LOG"
-  grep -qx com.motorola.bloat.rec "$P/packages"
-  grep -q 'pm disable-user --user 0 com.google.android.apps.maps' "$STUB_LOG"
-  run -1 grep -q 'pm disable-user --user 0 com.motorola.bloat.rec' "$STUB_LOG"
+  grep -q 'pm enable --user 0 com.motorola.bloat.rec' "$STUB_LOG"
+  run -1 grep -qx com.motorola.bloat.rec "$P/disabled"
+  grep -qx com.google.android.apps.maps "$P/disabled"
+  run -1 grep -q 'install-existing' "$STUB_LOG"
   [ ! -s "$ST/removed.tsv" ]
+}
+
+@test "restore: an older record made by uninstalling is undone with install-existing" {
+  moto_phone
+  ready
+  grep -vx com.huub.tiger "$P/packages" > "$P/p2"; mv "$P/p2" "$P/packages"
+  printf 'com.huub.tiger\n' > "$P/removed"
+  printf 'com.huub.tiger\tAmRRON list\t0\t1\n' > "$ST/removed.tsv"
+  run -0 android --restore --all
+  grep -q 'cmd package install-existing --user 0 com.huub.tiger' "$STUB_LOG"
+  grep -qx com.huub.tiger "$P/packages"
 }
 
 @test "restore <pkg>: only that app comes back" {
@@ -438,8 +457,8 @@ snapshot() { run -0 android --step snapshot; }
   ready
   run -0 android --step debloat < <(printf 'y\n')
   run -0 android --restore com.huub.tiger
-  grep -qx com.huub.tiger "$P/packages"
-  run -1 grep -qx com.motorola.bloat.rec "$P/packages"
+  run -1 grep -qx com.huub.tiger "$P/disabled"
+  grep -qx com.motorola.bloat.rec "$P/disabled"
   run -1 grep -qP '^com\.huub\.tiger\t' "$ST/removed.tsv"
   grep -qP '^com\.motorola\.bloat\.rec\t' "$ST/removed.tsv"
 }
@@ -698,7 +717,7 @@ atak_apk() {
   export ADB_STUB_FAIL_CMD='*DIALER*'
   run -1 android --step debloat < <(printf 'y\n')
   [[ "$output" == *"dialer"* ]]
-  run -1 grep -q 'pm uninstall' "$STUB_LOG"
+  run -1 grep -q 'pm disable-user' "$STUB_LOG"
 }
 
 @test "I1: keyboard or home screen unreadable -> debloat stops, nothing removed" {
@@ -709,7 +728,7 @@ atak_apk() {
   [[ "$output" == *"keyboard"* ]]
   export ADB_STUB_FAIL_CMD='*query-activities*'
   run -1 android --step debloat < <(printf 'y\n')
-  run -1 grep -q 'pm uninstall' "$STUB_LOG"
+  run -1 grep -q 'pm disable-user' "$STUB_LOG"
 }
 
 @test "I1: every enabled keyboard and every home app are protected" {
@@ -727,7 +746,7 @@ atak_apk() {
   snapshot
   run -1 android --step debloat < <(printf 'y\n')
   [[ "$output" == *"--step defaults"* ]]
-  run -1 grep -q 'pm uninstall' "$STUB_LOG"
+  run -1 grep -q 'pm disable-user' "$STUB_LOG"
   run -0 android --step debloat --dry-run
 }
 
@@ -738,11 +757,11 @@ atak_apk() {
   run -1 android --step debloat < <(printf 'y\n')
   [[ "$output" == *"--restore --all"* ]]
   run -1 grep -qx debloat "$ST/steps"
-  [ "$(wc -l < "$P/removed")" -eq 2 ]
-  for p in $(cat "$P/removed"); do grep -qP "^${p//./\\.}\t" "$ST/removed.tsv" || grep -qP "^${p//./\\.}\t" "$ST/inflight.tsv"; done
+  [ "$(newly_off | wc -l)" -eq 2 ]
+  for p in $(newly_off); do grep -qP "^${p//./\\.}\t" "$ST/removed.tsv" || grep -qP "^${p//./\\.}\t" "$ST/inflight.tsv"; done
   unset ADB_STUB_BATCH_DIE_AFTER
   run -0 android --restore --all
-  [ ! -s "$P/removed" ]
+  [ -z "$(newly_off)" ]
 }
 
 @test "I2: the package list cannot be re-read after a batch -> stops, inflight kept" {
@@ -752,30 +771,6 @@ atak_apk() {
   run -1 android --step debloat < <(printf 'y\n')
   [ -s "$ST/inflight.tsv" ]
   run -1 grep -qx debloat "$ST/steps"
-}
-
-@test "I3: a non-system app's APK is pulled before removal and restore reinstalls it" {
-  moto_phone
-  printf 'com.user.preload\n' >> "$P/packages"
-  ready
-  run -0 android --step debloat < <(printf 'y\n')
-  grep -q 'pull /data/app/~~x/com.user.preload-1/base.apk' "$STUB_LOG"
-  [ -f "$ST/apks/com.user.preload/base.apk" ]
-  run -1 grep -qx com.user.preload "$P/packages"
-  run -0 android --restore com.user.preload
-  grep -q 'install-multiple' "$STUB_LOG"
-  grep -qx com.user.preload "$P/packages"
-}
-
-@test "I3: a non-system app whose APK cannot be saved needs its own yes" {
-  moto_phone
-  printf 'com.user.preload\n' >> "$P/packages"
-  ready
-  export ADB_STUB_PULL_FAIL=1
-  run -0 android --step debloat < <(printf 'y\nn\n')
-  [[ "$output" == *"cannot be undone"* ]]
-  grep -qx com.user.preload "$P/packages"
-  run -1 grep -qx com.motorola.bloat.rec "$P/packages"
 }
 
 @test "I4: a package UAD-NG says another kept package needs stays (and so does what it needs)" {
@@ -871,20 +866,10 @@ bulk() { local i; for i in $(seq -w 1 30); do printf 'com.motorola.bulk.p%s\n' "
   ready
   run -0 android --step debloat < <(printf 'y\n')
   for p in $(bulk); do
-    run -1 grep -qx "$p" "$P/packages"
+    grep -qx "$p" "$P/disabled"
     grep -q "^$p"$'\t' "$ST/removed.tsv"
   done
   grep -qx debloat "$ST/steps"
-}
-
-@test "NEW-1: two non-system apps: both APKs are saved before removal" {
-  moto_phone
-  printf '%s\n' com.user.preload com.user.preload2 >> "$P/packages"
-  ready
-  run -0 android --step debloat < <(printf 'y\n')
-  [ -f "$ST/apks/com.user.preload/base.apk" ]
-  [ -f "$ST/apks/com.user.preload2/base.apk" ]
-  [[ "$output" != *"cannot be undone"* ]]
 }
 
 @test "C1: carrier services and the other IMS pieces the re-review named are never removed" {
@@ -942,31 +927,12 @@ bulk() { local i; for i in $(seq -w 1 30); do printf 'com.motorola.bulk.p%s\n' "
   export ADB_STUB_BATCH_DIE_AFTER=1 ADB_STUB_GO_OFFLINE=1
   run -1 android --step debloat < <(printf 'y\n')
   [ -s "$ST/inflight.tsv" ]
-  first="$(head -n 1 "$P/removed")"
+  first="$(newly_off | head -n 1)"
   rm -f "$P/offline"; unset ADB_STUB_BATCH_DIE_AFTER ADB_STUB_GO_OFFLINE
   run -0 android --step debloat < <(printf 'y\n')
   grep -q "^$first"$'\t' "$ST/removed.tsv"
   run -0 android --restore --all
-  grep -qx "$first" "$P/packages"
-}
-
-@test "I3: an old saved APK folder is emptied before saving again" {
-  moto_phone
-  printf 'com.user.preload\n' >> "$P/packages"
-  ready
-  mkdir -p "$ST/apks/com.user.preload"; printf 'old' > "$ST/apks/com.user.preload/split_old.apk"
-  run -0 android --step debloat < <(printf 'y\n')
-  [ ! -e "$ST/apks/com.user.preload/split_old.apk" ]
-  [ -f "$ST/apks/com.user.preload/base.apk" ]
-}
-
-@test "I3: the APK folder cannot be written -> stops, nothing removed" {
-  moto_phone
-  printf 'com.user.preload\n' >> "$P/packages"
-  ready
-  printf 'x' > "$ST/apks"
-  run -1 android --step debloat < <(printf 'y\ny\n')
-  run -1 grep -q 'pm uninstall -k' "$STUB_LOG"
+  run -1 grep -qx "$first" "$P/disabled"
 }
 
 # --- pinned ATAK-CIV certificate and the pinned plugin list ------------------------------
@@ -1117,7 +1083,7 @@ local_plugin() {
   moto_phone
   ready
   run -0 android --step debloat --dry-run
-  [[ "$output" == *"Removing Google Play services: no Google account, no Play Store, no push notifications for apps that rely on Google; 911 still connects but won't send your GPS location (Emergency Location Service). Aurora Store, F-Droid and ATAK keep working."* ]]
+  [[ "$output" == *"Disabling Google Play services: no Google account, no Play Store, no push notifications for apps that rely on Google; 911 still connects but won't send your GPS location (Emergency Location Service). Aurora Store, F-Droid and ATAK keep working."* ]]
 }
 
 @test "reset: untested phones get brand steps (Pixel) or the maker's recovery steps" {
@@ -1225,4 +1191,28 @@ local_plugin() {
   run -1 android --step debloat --dry-run
   [[ "$output" != *"generic profile"* ]]
   [[ "$output" == *"Fix:"* ]]
+}
+
+# --- disable, never uninstall; wallpaper pickers stay --------------------------------------
+
+@test "disable: a non-system app in the plan is disabled too (nothing is ever uninstalled)" {
+  moto_phone
+  printf '%s\n' com.user.preload com.user.preload2 >> "$P/packages"
+  ready
+  run -0 android --step debloat < <(printf 'y\n')
+  grep -qx com.user.preload "$P/disabled"
+  grep -qx com.user.preload2 "$P/disabled"
+  run -1 grep -q 'pm uninstall -k\|pull ' "$STUB_LOG"
+}
+
+@test "wallpaper: phone-maker wallpaper and theme pickers stay; Google's wallpaper app goes" {
+  moto_phone
+  printf '%s\n' com.motorola.wallpaper.picker com.android.wallpaper.livepicker com.sec.android.wallpapercropper2 \
+    com.google.android.apps.wallpaper >> "$P/packages"
+  ready
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.motorola.wallpaper.picker
+  run -1 inplan com.android.wallpaper.livepicker
+  run -1 inplan com.sec.android.wallpapercropper2
+  inplan com.google.android.apps.wallpaper
 }

@@ -10,16 +10,17 @@
 #   build.txt model.txt   build fingerprint and model at the starting state
 #   packages-before.txt   packages for user 0 at the starting state (never overwritten)
 #   system-before.txt disabled-before.txt
-#   plan.tsv              the last debloat plan: package<TAB>reason<TAB>system|user
-#   apks/<package>/       saved APKs of non-system apps in the plan (restore reinstalls them)
-#   inflight.tsv          the batch being removed right now (an interrupted run leaves it)
-#   removed.tsv           package<TAB>reason<TAB>was-disabled(0|1)<TAB>epoch: what undo restores
+#   plan.tsv              the last debloat plan: package<TAB>reason
+#   inflight.tsv          the batch being switched off right now (an interrupted run leaves it)
+#   removed.tsv           package<TAB>reason<TAB>was-disabled(0|1)<TAB>epoch<TAB>method: what
+#                         undo restores. method "disable" (pm enable undoes it); rows with
+#                         "uninstall" or no method are undone with install-existing
 #   keep.txt              packages brought back by name: later debloat runs leave them alone
 #   packages-after.txt    packages after the last debloat
 #
-# Removal is `pm uninstall -k --user 0`: the app is taken away for the phone's user but
-# stays on the system partition, so `cmd package install-existing` brings it back and a
-# factory reset restores everything.
+# The debloat NEVER uninstalls (the maintainer's way): every app in the plan is switched
+# off with `pm disable-user --user 0`. It stays on the phone, `pm enable` turns it back on,
+# and a factory reset restores everything.
 
 # --- Pinned sources (https only, checked by sha256 / commit) ---------------------------
 # UAD-NG package list (GPL-3.0, Universal Debloater Alliance), fetched at run time and
@@ -54,6 +55,8 @@ AND_PLUGINS_TSV=${XX_ANDROID_PLUGINS:-}
 AND_TEL_GUARD='ims|telephony|carrierconfig|emergency|iwlan|qualifiednetworks|\.stk|simapp|simtoolkit|cellbroadcast|dialer|incallui|\.phone($|\.)|\.server\.telecom|euicc'
 # Google-named parts of Android itself (module APKs, their overlays and resources): kept.
 AND_GOOGLE_SYSTEM='^com\.google\.(mainline\.|RilConfigService$|android\.(overlay\.|carrierlocation$|.*\.module$|.*\.resources$|.*\.rro|.*\.overlay$|.*modulemetadata$|ext\.|.*networkstack|.*captiveportallogin$|.*tethering|.*permissioncontroller$|.*packageinstaller$|.*documentsui$|.*adservices|.*sdksandbox|.*ondevicepersonalization|.*federatedcompute|.*rkpdapp$|.*healthconnect|.*safetycenter|.*appsearch|.*configinfrastructure|.*uwb|.*bluetooth$|.*media\.swcodec|.*providers\.media|.*mediaprovider|.*os\.statsd|.*sdkext|.*wifi\.|.*hotspot2|.*virtualmachine|.*art$|.*apex))'
+# Wallpaper, live wallpaper and theme pickers (kept unless they are Google's).
+AND_WALLPAPER_GUARD='wallpaper|livepicker|themepicker|wallpapercropper'
 AND_BATCH=25
 
 AND_SERIAL=""
@@ -388,7 +391,7 @@ _and_live_protect() {
   for fn in and_ime_pkgs:keyboard and_home_pkgs:"home screen" and_dialer_pkgs:"phone (dialer) app" and_sms_pkgs:"text messaging app" and_webview_pkg:"WebView" and_module_pkgs:"system modules" and_overlay_pkgs:"overlay packages"; do
     what="${fn#*:}"; fn="${fn%%:*}"
     if ! "$fn" >> "$out"; then
-      and_fail "Could not read which $what the phone uses, so nothing was removed (removing it could break the phone)." \
+      and_fail "Could not read which $what the phone uses, so nothing was switched off (switching it off could break the phone)." \
         "Keep the phone unlocked and plugged in, then run: ${XX_PREFIX} android --step debloat"
       return 1
     fi
@@ -409,7 +412,7 @@ and_build_plan() {
   and_uad_levels "$uad" > "$levels" || { rm -rf "$tmp"; return 1; }
   if ! and_pkgs > "$tmp/installed" || ! and_pkgs -d > "$tmp/disabled" || ! and_pkgs -s > "$tmp/system"; then
     rm -rf "$tmp"
-    and_fail "Could not read the phone's app lists, so nothing was removed." "Keep the phone unlocked and plugged in, then run: ${XX_PREFIX} android --step debloat"
+    and_fail "Could not read the phone's app lists, so nothing was switched off." "Keep the phone unlocked and plugged in, then run: ${XX_PREFIX} android --step debloat"
     return 1
   fi
   : > "$tmp/live"
@@ -442,15 +445,20 @@ and_build_plan() {
   # Name guard (belt and braces for emergency calling): a candidate whose name looks like
   # telephony stays unless telephony-allow.list names it.
   cut -f1 "$tmp/candidates" | grep -E "$AND_GOOGLE_SYSTEM" >> "$tmp/protected" || [ $? -eq 1 ]
+  # Wallpaper and theme pickers stay (without them the wallpaper cannot be changed), except
+  # Google's own, which go with everything Google.
+  cut -f1 "$tmp/candidates" | grep -E "$AND_WALLPAPER_GUARD" | grep -v '^com\.google\.' >> "$tmp/protected" || [ $? -eq 1 ]
   cut -f1 "$tmp/candidates" | grep -E "$AND_TEL_GUARD" | grep -vxFf <(_and_list_file "$conf/telephony-allow.list" | awk '{ print $1 }') >> "$tmp/protected" || [ $? -eq 1 ]
   # Choose, then drop (until nothing changes) every candidate UAD-NG says is needed by a
   # package that stays on the phone.
-  if ! awk -F'\t' -v P="$tmp/protected" -v I="$tmp/installed" -v L="$levels" -v S="$tmp/system" \
-      -v K="$tmp/kept" -v D="$tmp/dropped" '
+  # Packages that are already switched off need nothing (and must not be turned back on
+  # by --restore), so they are not in the plan.
+  if ! awk -F'\t' -v P="$tmp/protected" -v I="$tmp/installed" -v L="$levels" -v X="$tmp/disabled" \
+      -v K="$tmp/kept" -v D="$tmp/dropped" -v O="$tmp/off" '
     BEGIN {
       while ((getline l < P) > 0) prot[l] = 1
       while ((getline l < I) > 0) inst[l] = 1
-      while ((getline l < S) > 0) sys[l] = 1
+      while ((getline l < X) > 0) off[l] = 1
       while ((getline l < L) > 0) { split(l, f, "\t"); if (f[3] != "") need[f[1]] = f[3] }
     }
     ($1 in inst) && !($1 in seen) { seen[$1] = 1; if ($1 in prot) kept++; else { plan[$1] = $2; order[++n] = $1 } }
@@ -468,8 +476,10 @@ and_build_plan() {
           }
         }
       }
-      for (i = 1; i <= n; i++) { p = order[i]; if (p in plan) print p "\t" plan[p] "\t" ((p in sys) ? "system" : "user") }
+      noff = 0
+      for (i = 1; i <= n; i++) { p = order[i]; if (!(p in plan)) continue; if (p in off) { noff++; continue }; print p "\t" plan[p] }
       print kept + 0 > K
+      print noff + 0 > O
     }' "$tmp/candidates" | LC_ALL=C sort -t$'\t' -k2,2 -k1,1 > "$AND_DIR/plan.tsv.tmp"; then
     rm -rf "$tmp" "$AND_DIR/plan.tsv.tmp"; log_error "Could not save the plan in $AND_DIR. Check free disk space."; return 1
   fi
@@ -477,6 +487,7 @@ and_build_plan() {
     rm -rf "$tmp"; log_error "Could not save the plan in $AND_DIR. Check permissions on that folder."; return 1
   }
   AND_PLAN_KEPT="$(cat "$tmp/kept")"
+  AND_PLAN_OFF="$(cat "$tmp/off")"
   if [ -s "$tmp/dropped" ]; then
     while IFS= read -r l; do log_info "Kept (UAD-NG dependency): $l"; done < "$tmp/dropped"
   fi
@@ -493,97 +504,60 @@ _and_tsv_drop() {
   fi
 }
 
-# and_backup_user_apps: for every plan row that is not a system app (removing it for user 0
-# deletes it for good on a one-user phone), copy its APK files to $AND_DIR/apks/<pkg>/ so
-# restore can reinstall it. Prints the packages whose APKs could NOT be saved.
-and_backup_user_apps() {
-  local pkg reason kind out path d ok
-  while IFS=$'\t' read -r pkg reason kind; do
-    [ "$kind" = user ] || continue
-    and_valid_pkg "$pkg" || continue
-    d="$AND_DIR/apks/$pkg"
-    ok=1
-    # Start empty: old split APKs from an earlier version would break install-multiple.
-    if ! rm -rf "$d" || ! mkdir -p "$d"; then
-      log_error "Could not write $d."
-      return 1
-    fi
-    if out="$(and_sh "pm path $pkg")"; then
-      while IFS= read -r path; do
-        path="${path#package:}"
-        [ -n "$path" ] || continue
-        if [[ ! "$path" =~ ^/[A-Za-z0-9._~/=+-]+\.apk$ ]]; then ok=0; break; fi
-        adb -s "$AND_SERIAL" pull "$path" "$d/" < /dev/null >> "$XX_LOG_FILE" 2>&1 || { ok=0; break; }
-      done <<< "$out"
-      compgen -G "$d/*.apk" >/dev/null || ok=0
-    else
-      ok=0
-    fi
-    if [ "$ok" = 1 ]; then
-      log_info "Saved the APK of $pkg in $d"
-    else
-      rm -rf "$d"
-      printf '%s\n' "$pkg"
-    fi
-  done < "$AND_DIR/plan.tsv"
-}
-
-# and_apply_plan: remove every package in plan.tsv, in batches of AND_BATCH, one adb
-# shell per batch. After each batch the app list is read again: whatever is gone is
-# recorded in removed.tsv, whatever the phone refused is listed. rc 1 (step not done) when
-# the connection dropped; when even the app list cannot be read, inflight.tsv is kept so
-# --restore --all still covers that batch.
+# and_apply_plan: switch off every package in plan.tsv (`pm disable-user --user 0`), in
+# batches of AND_BATCH, one adb shell per batch. After each batch the phone's list of
+# disabled apps is read again: what is off is recorded in removed.tsv; what the phone
+# refused is "kept by the phone" (normal for some system parts; the run carries on).
+# rc 1 (step not done) when the connection dropped; when even the list cannot be read,
+# inflight.tsv is kept so --restore --all still covers that batch.
 and_apply_plan() {
   local plan="$AND_DIR/plan.tsv" removed="$AND_DIR/removed.tsv" inflight="$AND_DIR/inflight.tsv"
   local -a batch=() reasons=()
-  local pkg reason n=0 total ok=0 failed=0
+  local pkg reason total ok=0 failed=0 row off_now
   total="$(grep -c . "$plan" || [ $? -eq 1 ])"
   touch "$removed" || { log_error "Could not write $removed. Check free disk space."; return 1; }
   # A run that lost the phone left its batch in inflight.tsv: record what of it is really
-  # gone before the next batch overwrites the file, so --restore --all still covers it.
+  # off before the next batch overwrites the file, so --restore --all still covers it.
   if [ -s "$inflight" ]; then
-    local before_now
-    before_now="$(and_pkgs)" || { log_error "Could not read the phone's app list to settle the interrupted batch."; return 1; }
-    local row
+    off_now="$(and_pkgs -d)" || { log_error "Could not read the phone's app list to settle the interrupted batch."; return 1; }
     while IFS= read -r row; do
       pkg="${row%%$'\t'*}"
       and_valid_pkg "$pkg" || continue
-      printf '%s\n' "$before_now" | grep -qxF -- "$pkg" && continue
+      printf '%s\n' "$off_now" | grep -qxF -- "$pkg" || continue
       printf '%s\n' "$row" >> "$removed" || return 1
     done < "$inflight"
     rm -f "$inflight" || return 1
   fi
   AND_FAILED_PKGS=""
   _and_run_batch() {
-    local cmd="" out p was i line cur shrc=0 now
+    local cmd="" out p i line cur shrc=0 now
     local -A said=()
     [ "${#batch[@]}" -gt 0 ] || return 0
     : > "$inflight" || return 1
     for i in "${!batch[@]}"; do
       p="${batch[$i]}"
-      was=0; grep -qxF -- "$p" "$AND_DIR/.disabled-now" && was=1
-      printf '%s\t%s\t%s\t%s\n' "$p" "${reasons[$i]}" "$was" "$(date +%s)" >> "$inflight" || return 1
-      cmd+="${cmd:+; }echo amrron-pkg:$p; pm uninstall -k --user 0 $p"
+      printf '%s\t%s\t0\t%s\tdisable\n' "$p" "${reasons[$i]}" "$(date +%s)" >> "$inflight" || return 1
+      cmd+="${cmd:+; }echo amrron-pkg:$p; pm disable-user --user 0 $p"
     done
     out="$(and_sh "$cmd")" || shrc=$?
     cur=""
     while IFS= read -r line; do
       case "$line" in
         amrron-pkg:*) cur="${line#amrron-pkg:}" ;;
-        Success*|Failure*) [ -z "$cur" ] || said[$cur]="$line"; cur="" ;;
+        *) [ -z "$cur" ] || [ -z "$line" ] || said[$cur]="$line" ;;
       esac
     done <<< "$out"
-    # What is really gone decides, not what the output said.
-    if ! now="$(and_pkgs)"; then
+    # What is really off decides, not what the output said.
+    if ! now="$(and_pkgs -d)"; then
       AND_STOP="lost"
       return 1   # inflight.tsv stays: --restore --all covers this batch
     fi
     for p in "${batch[@]}"; do
-      if ! printf '%s\n' "$now" | grep -qxF -- "$p"; then
+      if printf '%s\n' "$now" | grep -qxF -- "$p"; then
         awk -F'\t' -v p="$p" '$1 == p' "$inflight" >> "$removed" || return 1
         ok=$((ok + 1))
-      elif [[ "${said[$p]:-}" == Failure* ]]; then
-        log_info "Not removed: $p (${said[$p]})"
+      elif [ "$shrc" -ne 255 ]; then
+        log_info "Kept by the phone: $p (${said[$p]:-no answer})"
         AND_FAILED_PKGS+="$p "
         failed=$((failed + 1))
       fi
@@ -597,31 +571,20 @@ and_apply_plan() {
   AND_STOP=""
   while IFS=$'\t' read -r pkg reason _; do
     and_valid_pkg "$pkg" || { log_warn "Skipping '$pkg': not a valid package name."; continue; }
-    batch+=("$pkg"); reasons+=("$reason"); n=$((n + 1))
+    batch+=("$pkg"); reasons+=("$reason")
     if [ "${#batch[@]}" -ge "$AND_BATCH" ]; then _and_run_batch || break; fi
   done < "$plan"
   [ -n "$AND_STOP" ] || _and_run_batch || true  # allow-fail: AND_STOP records why it stopped
   AND_APPLY_OK="$ok"; AND_APPLY_FAILED="$failed"
   [ -z "$AND_STOP" ] || return 1
-  and_pkgs > "$AND_DIR/packages-after.txt" || log_warn "Could not save the app list after removal."
+  and_pkgs -d > "$AND_DIR/packages-after.txt" || log_warn "Could not save the list of switched-off apps."
 }
 
-# _and_reinstall_saved <package>: install the APKs saved by and_backup_user_apps.
-_and_reinstall_saved() {
-  local d="$AND_DIR/apks/$1" out
-  local -a apks=()
-  [ -d "$d" ] || return 1
-  mapfile -t apks < <(find "$d" -maxdepth 1 -type f -name '*.apk' | sort)
-  [ "${#apks[@]}" -gt 0 ] || return 1
-  out="$(adb -s "$AND_SERIAL" install-multiple -r "${apks[@]}" < /dev/null 2>&1)" || { log_info "install-multiple: $out"; return 1; }
-  [[ "$out" == *Success* ]]
-}
-
-# and_restore <--all | package...>: bring removed packages back (install-existing, or the
-# saved APKs for non-system apps), then put back a disabled state the package had before.
-# Rows that came back leave removed.tsv.
+# and_restore <--all | package...>: undo each row by its method: "disable" -> pm enable;
+# "uninstall" or none (older records) -> install-existing, then put back a disabled state the
+# package had before. Rows that came back leave removed.tsv.
 and_restore() {
-  local removed="$AND_DIR/removed.tsv" inflight="$AND_DIR/inflight.tsv" p reason was rc=0 out line now=""
+  local removed="$AND_DIR/removed.tsv" inflight="$AND_DIR/inflight.tsv" p reason was method rc=0 out line now="" off="" good
   local -a rows=()
   if [ "$1" = --all ]; then
     # An interrupted removal left its batch here: bring those back too.
@@ -637,8 +600,8 @@ and_restore() {
       if [ -f "$removed" ] && awk -F'\t' -v p="$p" '$1 == p { f = 1 } END { exit !f }' "$removed"; then
         rows+=("$(awk -F'\t' -v p="$p" '$1 == p { print; exit }' "$removed")")
       else
-        ui_note "$p was not removed by ${XX_PREFIX} android on this phone; trying to bring it back anyway."
-        rows+=("$p"$'\t'"by hand"$'\t'0$'\t'0)
+        ui_note "$p was not switched off by ${XX_PREFIX} android on this phone; trying to bring it back anyway."
+        rows+=("$p"$'\t'"by hand"$'\t'0$'\t'0$'\t'any)
       fi
     done
   fi
@@ -650,16 +613,32 @@ and_restore() {
     log_warn "The phone's firmware changed since the starting state was saved. Restoring anyway; an app the update dropped cannot come back."
   fi
   now="$(and_pkgs)" || now=""
+  off="$(and_pkgs -d)" || off=""
   for line in "${rows[@]}"; do
-    IFS=$'\t' read -r p reason was _ <<< "$line"
+    IFS=$'\t' read -r p reason was _ method <<< "$line"
     and_valid_pkg "$p" || { log_warn "Skipping '$p': not a valid package name."; continue; }
-    if [ -n "$now" ] && printf '%s\n' "$now" | grep -qxF -- "$p"; then
-      _and_tsv_drop "$removed" "$p" || return 1
-      log_info "$p is already on the phone; nothing to restore."
-      continue
+    if [ "$method" = any ]; then
+      if [ -n "$now" ] && printf '%s\n' "$now" | grep -qxF -- "$p"; then method=disable; else method=uninstall; fi
     fi
-    out="$(and_sh "cmd package install-existing --user 0 $p")" || true  # allow-fail: judged by the output below
-    if [[ "$out" == *"installed for user"* ]] || _and_reinstall_saved "$p"; then
+    if [ "$method" = disable ]; then
+      if [ -n "$now" ] && printf '%s\n' "$now" | grep -qxF -- "$p" && ! printf '%s\n' "$off" | grep -qxF -- "$p"; then
+        _and_tsv_drop "$removed" "$p" || return 1
+        log_info "$p is already on; nothing to restore."
+        continue
+      fi
+      out="$(and_sh "pm enable --user 0 $p")" || true  # allow-fail: judged by the output below
+      good=0; [[ "$out" == *"new state: enabled"* ]] && good=1
+      was=0   # a package that was already off was never in the plan
+    else
+      if [ -n "$now" ] && printf '%s\n' "$now" | grep -qxF -- "$p"; then
+        _and_tsv_drop "$removed" "$p" || return 1
+        log_info "$p is already on the phone; nothing to restore."
+        continue
+      fi
+      out="$(and_sh "cmd package install-existing --user 0 $p")" || true  # allow-fail: judged by the output below
+      good=0; [[ "$out" == *"installed for user"* ]] && good=1
+    fi
+    if [ "$good" = 1 ]; then
       if [ "$was" = 1 ]; then
         and_sh "pm disable-user --user 0 $p" >/dev/null || log_warn "$p is back but could not be disabled again as it was before."
       fi

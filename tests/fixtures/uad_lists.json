@@ -466,5 +466,29 @@
     "neededBy": [],
     "labels": [],
     "removal": "Expert"
+  },
+  "com.motorola.wallpaper.picker": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.android.wallpaper.livepicker": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.sec.android.wallpapercropper2": {
+    "list": "Misc",
+    "description": "d",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
   }
 }

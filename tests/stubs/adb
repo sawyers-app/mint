@@ -23,12 +23,11 @@
 #   apkmap     "<apk basename><TAB><package>" lines: which package `adb install` adds
 #   apexpkgs   packages `pm list packages -f` shows inside /apex/ (system modules)
 #   atakver    versionName `dumpsys package com.atakmap.app.civ` reports
-# Env: ADB_STUB_FAIL_PKGS (space list): pm uninstall -k fails for them.
+# Env: ADB_STUB_FAIL_PKGS (space list): pm uninstall -k and pm disable-user fail for them.
 #      ADB_STUB_FAIL_CMD=<glob>: an `adb shell` whose command line matches fails (exit 255).
 #      ADB_STUB_BATCH_DIE_AFTER=n: an `adb shell` batch dies (exit 255) right after the n-th
-#        `pm uninstall -k` has removed its package, before printing Success for it.
+#        `pm uninstall -k` / `pm disable-user` took effect, before printing its answer.
 #      ADB_STUB_GO_OFFLINE=1: with BATCH_DIE_AFTER, every later `adb shell` fails too.
-#      ADB_STUB_PULL_FAIL=1: adb pull fails.
 #      ADB_STUB_DPC_STUCK=1: clear-device-owner leaves the policy file as it is.
 #      ADB_STUB_INSTALL_FAIL=1: adb install prints a failure and exits 1.
 #      ADB_STUB_USERS: text for `pm list users` (default: one user 0).
@@ -88,9 +87,6 @@ one() {  # one shell command, as a word list
       if [ -f "$P/overlays" ]; then sed 's/^/[x] /' "$P/overlays"
       else printf 'android\n[x] com.android.internal.display.cutout.emulation.corner\n'; fi ;;
     "pm list users") printf '%b\n' "${ADB_STUB_USERS:-Users:\n\tUserInfo{0:Owner:c13} running}" ;;
-    "pm path "*)
-      has packages "$3" || return 1
-      printf 'package:/data/app/~~x/%s-1/base.apk\n' "$3" ;;
     "pm uninstall -k --user 0 "*)
       p="$6"
       case " ${ADB_STUB_FAIL_PKGS:-} " in *" $p "*) echo "Failure [DELETE_FAILED_INTERNAL_ERROR]"; return 1 ;; esac
@@ -111,7 +107,21 @@ one() {  # one shell command, as a word list
       p="$6"
       if has removed "$p"; then del removed "$p"; add packages "$p"; echo "Package $p installed for user: 0"
       else echo "android.content.pm.PackageManager\$NameNotFoundException: Package $p doesn't exist"; return 1; fi ;;
-    "pm disable-user --user 0 "*) add disabled "$5"; echo "Package $5 new state: disabled-user" ;;
+    "pm disable-user --user 0 "*)
+      p="$5"
+      case " ${ADB_STUB_FAIL_PKGS:-} " in *" $p "*) echo "Error: java.lang.IllegalArgumentException: Cannot disable a protected package: $p"; return 1 ;; esac
+      has packages "$p" || { echo "Error: java.lang.IllegalArgumentException: Unknown package: $p"; return 1; }
+      add disabled "$p"
+      uninstalls=$((uninstalls + 1))
+      if [ -n "${ADB_STUB_BATCH_DIE_AFTER:-}" ] && [ "$uninstalls" -ge "$ADB_STUB_BATCH_DIE_AFTER" ]; then
+        [ "${ADB_STUB_GO_OFFLINE:-}" != 1 ] || touch "$P/offline"
+        echo "error: closed" >&2; exit 255
+      fi
+      echo "Package $p new state: disabled-user" ;;
+    "pm enable --user 0 "*)
+      p="$5"
+      has packages "$p" || { echo "Error: java.lang.IllegalArgumentException: Unknown package: $p"; return 1; }
+      del disabled "$p"; echo "Package $p new state: enabled" ;;
     "settings get "*) p="$(setting "$3" "$4")"; printf '%s\n' "${p:-null}" ;;
     "settings put "*) ;;
     "ime list -s")
@@ -157,16 +167,6 @@ case "$cmd" in
     pkg="$(awk -F'\t' -v b="${f##*/}" '$1 == b { print $2; exit }' "$P/apkmap" 2>/dev/null)"
     [ -n "$pkg" ] && add packages "$pkg"
     echo "Performing Streamed Install"; echo Success ;;
-  install-multiple)
-    # the pulled APKs sit in <phone dir>/apks/<package>/: the folder name is the package
-    f="${*: -1}"; pkg="$(basename "$(dirname "$f")")"
-    add packages "$pkg"
-    echo Success ;;
-  pull)
-    [ "${ADB_STUB_PULL_FAIL:-}" != 1 ] || { echo "adb: error: failed to stat remote object '$1'" >&2; exit 1; }
-    printf '%s\n' "$1" >> "$P/pulled"
-    if [ -d "$2" ]; then printf 'apk\n' > "$2/${1##*/}"; else printf 'apk\n' > "$2"; fi
-    echo "$1: 1 file pulled, 0 skipped." ;;
   push)
     [ -e "$1" ] || { echo "adb: error: cannot stat '$1': No such file or directory" >&2; exit 1; }
     printf '%s\n' "$2" >> "$P/pushed"
