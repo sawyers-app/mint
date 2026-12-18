@@ -268,6 +268,11 @@ _runner_sudo_stop() {
   wait "$pid" 2>/dev/null || log_info "Stopped the sudo refresher."
 }
 
+# run_sudo_hold / run_sudo_release: the same password-once keep-alive as run_install,
+# for other long sudo jobs (the Linux Mint update). rc 1 = password refused (said why).
+run_sudo_hold() { _runner_sudo_start; }
+run_sudo_release() { _runner_sudo_stop; }
+
 # _runner_collect_notes: keep the jobs' notes (once each) before the temp dir goes.
 _runner_collect_notes() {
   local line n

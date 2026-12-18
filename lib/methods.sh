@@ -93,14 +93,22 @@ _m_is_net_error() {
 
 _M_NET_FIX="Check your internet connection (open a web page to test it), then retry."
 
-# _m_apt_sudo <args...>: run `sudo <args>` through run_logged; on failure classify
-# the new log lines (lock / interrupted dpkg / network / unknown package / other) and fail.
+# _m_apt_sudo <args...>: run `sudo LC_ALL=C <args>` through run_logged; on failure
+# classify the new log lines (lock / interrupted dpkg / network / unknown package /
+# other) and fail. LC_ALL=C keeps apt's messages in English on any system language,
+# which the classification needs.
 _m_apt_sudo() {
-  local before rc=0 out
+  local before rc=0
   before="$(_m_log_size)"
-  run_logged sudo "$@" || rc=$?
+  run_logged sudo LC_ALL=C "$@" || rc=$?
   [ "$rc" -ne 0 ] || return 0
-  out="$(_m_log_since "$before")"
+  _m_apt_fail "$(_m_log_since "$before")" "apt exit code $rc"
+}
+
+# _m_apt_fail <apt output> <what failed, e.g. "apt exit code 100">: classify the
+# output and method_fail with that class. Always returns 1.
+_m_apt_fail() {
+  local out="$1" what="$2"
   if [[ "$out" == *"Could not get lock"* ]]; then
     method_fail apt_lock "Another program is using the package system (apt is locked). Close Software Manager or Update Manager, wait a minute, then run the installer again."
   elif [[ "$out" == *"dpkg was interrupted"* ]]; then
@@ -110,7 +118,7 @@ _m_apt_sudo() {
   elif [[ "$out" == *"Unable to locate package"* ]]; then
     method_fail unsupported "Linux Mint could not find a package this app needs. It may not exist for your Mint release; skip it for now, or run 'sudo apt-get update' and retry."
   else
-    method_fail dependency "The package manager could not finish (apt exit code $rc). Run 'sudo apt-get install -f' and retry; details are in the log (latest.log)."
+    method_fail dependency "The package manager could not finish ($what). Run 'sudo apt-get install -f' and retry; details are in the log (latest.log)."
   fi
 }
 

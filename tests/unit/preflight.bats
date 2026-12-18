@@ -275,6 +275,12 @@ setup() {
   assert_output --partial "$XX_LOG_FILE"
 }
 
+@test "preflight_run: the dpkg repair runs with LC_ALL=C" {
+  export DPKG_STUB_AUDIT="half configured" DPKG_STUB_FIXABLE=1
+  run preflight_run <<< "y"
+  grep -qx 'sudo LC_ALL=C dpkg --configure -a' "$STUB_LOG"
+}
+
 @test "preflight_run: XX_YES=1 never auto-runs dpkg --configure" {
   export DPKG_STUB_AUDIT="half configured" DPKG_STUB_FIXABLE=1 XX_YES=1
   run preflight_run

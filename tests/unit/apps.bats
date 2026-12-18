@@ -612,7 +612,7 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
   DPKG_STUB_INSTALLED="" method_install protonmail
   [ "$(cat "$XX_STATE_DIR/pkgs/protonmail")" = proton-mail ]
   DPKG_STUB_INSTALLED="proton-mail" method_remove protonmail
-  grep -qx 'sudo apt-get remove -y proton-mail' "$STUB_LOG"
+  grep -qx 'sudo LC_ALL=C apt-get remove -y proton-mail' "$STUB_LOG"
 }
 
 @test "protonmail with a wrong SHA-512 is class checksum and installs nothing" {

@@ -64,6 +64,30 @@ setup() {
   assert_failure 1
 }
 
+@test "plain ui_confirm --default-yes: Enter and y return 0, n returns 1, end of input cancels" {
+  run --separate-stderr ui_confirm "Sure?" --default-yes <<< ""
+  assert_success
+  [[ "$stderr" == *"Sure? [Y/n]"* ]]
+  run ui_confirm "Sure?" --default-yes <<< "y"
+  assert_success
+  run ui_confirm "Sure?" --default-yes <<< "n"
+  assert_failure 1
+  run ui_confirm "Sure?" --default-yes < /dev/null
+  assert_failure 1
+}
+
+@test "gum backend: ui_confirm without --default-yes defaults to No (--default=false)" {
+  XX_UI=gum run ui_confirm "Sure?"
+  assert_success
+  grep -qx 'gum confirm --default=false Sure?' "$STUB_LOG"
+}
+
+@test "gum backend: ui_confirm --default-yes passes --default=true to gum confirm" {
+  XX_UI=gum run ui_confirm "Sure?" --default-yes
+  assert_success
+  grep -qx 'gum confirm --default=true Sure?' "$STUB_LOG"
+}
+
 @test "plain ui_input returns typed text, default on blank" {
   run --separate-stderr ui_input "Call" <<< "W1AW"
   assert_output "W1AW"

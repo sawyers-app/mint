@@ -19,6 +19,9 @@ What the one line below does: it makes sure `git` is installed, downloads this
 project into `~/.local/share/amrron/src`, adds one command, `amrron`, to
 `~/.local/bin`, and starts `amrron setup`. Run it again any time to update. It never
 needs to be run as root; it asks for your password only when a step needs it.
+The first time, `amrron setup` offers to bring Linux Mint up to date before it
+installs anything (recommended; it uses Mint's own updater, or run it any time with
+`amrron setup --upgrade`).
 
 Want to read the script first? Good idea: open the address in the command in your
 browser before you run it.

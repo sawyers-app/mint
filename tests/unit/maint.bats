@@ -8,7 +8,7 @@ setup() {
   source "$REPO_ROOT/lib/brand.sh"
   source "$REPO_ROOT/lib/core.sh"
   local _lib
-  for _lib in ui state journal download catalog methods preflight runner identity template radio modes harden; do
+  for _lib in ui state journal download catalog methods preflight runner upgrade identity template radio modes harden; do
     source "$REPO_ROOT/lib/$_lib.sh"
   done
   xx_paths_init
@@ -186,6 +186,31 @@ write_radio_conf() { # extra lines…
   printf 'idle\n' > "$XX_STATE_DIR/mode"
   run -0 cmd_main
   [[ "$output" != *"Mode "* ]]
+}
+
+@test "doctor: waiting system updates are an info line that does not change the exit code" {
+  load_cmd doctor
+  write_radio_conf
+  export APT_STUB_SIM_OUT="$(printf 'Inst a [1] (2 x)\nInst b [1] (2 x)\nInst c [1] (2 x)\nConf a (2 x)')"
+  run -0 cmd_main
+  [[ "$output" == *'• 3 system updates waiting — run `amrron setup --upgrade` or use Update Manager'* ]]
+  grep -q '^apt-get -s dist-upgrade' "$STUB_LOG"
+  run -1 grep -q '^sudo ' "$STUB_LOG"
+  # a real problem still fails, with the line shown
+  state_set wsjtx float apt ok
+  DPKG_STUB_INSTALLED="" run -1 cmd_main
+  [[ "$output" == *"3 system updates waiting"* ]]
+  APT_STUB_SIM_OUT='Inst a [1] (2 x)' run -0 cmd_main
+  [[ "$output" == *"1 system update waiting"* ]]
+}
+
+@test "doctor: no waiting updates, or a count that can't be read, prints nothing about updates" {
+  load_cmd doctor
+  write_radio_conf
+  APT_STUB_SIM_OUT="" run -0 cmd_main
+  [[ "$output" != *"updates waiting"* ]]
+  APT_STUB_SIM_OUT="Inst a [1] (2 x)" APT_STUB_SIM_RC=100 run -0 cmd_main
+  [[ "$output" != *"waiting"* ]]
 }
 
 @test "doctor: active mode units are checked, an inactive one fails" {
@@ -493,7 +518,7 @@ C
   grep -q '^RUN_INSTALL js8call$' "$STUB_LOG"
   run -1 grep -q 'RUN_INSTALL.*olddeb' "$STUB_LOG"
   grep -q '^flatpak update --user -y' "$STUB_LOG"
-  grep -q '^sudo apt-get update' "$STUB_LOG"
+  grep -q '^sudo LC_ALL=C apt-get update' "$STUB_LOG"
   grep -q "^sudo .*apt-get install .*--only-upgrade.* repoapp" "$STUB_LOG"
 }
 

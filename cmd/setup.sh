@@ -2,7 +2,8 @@
 # summary: Install radio apps: a guided menu, Easy Install, or apps by name
 # Sourced by bin/dispatch (amrron setup); defines cmd_main.
 #
-# Flow: preflight checks → your callsign/grid (first run only) → the core apps
+# Flow: preflight checks → your callsign/grid (first run only) → the offer to bring
+# Linux Mint up to date (first run; --upgrade) → the core apps
 # (gum first, so the menus switch from plain text to gum) → the main menu, or
 # straight to the job given by --easy / --only / --category / --remove.
 
@@ -14,16 +15,21 @@ Usage: ${XX_PREFIX} setup [options]
   --only <id,id…>       install just these apps (plus anything they need)
   --category <name>     choose apps from one category (with --yes: install all of them)
   --remove <id,id…>     remove these apps
-  --yes                 ask no questions (VARA and radio setup are skipped; run them later)
+  --upgrade             bring Linux Mint up to date first (with Mint's own updater);
+                        on its own, it only updates the system
+  --yes                 ask no questions (VARA, radio setup and the system update are
+                        skipped; add --upgrade to update)
   --force               keep going on a system this installer is not tested on
   --reinstall           install the chosen apps again even if they are already current
 Examples:
   ${XX_PREFIX} setup                      the guided menu (start here)
   ${XX_PREFIX} setup --only js8call,wsjtx
+  ${XX_PREFIX} setup --upgrade            just bring Linux Mint up to date
 U
 }
 
 _SETUP_REINSTALL=0
+_SETUP_UPGRADE=0
 
 _SETUP_MENU=(
   "Easy Install (Recommended) — the usual radio apps, all at once"
@@ -298,6 +304,180 @@ _setup_identity() {
   _setup_winlink_password
 }
 
+# --------------------------------------------------------------- Linux Mint update
+
+_SETUP_UPG_WEEK=604800
+_SETUP_UPG_PENDING=""
+
+# _setup_upgrade_should_offer: 0 when the update offer should be shown. First run:
+# always. Declined once: never again (doctor still counts waiting updates). Accepted
+# before: only when updates are waiting and the last update was over a week ago.
+_setup_upgrade_should_offer() {
+  local d word t now n
+  _SETUP_UPG_PENDING=""
+  d="$(upgrade_decision)"
+  [ -n "$d" ] || return 0
+  read -r word t <<< "$d"
+  [ "$word" = accepted ] || return 1
+  now="$(date +%s)"
+  [ $((now - t)) -ge "$_SETUP_UPG_WEEK" ] || return 1
+  n="$(upgrade_pending_count)" || return 1
+  [ "$n" -gt 0 ] || return 1
+  _SETUP_UPG_PENDING="$n"
+}
+
+# _setup_upgrade_ask: 0 = yes, update now. No is recorded so it is not asked again.
+_setup_upgrade_ask() {
+  local rc=0 n="$_SETUP_UPG_PENDING" why="installing on an up-to-date system avoids confusing failures."
+  printf '\n'
+  # The count comes from apt's cached lists, which may be old: a 0 is not trusted.
+  [ -n "$n" ] || n="$(upgrade_pending_count)" || n=""
+  case "$n" in
+    ''|0|*[!0-9]*) ui_note "Linux Mint may have updates waiting; $why" ;;
+    1) ui_note "1 update is waiting for Linux Mint; $why" ;;
+    *) ui_note "$n updates are waiting for Linux Mint; $why" ;;
+  esac
+  ui_confirm "Bring Linux Mint up to date first? (recommended, about 10–30 minutes)" --default-yes || rc=$?
+  [ "$rc" -ne 0 ] || return 0
+  [ "$rc" -ne 1 ] || upgrade_decision_set declined
+  ui_note "Skipped. Update any time with: $XX_PREFIX setup --upgrade (or use Update Manager)."
+  return 1
+}
+
+# _setup_upgrade_job <dir>: upgrade_system with its failure class and message, and
+# what is still waiting, in <dir>.
+# The saved terminal fds are closed in it, so services the update starts can't hold them.
+_setup_upgrade_job() {
+  ( exec {_SETUP_UPG_OUT}>&- {_SETUP_UPG_ERR}>&-
+    XX_FAIL_FILE="$1/fail" XX_UPGRADE_INFO="$1/info" upgrade_system )
+}
+
+# _setup_upgrade_failed <class> <only> [<message> <fix>]: say what went wrong and how
+# to fix it (in the given words, else the class's); offer the dpkg repair; then carry
+# on (rc 0) or stop (rc 3). --yes and --upgrade on its own stop.
+_setup_upgrade_failed() {
+  local class="$1" only="$2" why fix
+  case "$class" in
+    network)
+      why="the update server could not be reached"
+      fix="Check your internet connection (open a web page to test it)." ;;
+    apt_lock)
+      why="another program is using the package system"
+      fix="Wait for Update Manager (or the other installer) to finish. Do not delete lock files." ;;
+    dpkg_interrupted)
+      why="a software install was interrupted and left the package system unfinished"
+      fix="sudo dpkg --configure -a" ;;
+    *)
+      why="the package manager reported an error"
+      fix="Open Update Manager to see what is wrong (details: $XX_PREFIX log)." ;;
+  esac
+  if [ $# -ge 4 ]; then
+    ui_fail "Linux Mint was not updated: $3"
+    fix="$4"
+  else
+    ui_fail "Linux Mint could not be brought up to date: $why."
+  fi
+  printf '    Fix: %s\n' "$fix" >&2
+  # The same repair offer as the preflight check (under --yes it only says what to run).
+  if [ "$class" = dpkg_interrupted ] && ! _pf_repair_dpkg && [ "${XX_YES:-}" != 1 ]; then
+    ui_note "The package system still needs repairing: ${PF_MSG:-run 'sudo dpkg --configure -a' in a terminal.}"
+  fi
+  if [ "$only" = 0 ] && [ "${XX_YES:-}" != 1 ] \
+      && ui_confirm "Continue installing your radio apps anyway? (No stops here so you can fix this first.)"; then
+    ui_note "Carrying on without the update. Update later with: $XX_PREFIX setup --upgrade"
+    return 0
+  fi
+  printf '    Retry: %s setup --upgrade\n' "$XX_PREFIX" >&2
+  return 3
+}
+
+# _setup_upgrade_run <only>: update Linux Mint now. rc 0 = carry on with the installs,
+# 10 = stop with exit 0 (a restart is needed, or --upgrade on its own is done),
+# 3 = failed and stopping.
+_SETUP_UPG_TMP=""
+_SETUP_UPG_OUT=""  # the terminal's stdout/stderr, saved for the INT handler
+_SETUP_UPG_ERR=""
+
+# _setup_upgrade_on_int: Ctrl+C during the update (the INT trap of _setup_upgrade_run).
+# Stop the sudo refresher, remove the temp folder, say what to do, exit 130. It can run
+# inside run_logged's redirect to the log, so it writes to the saved terminal fds.
+_setup_upgrade_on_int() {
+  trap - INT
+  {
+    run_sudo_release
+    [ -z "$_SETUP_UPG_TMP" ] || rm -rf "$_SETUP_UPG_TMP" || log_warn "Could not delete the temporary folder $_SETUP_UPG_TMP."
+    log_info "System update interrupted (Ctrl+C)."
+    printf '\n' >&2
+    # shellcheck disable=SC2016  # the backticks are shown to the user, not run
+    ui_fail "$(printf 'The update was stopped part-way. Don'"'"'t turn the computer off; run `%s setup --upgrade` (it will offer to repair the package system).' "$XX_PREFIX")"
+  } 1>&"$_SETUP_UPG_OUT" 2>&"$_SETUP_UPG_ERR"
+  exit 130
+}
+
+_setup_upgrade_run() {
+  local only="$1" tmp rc=0 class="" left="" refresh=0 saved_trap
+  # Update Manager may have started on its own since the preflight checks.
+  if ! pf_apt_lock; then
+    _setup_upgrade_failed lock_check "$only" "$PF_MSG" "$PF_FIX"
+    return
+  fi
+  if ! run_sudo_hold; then
+    printf '    Retry: %s setup --upgrade\n' "$XX_PREFIX" >&2
+    return 3
+  fi
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/${XX_PREFIX}-upgrade.XXXXXX")" || {
+    run_sudo_release
+    ui_fail "Could not create a temporary folder, so Linux Mint was not updated. Check free disk space and retry."
+    return 3
+  }
+  ui_note "This can take 10–30 minutes. The details go to the log ($XX_PREFIX log)."
+  _SETUP_UPG_TMP="$tmp"
+  exec {_SETUP_UPG_OUT}>&1 {_SETUP_UPG_ERR}>&2
+  saved_trap="$(trap -p INT)"
+  trap _setup_upgrade_on_int INT
+  ui_spin "Bringing Linux Mint up to date…" run_logged _setup_upgrade_job "$tmp" || rc=$?
+  trap - INT
+  [ -z "$saved_trap" ] || eval "$saved_trap"
+  exec {_SETUP_UPG_OUT}>&- {_SETUP_UPG_ERR}>&-
+  _SETUP_UPG_TMP=""
+  run_sudo_release
+  [ ! -s "$tmp/fail" ] || class="$(head -n 1 "$tmp/fail")"
+  if [ -s "$tmp/info" ]; then
+    left="$(sed -n 's/^left \([0-9][0-9]*\)$/\1/p' "$tmp/info" | tail -n 1)"
+    ! grep -qx refresh_failed "$tmp/info" || refresh=1
+  fi
+  rm -rf "$tmp" || log_warn "Could not delete the temporary folder $tmp."
+  if [ "$rc" -ne 0 ]; then
+    _setup_upgrade_failed "${class:-unknown}" "$only"
+    return
+  fi
+  upgrade_decision_set accepted
+  if [ -n "$left" ] && [ "$left" -gt 0 ]; then
+    ui_note "Linux Mint was updated, but $left updates are still waiting — finish them in Update Manager."
+  else
+    ui_ok "Linux Mint is up to date."
+  fi
+  [ "$refresh" = 0 ] || ui_note "Some update sources could not be reached, so their updates may be missing. Update Manager shows which source (details: $XX_PREFIX log)."
+  if upgrade_reboot_needed; then
+    # shellcheck disable=SC2016  # the backticks are shown to the user, not run
+    ui_note "$(printf 'Linux Mint needs a restart to finish updating. Restart, then run `%s setup` again.' "$XX_PREFIX")"
+    return 10
+  fi
+  [ "$only" = 0 ] || return 10
+  return 0
+}
+
+# _setup_upgrade_step <only>: --upgrade updates now; otherwise (never under --yes) the
+# offer is shown when due. Same return codes as _setup_upgrade_run.
+_setup_upgrade_step() {
+  if [ "$_SETUP_UPGRADE" != 1 ]; then
+    [ "${XX_YES:-}" != 1 ] || return 0
+    _setup_upgrade_should_offer || return 0
+    _setup_upgrade_ask || return 0
+  fi
+  _setup_upgrade_run "$1"
+}
+
 # --------------------------------------------------------------- removal
 
 # _setup_remove_check <ids…>: refuse core apps and apps another installed app needs.
@@ -542,9 +722,10 @@ _setup_menu() {
 # --------------------------------------------------------------- main
 
 cmd_main() {
-  local action="" arg="" rc=0 a
+  local action="" arg="" rc=0 urc=0 a
   local -a ids=() pf=()
   _SETUP_REINSTALL=0
+  _SETUP_UPGRADE=0
   while [ $# -gt 0 ]; do
     a=""
     case "$1" in
@@ -560,6 +741,7 @@ cmd_main() {
       --yes) export XX_YES=1 ;;
       --force) pf+=(--force) ;;
       --reinstall) _SETUP_REINSTALL=1 ;;
+      --upgrade) _SETUP_UPGRADE=1 ;;
       -h|--help) _setup_usage; return 0 ;;
       *) printf 'Unknown option: %s\n\n' "$1" >&2; _setup_usage >&2; return 2 ;;
     esac
@@ -573,6 +755,10 @@ cmd_main() {
     shift
   done
 
+  if [ "$_SETUP_UPGRADE" = 1 ] && [ "$action" = remove ]; then
+    printf -- '--upgrade cannot be combined with --remove. Run them one after the other.\n' >&2
+    return 2
+  fi
   if [ -z "$(cat_ids)" ]; then
     printf 'The app catalog could not be loaded, so there is nothing to install. Re-run the install command from the project page to repair this copy of %s.\n' "$XX_NAME" >&2
     return 1
@@ -581,8 +767,8 @@ cmd_main() {
     only|remove) _setup_parse_ids "$arg" ids || return 2 ;;
     category) _setup_check_cat "$arg" || return 2 ;;
     '')
-      if [ "${XX_YES:-}" = 1 ]; then
-        printf 'With --yes, also say what to do: --easy, --only <apps>, --category <name> or --remove <apps>.\nExample: %s setup --easy --yes\n' "$XX_PREFIX" >&2
+      if [ "${XX_YES:-}" = 1 ] && [ "$_SETUP_UPGRADE" != 1 ]; then
+        printf 'With --yes, also say what to do: --easy, --only <apps>, --category <name>, --remove <apps> or --upgrade.\nExample: %s setup --easy --yes\n' "$XX_PREFIX" >&2
         return 2
       fi ;;
   esac
@@ -607,7 +793,18 @@ cmd_main() {
     return
   fi
 
+  # --upgrade on its own: just update the system (no callsign needed for that).
+  if [ -z "$action" ] && [ "$_SETUP_UPGRADE" = 1 ]; then
+    _setup_upgrade_run 1 || urc=$?
+    [ "$urc" -eq 10 ] || return "$urc"
+    return 0
+  fi
+
   _setup_identity || return 1
+
+  # Before the core apps and anything else is installed.
+  _setup_upgrade_step 0 || urc=$?
+  case "$urc" in 0) ;; 10) return 0 ;; *) return "$urc" ;; esac
 
   case "$action" in
     easy) _setup_easy || rc=$? ;;
