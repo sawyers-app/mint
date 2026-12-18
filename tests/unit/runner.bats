@@ -316,3 +316,94 @@ DRV
   run run_install b c
   [[ "$output" == *"needs Hamlib, which failed — fix Hamlib first, then retry"* ]]
 }
+
+# ---------------------------------------------------------------- final review fixes (part B)
+
+_manual_cat() {
+  cat >> "$BATS_TEST_TMPDIR/apps.sh" <<'CAT'
+app m name="Manual App" cat=utilities platform=none easy=no method=manual hint="Download it yourself from https://example.org/m" bin=mbin desc="M"
+app n name="Needs Manual" cat=utilities platform=none easy=no method=apt pkg=n deps="m" desc="N"
+CAT
+  XX_LINT_PARTIAL=yes cat_load "$BATS_TEST_TMPDIR/apps.sh"
+}
+
+@test "I2a: a manual app never prompts: it is listed under Things to do next, not failed or skipped" {
+  _manual_cat
+  run run_install m < /dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"0 installed · 0 failed · 0 already current · 1 to do by hand"* ]]
+  [[ "$output" == *"Things to do next"* ]]
+  [[ "$output" == *"Manual App: Download it yourself from https://example.org/m"* ]]
+  [[ "$output" == *"When that is done, run: amrron setup --only m"* ]]
+  [[ "$output" != *"Retry: amrron setup --only m"* ]]
+  [[ "$output" != *"skipped"* ]]
+  run state_get m status
+  [ "$status" -ne 0 ]
+}
+
+@test "I2a: a manual app the user has installed is detected and recorded" {
+  _manual_cat
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/mbin"
+  chmod +x "$BATS_TEST_TMPDIR/bin/mbin"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run run_install m
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"✓ Manual App — installed"* ]]
+  [ "$(state_get m status)" = ok ]
+}
+
+@test "I2a: an app that needs a manual app that is not there yet names it" {
+  _manual_cat
+  run run_install n
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"needs Manual App, which you install by hand"* ]]
+}
+
+@test "I3: a note from inside an install job reaches the summary under Things to do next" {
+  a::install() { _ok_install a; ui_note "Alpha: log out and back in once."; }
+  run run_install a d
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Things to do next"* ]]
+  [[ "$output" == *"• Alpha: log out and back in once."* ]]
+  tail="${output##*Things to do next}"
+  [[ "$tail" == *"Alpha: log out and back in once."* ]]
+}
+
+@test "I3: the catalog note of a freshly installed app is shown under its summary line" {
+  cat >> "$BATS_TEST_TMPDIR/apps.sh" <<'CAT'
+app t name="Texty" cat=utilities platform=none easy=no method=apt pkg=t note="Text-only. Open a terminal and type: texty" desc="T"
+t::install() { _ok_install t; }
+t::check() { _chk t; }
+CAT
+  XX_LINT_PARTIAL=yes cat_load "$BATS_TEST_TMPDIR/apps.sh"
+  run run_install t
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"✓ Texty — installed"*"Text-only. Open a terminal and type: texty"* ]]
+}
+
+@test "I4: run_install asks for sudo once, keeps it fresh in the background, and stops the refresher" {
+  export XX_SUDO_REFRESH_SECS=1
+  a::install() { sleep 3; _ok_install a; }
+  run run_install a
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^sudo -v$' "$STUB_LOG")" -ge 2 ]
+  sleep 2
+  n="$(grep -c '^sudo -v$' "$STUB_LOG")"
+  sleep 2
+  [ "$(grep -c '^sudo -v$' "$STUB_LOG")" -eq "$n" ]
+}
+
+@test "I4: a refused sudo password stops the run before anything installs" {
+  SUDO_STUB_RC=1 run run_install a
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"sudo -v"* ]]
+  [ ! -s "$CALLS" ]
+}
+
+@test "I4: sudo inside a job never prompts; an expired password fails cleanly with a sudo -v fix" {
+  a::install() { run_logged sudo true || { method_fail dependency "sudo failed"; return 1; }; _ok_install a; }
+  SUDO_STUB_EXPIRED=1 run run_install a
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"✗ Alpha"*"sudo -v"* ]]
+  [ ! -s "$CALLS" ]
+}
