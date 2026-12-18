@@ -180,8 +180,8 @@ ui_input() {
   printf '%s\n' "${ans:-$default}"
 }
 
-# ui_confirm <prompt> [--default-yes]: return 0 for yes, 1 for no/cancel. Plain Enter
-# means no, or yes with --default-yes; end of input (or Esc) is always no.
+# ui_confirm <prompt> [--default-yes]: return 0 for yes, 1 for no/cancel. Enter means
+# no (gum and plain alike), or yes with --default-yes; end of input (or Esc) is always no.
 ui_confirm() {
   local prompt="$1" dyes=0 rc=0
   [ "${2:-}" != --default-yes ] || dyes=1
@@ -189,7 +189,7 @@ ui_confirm() {
     if [ "$dyes" = 1 ]; then
       gum confirm --default=true "$prompt" || rc=$?
     else
-      gum confirm "$prompt" || rc=$?
+      gum confirm --default=false "$prompt" || rc=$?
     fi
     case "$rc" in
       0) return 0 ;;

@@ -1,7 +1,29 @@
 #!/bin/bash
 # mintupdate-cli stub (Linux Mint's command-line updater): logs argv.
-# MINTUPDATE_STUB_OUT=text is printed; MINTUPDATE_STUB_RC=n sets the exit code (default 0).
-# Like the real one, it exits 0 even when apt-get fails: only a Python error exits 1.
+#   list:    prints update lines. MINTUPDATE_STUB_LISTS="3,0" = 3 lines before the first
+#            upgrade, none after it (past the end: the last value; default 0 lines).
+#            MINTUPDATE_STUB_LIST_RC=n sets its exit code.
+#   upgrade: MINTUPDATE_STUB_OUT=text is printed; MINTUPDATE_STUB_RC=n sets the exit code
+#            (default 0: like the real one, it exits 0 even when apt-get fails; only a
+#            Python error exits 1). MINTUPDATE_STUB_INT=1 sends SIGINT to its whole
+#            process group, like Ctrl+C on the terminal (run the command under
+#            `timeout`, which gives it its own group). Upgrades are counted in
+#            $STUB_LOG.mu-upgrades.
 printf 'mintupdate-cli %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
-[ -z "${MINTUPDATE_STUB_OUT:-}" ] || printf '%s\n' "$MINTUPDATE_STUB_OUT"
-exit "${MINTUPDATE_STUB_RC:-0}"
+cnt="${STUB_LOG:-/tmp/mintupdate-stub}.mu-upgrades"
+ran=0
+[ ! -s "$cnt" ] || ran="$(cat "$cnt")"
+case "${1:-}" in
+  list)
+    IFS=, read -r -a l <<< "${MINTUPDATE_STUB_LISTS:-0}"
+    [ "${#l[@]}" -gt 0 ] || l=(0)
+    n="${l[$ran]:-${l[${#l[@]}-1]}}"
+    for ((i = 0; i < n; i++)); do printf '%-15s %-45s %s\n' package "pkg$i" "1.$i"; done
+    exit "${MINTUPDATE_STUB_LIST_RC:-0}" ;;
+  upgrade)
+    echo $((ran + 1)) > "$cnt"
+    if [ "${MINTUPDATE_STUB_INT:-}" = 1 ]; then kill -INT 0; sleep 1; exit 130; fi
+    [ -z "${MINTUPDATE_STUB_OUT:-}" ] || printf '%s\n' "$MINTUPDATE_STUB_OUT"
+    exit "${MINTUPDATE_STUB_RC:-0}" ;;
+esac
+exit 0

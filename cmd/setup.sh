@@ -15,7 +15,7 @@ Usage: ${XX_PREFIX} setup [options]
   --only <id,id…>       install just these apps (plus anything they need)
   --category <name>     choose apps from one category (with --yes: install all of them)
   --remove <id,id…>     remove these apps
-  --upgrade             bring Linux Mint up to date first (Update Manager's rules);
+  --upgrade             bring Linux Mint up to date first (with Mint's own updater);
                         on its own, it only updates the system
   --yes                 ask no questions (VARA, radio setup and the system update are
                         skipped; add --upgrade to update)
@@ -328,13 +328,15 @@ _setup_upgrade_should_offer() {
 
 # _setup_upgrade_ask: 0 = yes, update now. No is recorded so it is not asked again.
 _setup_upgrade_ask() {
-  local rc=0
+  local rc=0 n="$_SETUP_UPG_PENDING" why="installing on an up-to-date system avoids confusing failures."
   printf '\n'
-  if [ -n "$_SETUP_UPG_PENDING" ]; then
-    ui_note "$_SETUP_UPG_PENDING updates are waiting for Linux Mint."
-  else
-    ui_note "A fresh Linux Mint has many updates waiting; installing on an up-to-date system avoids confusing failures."
-  fi
+  # The count comes from apt's cached lists, which may be old: a 0 is not trusted.
+  [ -n "$n" ] || n="$(upgrade_pending_count)" || n=""
+  case "$n" in
+    ''|0|*[!0-9]*) ui_note "Linux Mint may have updates waiting; $why" ;;
+    1) ui_note "1 update is waiting for Linux Mint; $why" ;;
+    *) ui_note "$n updates are waiting for Linux Mint; $why" ;;
+  esac
   ui_confirm "Bring Linux Mint up to date first? (recommended, about 10–30 minutes)" --default-yes || rc=$?
   [ "$rc" -ne 0 ] || return 0
   [ "$rc" -ne 1 ] || upgrade_decision_set declined
@@ -342,13 +344,17 @@ _setup_upgrade_ask() {
   return 1
 }
 
-# _setup_upgrade_job <dir>: upgrade_system with its failure class and message in <dir>.
+# _setup_upgrade_job <dir>: upgrade_system with its failure class and message, and
+# what is still waiting, in <dir>.
+# The saved terminal fds are closed in it, so services the update starts can't hold them.
 _setup_upgrade_job() {
-  XX_FAIL_FILE="$1/fail" upgrade_system
+  ( exec {_SETUP_UPG_OUT}>&- {_SETUP_UPG_ERR}>&-
+    XX_FAIL_FILE="$1/fail" XX_UPGRADE_INFO="$1/info" upgrade_system )
 }
 
-# _setup_upgrade_failed <class> <only>: say what went wrong and how to fix it; offer the
-# dpkg repair; then carry on (rc 0) or stop (rc 3). --yes and --upgrade on its own stop.
+# _setup_upgrade_failed <class> <only> [<message> <fix>]: say what went wrong and how
+# to fix it (in the given words, else the class's); offer the dpkg repair; then carry
+# on (rc 0) or stop (rc 3). --yes and --upgrade on its own stop.
 _setup_upgrade_failed() {
   local class="$1" only="$2" why fix
   case "$class" in
@@ -365,7 +371,12 @@ _setup_upgrade_failed() {
       why="the package manager reported an error"
       fix="Open Update Manager to see what is wrong (details: $XX_PREFIX log)." ;;
   esac
-  ui_fail "Linux Mint could not be brought up to date: $why."
+  if [ $# -ge 4 ]; then
+    ui_fail "Linux Mint was not updated: $3"
+    fix="$4"
+  else
+    ui_fail "Linux Mint could not be brought up to date: $why."
+  fi
   printf '    Fix: %s\n' "$fix" >&2
   # The same repair offer as the preflight check (under --yes it only says what to run).
   if [ "$class" = dpkg_interrupted ] && ! _pf_repair_dpkg && [ "${XX_YES:-}" != 1 ]; then
@@ -383,32 +394,70 @@ _setup_upgrade_failed() {
 # _setup_upgrade_run <only>: update Linux Mint now. rc 0 = carry on with the installs,
 # 10 = stop with exit 0 (a restart is needed, or --upgrade on its own is done),
 # 3 = failed and stopping.
+_SETUP_UPG_TMP=""
+_SETUP_UPG_OUT=""  # the terminal's stdout/stderr, saved for the INT handler
+_SETUP_UPG_ERR=""
+
+# _setup_upgrade_on_int: Ctrl+C during the update (the INT trap of _setup_upgrade_run).
+# Stop the sudo refresher, remove the temp folder, say what to do, exit 130. It can run
+# inside run_logged's redirect to the log, so it writes to the saved terminal fds.
+_setup_upgrade_on_int() {
+  trap - INT
+  {
+    run_sudo_release
+    [ -z "$_SETUP_UPG_TMP" ] || rm -rf "$_SETUP_UPG_TMP" || log_warn "Could not delete the temporary folder $_SETUP_UPG_TMP."
+    log_info "System update interrupted (Ctrl+C)."
+    printf '\n' >&2
+    # shellcheck disable=SC2016  # the backticks are shown to the user, not run
+    ui_fail "$(printf 'The update was stopped part-way. Don'"'"'t turn the computer off; run `%s setup --upgrade` (it will offer to repair the package system).' "$XX_PREFIX")"
+  } 1>&"$_SETUP_UPG_OUT" 2>&"$_SETUP_UPG_ERR"
+  exit 130
+}
+
 _setup_upgrade_run() {
-  local only="$1" tmp rc=0 class=""
+  local only="$1" tmp rc=0 class="" left="" refresh=0 saved_trap
   # Update Manager may have started on its own since the preflight checks.
   if ! pf_apt_lock; then
-    ui_fail "$PF_MSG"
-    printf '    Fix: %s\n' "$PF_FIX" >&2
-    _setup_upgrade_failed apt_lock "$only"
+    _setup_upgrade_failed lock_check "$only" "$PF_MSG" "$PF_FIX"
     return
   fi
-  run_sudo_hold || return 3
+  if ! run_sudo_hold; then
+    printf '    Retry: %s setup --upgrade\n' "$XX_PREFIX" >&2
+    return 3
+  fi
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/${XX_PREFIX}-upgrade.XXXXXX")" || {
     run_sudo_release
     ui_fail "Could not create a temporary folder, so Linux Mint was not updated. Check free disk space and retry."
     return 3
   }
   ui_note "This can take 10–30 minutes. The details go to the log ($XX_PREFIX log)."
+  _SETUP_UPG_TMP="$tmp"
+  exec {_SETUP_UPG_OUT}>&1 {_SETUP_UPG_ERR}>&2
+  saved_trap="$(trap -p INT)"
+  trap _setup_upgrade_on_int INT
   ui_spin "Bringing Linux Mint up to date…" run_logged _setup_upgrade_job "$tmp" || rc=$?
+  trap - INT
+  [ -z "$saved_trap" ] || eval "$saved_trap"
+  exec {_SETUP_UPG_OUT}>&- {_SETUP_UPG_ERR}>&-
+  _SETUP_UPG_TMP=""
   run_sudo_release
   [ ! -s "$tmp/fail" ] || class="$(head -n 1 "$tmp/fail")"
+  if [ -s "$tmp/info" ]; then
+    left="$(sed -n 's/^left \([0-9][0-9]*\)$/\1/p' "$tmp/info" | tail -n 1)"
+    ! grep -qx refresh_failed "$tmp/info" || refresh=1
+  fi
   rm -rf "$tmp" || log_warn "Could not delete the temporary folder $tmp."
   if [ "$rc" -ne 0 ]; then
     _setup_upgrade_failed "${class:-unknown}" "$only"
     return
   fi
   upgrade_decision_set accepted
-  ui_ok "Linux Mint is up to date."
+  if [ -n "$left" ] && [ "$left" -gt 0 ]; then
+    ui_note "Linux Mint was updated, but $left updates are still waiting — finish them in Update Manager."
+  else
+    ui_ok "Linux Mint is up to date."
+  fi
+  [ "$refresh" = 0 ] || ui_note "Some update sources could not be reached, so their updates may be missing. Update Manager shows which source (details: $XX_PREFIX log)."
   if upgrade_reboot_needed; then
     # shellcheck disable=SC2016  # the backticks are shown to the user, not run
     ui_note "$(printf 'Linux Mint needs a restart to finish updating. Restart, then run `%s setup` again.' "$XX_PREFIX")"

@@ -46,8 +46,13 @@ your callsign) for every transmitting step, with the power at the lowest setting
   the default; nothing is installed before you answer.
 - [ ] Press Enter (Yes).  **Expect:** a "Bringing Linux Mint up to date…" spinner, then
   "Linux Mint is up to date."; `amrron log` shows `mintupdate-cli upgrade
-  --refresh-cache --yes --keep-configuration` and the packages it installed; Update
-  Manager afterwards shows no (or very few) waiting updates.
+  --refresh-cache --yes --keep-configuration` (often twice: when Mint's updater has an
+  update itself, it installs only that first) and the packages it installed; Update
+  Manager afterwards shows no waiting updates. If some remain, setup says "N updates are
+  still waiting — finish them in Update Manager" and carries on.
+- [ ] Optional: press Ctrl+C during the update.  **Expect:** "The update was stopped
+  part-way. Don't turn the computer off; run `amrron setup --upgrade` (it will offer to
+  repair the package system)." and exit; running that command offers the repair if needed.
 - [ ] If a kernel update came in.  **Expect:** "Linux Mint needs a restart to finish
   updating. Restart, then run `amrron setup` again." and nothing else is installed.
   Restart, run `amrron setup` again: no update question this time, the install carries on.

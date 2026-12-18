@@ -76,6 +76,12 @@ setup() {
   assert_failure 1
 }
 
+@test "gum backend: ui_confirm without --default-yes defaults to No (--default=false)" {
+  XX_UI=gum run ui_confirm "Sure?"
+  assert_success
+  grep -qx 'gum confirm --default=false Sure?' "$STUB_LOG"
+}
+
 @test "gum backend: ui_confirm --default-yes passes --default=true to gum confirm" {
   XX_UI=gum run ui_confirm "Sure?" --default-yes
   assert_success
