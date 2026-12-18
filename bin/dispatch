@@ -62,12 +62,6 @@ if [[ ! "$_cmd" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || [ ! -f "$XX_REPO_DIR/cmd/$_cmd.sh
   exit 2
 fi
 
-xx_paths_init
-log_init
-if [ -f "${XX_CATALOG:-$XX_REPO_DIR/apps.sh}" ]; then
-  cat_load
-fi
-
 unset -f cmd_main
 # shellcheck source=/dev/null
 source "$XX_REPO_DIR/cmd/$_cmd.sh"
@@ -75,4 +69,13 @@ if ! declare -F cmd_main >/dev/null; then
   printf 'Internal error: cmd/%s.sh does not define cmd_main. Reinstall or update %s.\n' "$_cmd" "$XX_NAME" >&2
   exit 70
 fi
+# <cmd> --help also answers before any folder is touched.
+case "${1:-}" in -h|--help) cmd_main --help; exit $? ;; esac
+
+xx_paths_init
+log_init
+if [ -f "${XX_CATALOG:-$XX_REPO_DIR/apps.sh}" ]; then
+  cat_load
+fi
+
 cmd_main "$@"

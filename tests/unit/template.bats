@@ -87,7 +87,7 @@ prep_all() {
   f="$HOME/.config/JS8Call.ini"
   grep -qx 'Font=Mono' "$f"
   grep -qx 'MyCall=KD7ABC' "$f"
-  ! grep -qx 'MyCall=OLD1' "$f"
+  run -1 grep -qx 'MyCall=OLD1' "$f"
   # same key name in another section is untouched
   awk '/^\[Other\]/{o=1} o && /^MyCall=keepme$/{ok=1} END{exit !ok}' "$f"
   grep -qx 'MyGrid=CN87up' "$f"
@@ -264,6 +264,19 @@ prep_all() {
   [ "$(jq -r '.varafm.ptt_ctrl' "$f")" = false ]
 }
 
+@test "pat: an existing cat config with an empty rig switches to vox with ptt_ctrl off" {
+  XX_WINLINK_PASS=pw1
+  f="$HOME/.config/pat/config.json"
+  mkdir -p "$HOME/.config/pat"
+  printf '{"ardop":{"rig":"","ptt_ctrl":true},"varahf":{"rig":"","ptt_ctrl":true},"varafm":{"rig":"","ptt_ctrl":true}}\n' > "$f"
+  export XX_PTT_METHOD=vox
+  template_render "$T/pat.json.tmpl" "$f"
+  [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = false ]
+  [ "$(jq -r '.varahf.ptt_ctrl' "$f")" = false ]
+  [ "$(jq -r '.varafm.ptt_ctrl' "$f")" = false ]
+  [ "$(jq -r '.ardop.rig' "$f")" = "" ]
+}
+
 @test "pat: a value that would make new JSON invalid is refused" {
   XX_WINLINK_PASS=$'bad\x01ctl'
   run -1 template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
@@ -320,7 +333,7 @@ X
   template_render "$T/fldigi_def.xml.tmpl" "$HOME/.fldigi/fldigi_def.xml"
   f="$HOME/.fldigi/fldigi_def.xml"
   grep -q '<MYCALL>KD7ABC</MYCALL>' "$f"
-  ! grep -q OLD "$f"
+  run -1 grep -q OLD "$f"
   grep -q '<MYQTH>Boise</MYQTH>' "$f"
   grep -q '<WF_CURSOR>9</WF_CURSOR>' "$f"
   grep -q '<MYLOC>CN87up</MYLOC>' "$f"
@@ -440,7 +453,7 @@ X
   printf 'PTT /dev/ttyUSB9 RTS\n' > "$HOME/.config/direwolf/direwolf.conf"
   template_render "$T/direwolf.conf.tmpl" "$HOME/.config/direwolf/direwolf.conf"
   f="$HOME/.config/direwolf/direwolf.conf"
-  ! grep -q '^PTT ' "$f"
+  run -1 grep -q '^PTT ' "$f"
   cp "$f" "$BATS_TEST_TMPDIR/once"
   template_render "$T/direwolf.conf.tmpl" "$f"
   cmp "$BATS_TEST_TMPDIR/once" "$f"
@@ -452,13 +465,13 @@ X
   printf 'MYCALL N0CALL\n#XX-PTT not used with VOX keying\n' > "$f"
   template_render "$T/direwolf.conf.tmpl" "$f"
   grep -qx '#AMRRON-PTT not used with VOX keying' "$f"
-  ! grep -q 'XX-PTT' "$f"
+  run -1 grep -q 'XX-PTT' "$f"
   [ "$(grep -c 'PTT' "$f")" = 1 ]
   export XX_PTT_METHOD=cat
   printf '#XX-PTT not used with VOX keying\n' > "$f"
   template_render "$T/direwolf.conf.tmpl" "$f"
   [ "$(grep -c '^PTT ' "$f")" = 1 ]
-  ! grep -q 'XX-PTT' "$f"
+  run -1 grep -q 'XX-PTT' "$f"
 }
 
 # ---- template_render_all ----
@@ -528,7 +541,7 @@ X
   [ "$(mode_of "$HOME/.config/pat/config.json")" = 600 ]
   run grep -rl 's3cr3t-PW' "$HOME" --exclude=secrets.conf
   [ "$output" = "$HOME/.config/pat/config.json" ]
-  ! grep -q 's3cr3t-PW' "$XX_LOG_FILE"
+  run -1 grep -q 's3cr3t-PW' "$XX_LOG_FILE"
 }
 
 @test "render_all: second run backs up nothing new and is stable" {

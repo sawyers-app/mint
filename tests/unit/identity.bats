@@ -126,7 +126,7 @@ mode_of() { stat -c %a "$1"; }
   secret_set winlink <<< 'hunter2-s3cret' >/dev/null 2>&1
   [ "$(mode_of "$XX_CONFIG_DIR/secrets.conf")" = 600 ]
   [ "$(secret_get winlink)" = hunter2-s3cret ]
-  ! grep -rq 'hunter2-s3cret' "$XX_LOG_DIR"
+  run -1 grep -rq 'hunter2-s3cret' "$XX_LOG_DIR"
 }
 @test "secret_set replaces, keeps other keys; missing key returns 1" {
   secret_set winlink <<< 'one' >/dev/null 2>&1
@@ -178,12 +178,15 @@ mode_of() { stat -c %a "$1"; }
 }
 @test "amrron help / --version create no folders" {
   fresh="$BATS_TEST_TMPDIR/fresh"
-  for a in help -h --help --version; do
+  local -a invocations=("help" "-h" "--help" "--version" "help update" "radio --help")
+  for f in "$REPO_ROOT"/cmd/*.sh; do n="${f##*/}"; invocations+=("${n%.sh} --help" "${n%.sh} -h" "help ${n%.sh}"); done
+  for a in "${invocations[@]}"; do
+    # shellcheck disable=SC2086  # $a is "word word" on purpose
     run env HOME="$fresh/h" XDG_CONFIG_HOME="$fresh/c" XDG_DATA_HOME="$fresh/d" \
-      XDG_STATE_HOME="$fresh/s" XDG_CACHE_HOME="$fresh/k" "$BATS_TEST_TMPDIR/bin/amrron" "$a"
-    [ "$status" -eq 0 ]
+      XDG_STATE_HOME="$fresh/s" XDG_CACHE_HOME="$fresh/k" "$BATS_TEST_TMPDIR/bin/amrron" $a
+    [ "$status" -eq 0 ] || { echo "amrron $a: status $status: $output"; return 1; }
+    [ ! -e "$fresh" ] || { echo "amrron $a created folders"; return 1; }
   done
-  [ ! -e "$fresh" ]
 }
 @test "amrron help <command> shows that command's own help; unknown topic shows the list" {
   run "$BATS_TEST_TMPDIR/bin/amrron" help update
@@ -205,11 +208,14 @@ mode_of() { stat -c %a "$1"; }
   longest=0
   for f in "$REPO_ROOT"/cmd/*.sh; do n="${f##*/}"; n="${n%.sh}"; [ "${#n}" -le "$longest" ] || longest="${#n}"; done
   # every summary starts at the same column: prefix + longest name + 2 spaces
+  seen=0
   while IFS= read -r l; do
     [[ "$l" == "  amrron "* ]] || continue
+    seen=$((seen + 1))
     d="${l:$((2 + 7 + longest + 2))}"
-    [ "${d:0:1}" != " " ] && [ -n "$d" ]
+    { [ "${d:0:1}" != " " ] && [ -n "$d" ] && [ "${l:$((2 + 7 + longest)):2}" = "  " ]; } || { echo "bad line: $l"; return 1; }
   done <<< "$output"
+  [ "$seen" -ge 1 ]
 }
 @test "every cmd/*.sh has a '# summary:' comment on line 2" {
   for f in "$REPO_ROOT"/cmd/*.sh; do

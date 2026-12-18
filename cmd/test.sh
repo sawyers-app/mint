@@ -74,7 +74,7 @@ _test_audio() {
 }
 
 cmd_main() {
-  local ptt_ok=1 conf="$XX_CONFIG_DIR/radio.conf" fails=0 k v net=0 freq rc
+  local ptt_ok=1 conf fails=0 k v net=0 freq rc
   local XX_RIG_MODEL XX_RIG_BAUD XX_CAT_DEV XX_PTT_METHOD XX_PTT_DEV XX_AUDIO_IN XX_AUDIO_OUT XX_RIG_HANDSHAKE
   local XX_AUDIO_ALSA_IN XX_AUDIO_ALSA_OUT
   case "${1:-}" in
@@ -83,6 +83,7 @@ cmd_main() {
     -h|--help) _test_usage; return 0 ;;
     *) printf 'Unknown option: %s\n' "$1" >&2; _test_usage >&2; return 2 ;;
   esac
+  conf="$XX_CONFIG_DIR/radio.conf"
   [ -f "$conf" ] || { ui_fail "No radio is set up yet. Run '$XX_PREFIX radio' first, then '$XX_PREFIX test'."; return 1; }
   for k in XX_RIG_MODEL XX_RIG_BAUD XX_CAT_DEV XX_PTT_METHOD XX_PTT_DEV XX_AUDIO_IN XX_AUDIO_OUT XX_RIG_HANDSHAKE \
            XX_AUDIO_ALSA_IN XX_AUDIO_ALSA_OUT; do

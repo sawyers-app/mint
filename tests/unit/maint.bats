@@ -433,9 +433,22 @@ dispatch() { "$XX_REPO_DIR/bin/dispatch" "$@"; }
   [ ! -e "$XX_LOG_DIR/latest.log" ]
   run -0 dispatch update --post v0.1.0
   [ -L "$XX_LOG_DIR/latest.log" ]
+  t="$(readlink "$XX_LOG_DIR/latest.log")"
+  [ "$(dirname "$t")" = "$XX_LOG_DIR" ]
+  [ -f "$t" ]
   rm -f "$XX_LOG_DIR/latest.log"
   run -0 dispatch update --apps
   [ -L "$XX_LOG_DIR/latest.log" ]
+  t="$(readlink "$XX_LOG_DIR/latest.log")"
+  [ "$(dirname "$t")" = "$XX_LOG_DIR" ]
+  [ -f "$t" ]
+}
+
+@test "update: XX_UPDATE_TEST_FILE_REMOTE does nothing outside bats (file remote still refused)" {
+  make_origin
+  export XX_UPDATE_TEST_FILE_REMOTE=1
+  run -1 env -u BATS_TEST_FILENAME "$XX_REPO_DIR/bin/dispatch" update
+  [ "$(git -C "$XX_REPO_DIR" describe --tags --exact-match)" = v0.1.0 ]
 }
 
 @test "update: fetches over https only" {
