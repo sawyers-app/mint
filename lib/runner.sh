@@ -53,6 +53,10 @@ _runner_ver() {
   fi
 }
 
+# run_app_ver <id>: public form of _runner_ver — the version a run would record
+# (catalog ver, or "float"). rc 1 when the catalog entry can't be read.
+run_app_ver() { _runner_ver "$@"; }
+
 # _runner_name <id>: display name, falling back to the id.
 _runner_name() {
   local n

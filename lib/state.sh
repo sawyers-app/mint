@@ -82,3 +82,11 @@ state_del() {
     || { rm -f "$tmp"; log_error "Could not update the state file. Check free disk space and retry."; return 1; }
   mv -f "$tmp" "$f" || { rm -f "$tmp"; log_error "Could not update the state file. Check free disk space and retry."; return 1; }
 }
+
+# state_ids <status>: ids whose recorded status is exactly <status>, file order.
+state_ids() {
+  local f
+  f="$(_state_file)"
+  [ -f "$f" ] || return 0
+  XX_S_ST="${1:-}" awk -F'\t' '$4 == ENVIRON["XX_S_ST"] { print $1 }' "$f"
+}

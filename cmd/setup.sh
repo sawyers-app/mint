@@ -35,24 +35,17 @@ _SETUP_MENU=(
   "Exit"
 )
 
+# Menu names of the categories (catdesc holds only the description). A test checks
+# every category has one.
+declare -gA _SETUP_CAT_NAMES=(
+  [digital]="Digital modes" [winlink]="Winlink" [packet]="Packet and APRS"
+  [sdr]="SDR receivers" [mesh]="Mesh networks" [programming]="Radio programming"
+  [propagation]="Propagation" [comms]="Chat and calls" [email]="Email"
+  [security]="Security" [utilities]="Utilities" [desktop]="Desktop"
+)
+
 # _setup_cat_name <cat>: short menu name of a category.
-_setup_cat_name() {
-  case "$1" in
-    digital) printf 'Digital modes' ;;
-    winlink) printf 'Winlink' ;;
-    packet) printf 'Packet and APRS' ;;
-    sdr) printf 'SDR receivers' ;;
-    mesh) printf 'Mesh networks' ;;
-    programming) printf 'Radio programming' ;;
-    propagation) printf 'Propagation' ;;
-    comms) printf 'Chat and calls' ;;
-    email) printf 'Email' ;;
-    security) printf 'Security' ;;
-    utilities) printf 'Utilities' ;;
-    desktop) printf 'Desktop' ;;
-    *) printf '%s' "${1^}" ;;
-  esac
-}
+_setup_cat_name() { printf '%s' "${_SETUP_CAT_NAMES[$1]:-${1^}}"; }
 
 # _setup_cat_label <cat>: "Name — description" for the category menu.
 _setup_cat_label() {
@@ -83,11 +76,7 @@ _setup_is_core() { [ "$(cat_get "$1" core)" = yes ]; }
 _setup_installed() { [ "$(state_get "$1" status 2>/dev/null)" = ok ]; }
 
 # _setup_installed_ids: every id recorded as installed.
-_setup_installed_ids() {
-  local f="$XX_STATE_DIR/state.tsv"
-  [ -f "$f" ] || return 0
-  awk -F'\t' '$4 == "ok" { print $1 }' "$f"
-}
+_setup_installed_ids() { state_ids ok; }
 
 # _setup_cat_apps <cat>: the non-core apps in a category, catalog order.
 _setup_cat_apps() {
@@ -163,8 +152,8 @@ _setup_core_pending() {
   mapfile -t core < <(cat_ids_where core yes)
   for id in "${core[@]}"; do
     [ -n "$id" ] || continue
-    ver="$(_runner_ver "$id")" || ver=float
-    ! state_is_current "$id" "$ver" || continue
+    # A version that can't be read means "not known to be current": let the runner try.
+    if ver="$(run_app_ver "$id")" && state_is_current "$id" "$ver"; then continue; fi
     if [ "$id" = gum ]; then out=(gum "${out[@]}"); else out+=("$id"); fi
   done
   [ "${#out[@]}" -eq 0 ] || printf '%s\n' "${out[@]}"
@@ -189,9 +178,11 @@ _setup_run() {
   return "$rc"
 }
 
-# _setup_next: the one thing to do after an install run.
+# _setup_next [rc]: the one thing to do after an install run.
 _setup_next() {
-  if [ -f "$XX_CONFIG_DIR/radio.conf" ]; then
+  if [ "${1:-0}" -ne 0 ]; then
+    printf "\nNext: fix the failed apps first (see the Retry lines above), then run '%s setup' again.\n" "$XX_PREFIX"
+  elif [ -f "$XX_CONFIG_DIR/radio.conf" ]; then
     printf "\nNext: run '%s doctor' to check that everything works.\n" "$XX_PREFIX"
   else
     printf "\nNext: run '%s radio' to connect your radio.\n" "$XX_PREFIX"
@@ -208,11 +199,26 @@ _setup_sub() {
 
 # --------------------------------------------------------------- identity
 
-# _setup_gps_offer: a u-blox GPS (USB vendor 1546) can fill in the grid square.
+# _setup_gps_hint: how to get the GPS tools later.
+_setup_gps_hint() {
+  if cat_get gps name >/dev/null 2>&1; then
+    ui_note "Later: $XX_PREFIX setup --only gps, then $XX_PREFIX grid --gps"
+  else
+    ui_note "Later: sudo apt install gpsd gpsd-clients, then $XX_PREFIX grid --gps"
+  fi
+}
+
+# _setup_gps_offer: a u-blox GPS (USB vendor 1546) can fill in the grid square,
+# but only once the GPS tools (gpspipe from gpsd-clients, and jq) are installed.
 _setup_gps_offer() {
   command -v lsusb >/dev/null 2>&1 || return 0
   # lsusb -d exits 1 when no such device is plugged in: that just means no offer.
   lsusb -d 1546: >/dev/null 2>&1 || return 0
+  if ! command -v gpspipe >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+    ui_note "A u-blox GPS receiver is plugged in. Once the GPS tools are installed it can fill in your grid square; for now, type it below."
+    _setup_gps_hint
+    return 0
+  fi
   ui_note "A u-blox GPS receiver is plugged in. It can work out your grid square for you."
   if ui_confirm "Read your grid square from the GPS now ($XX_PREFIX grid --gps)?"; then
     _setup_sub grid --gps \
@@ -222,10 +228,16 @@ _setup_gps_offer() {
   fi
 }
 
+# _setup_have_identity: user.conf holds a valid callsign (the environment is ignored).
+_setup_have_identity() {
+  ( unset XX_CALL XX_GRID XX_NAME_OP; id_load; id_valid_call "$XX_CALL" >/dev/null )
+}
+
 # _setup_identity: first run only (no user.conf): ask for callsign, grid and name.
 _setup_identity() {
-  local call grid name=""
-  [ ! -f "$XX_CONFIG_DIR/user.conf" ] || return 0
+  local call grid name="" conf="$XX_CONFIG_DIR/user.conf" existed=0
+  _setup_have_identity && return 0
+  [ ! -f "$conf" ] || existed=1
   if [ "${XX_YES:-}" = 1 ]; then
     id_load
     if ! call="$(id_valid_call "${XX_CALL:-}")" || ! grid="$(id_valid_grid "${XX_GRID:-}")"; then
@@ -244,6 +256,8 @@ _setup_identity() {
   _setup_gps_offer
   id_load
   if ! id_prompt; then
+    # A file this run created (the GPS step saves the grid) must not survive a cancel.
+    [ "$existed" = 1 ] || rm -f "$conf"
     ui_fail "Nothing was saved, and nothing was installed."
     printf "    Fix: run '%s setup' again when you have your callsign and grid square handy.\n" "$XX_PREFIX" >&2
     return 1
@@ -308,8 +322,12 @@ _setup_remove() {
       continue
     fi
     if ui_spin "Removing $name…" run_logged method_remove "$id"; then
-      state_del "$id" || rc=3
-      ui_ok "$name — removed"
+      if state_del "$id"; then
+        ui_ok "$name — removed"
+      else
+        ui_fail "$name — removed, but its record could not be updated, so $XX_PREFIX may still list it. Check free disk space, then run: $XX_PREFIX setup --remove $id"
+        rc=3
+      fi
     else
       ui_fail "$name — could not be removed. See what went wrong with: $XX_PREFIX log"
       rc=3
@@ -353,7 +371,7 @@ _setup_easy() {
       _setup_sub radio || rc=3
     fi
   fi
-  _setup_next
+  _setup_next "$rc"
   return "$rc"
 }
 
@@ -373,7 +391,7 @@ _setup_multi() {
 # each. Ticked + not installed → install; unticked + installed → remove (after a
 # confirm). Esc anywhere returns to the main menu with nothing changed.
 _setup_pick() {
-  local c id l rc=0 rrc=0
+  local c id l rc=0 rrc=0 irc=0 ticked=0
   local -a cats=() labels=() sel=() apps=() alabels=() pre=() add=() del=()
   local -A want=()
   if [ $# -gt 0 ]; then
@@ -408,6 +426,7 @@ _setup_pick() {
       "$(IFS=,; printf '%s' "${pre[*]}")" "${alabels[@]}" || rc=$?
     case "$rc" in 0) ;; 1) return 0 ;; *) return "$rc" ;; esac
     want=()
+    ticked=$((ticked + ${#sel[@]}))
     for l in "${sel[@]}"; do want[$l]=1; done
     for id in "${!apps[@]}"; do
       if [ -n "${want[${alabels[id]}]:-}" ]; then
@@ -419,20 +438,28 @@ _setup_pick() {
   done
 
   if [ "${#add[@]}" -eq 0 ] && [ "${#del[@]}" -eq 0 ]; then
-    ui_note "No changes: everything you ticked is already installed."
+    if [ "$ticked" -eq 0 ]; then
+      ui_note "Nothing was ticked, so nothing changed."
+    else
+      ui_note "No changes: everything you ticked is already installed."
+    fi
     return 0
   fi
   if [ "${#add[@]}" -gt 0 ]; then
-    _setup_run "${add[@]}" || rrc=$?
+    _setup_run "${add[@]}" || irc=$?
+    rrc="$irc"
   fi
   if [ "${#del[@]}" -gt 0 ]; then
-    if _setup_confirm_remove "${del[@]}"; then
+    if ! _setup_remove_check "${del[@]}"; then
+      ui_note "Nothing was removed; the apps you unticked are still installed."
+      rrc=1
+    elif _setup_confirm_remove "${del[@]}"; then
       _setup_remove "${del[@]}" || rrc=$?
     else
       ui_note "Kept them. Nothing was removed."
     fi
   fi
-  [ "${#add[@]}" -eq 0 ] || _setup_next
+  [ "${#add[@]}" -eq 0 ] || _setup_next "$irc"
   return "$rrc"
 }
 
@@ -533,12 +560,12 @@ cmd_main() {
     easy) _setup_easy || rc=$? ;;
     only)
       _setup_run "${ids[@]}" || rc=$?
-      _setup_next ;;
+      _setup_next "$rc" ;;
     category)
       if [ "${XX_YES:-}" = 1 ]; then
         mapfile -t ids < <(_setup_cat_apps "$arg")
         _setup_run "${ids[@]}" || rc=$?
-        _setup_next
+        _setup_next "$rc"
       else
         _setup_run || rc=$?
         _setup_pick "$arg" || rc=$?

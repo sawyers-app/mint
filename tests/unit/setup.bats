@@ -338,7 +338,7 @@ CAT
   export LSUSB_STUB_OUT="Bus 001 Device 004: ID 1546:01a8 U-Blox AG [u-blox 8]"
   run amrron setup <<< "$(printf 'n\nkd7abc\ncn87\nPat Smith\nq\n')"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"GPS"* ]]
+  [[ "$output" == *"Read your grid square from the GPS now"* ]]
   [[ "$output" == *"amrron grid --gps"* ]]
   grep -q '^lsusb' "$STUB_LOG"
 }
@@ -539,4 +539,189 @@ make_fixture_repo() {
   [[ "$output" == *"nothing to remove"* ]]
   [[ "$output" != *"REMOVED"* ]]
   [ ! -s "$CALLS" ]
+}
+
+# ---------------------------------------------------------------- fix round 1
+
+no_gps_tools() { # a PATH whose stubs have no gpspipe (the image has no real one)
+  mkdir -p "$BATS_TEST_TMPDIR/stubs"
+  cp -R "$REPO_ROOT/tests/stubs/." "$BATS_TEST_TMPDIR/stubs/"
+  rm -f "$BATS_TEST_TMPDIR/stubs/gpspipe"
+  PATH="$BATS_TEST_TMPDIR/stubs:${PATH//$REPO_ROOT\/tests\/stubs:/}"
+}
+
+@test "fix1: u-blox GPS without gpsd tools gets a one-line hint, not the offer" {
+  installed conky gum
+  no_gps_tools
+  printf 'app gps name="GPS tools" cat=utilities platform=none easy=no method=apt pkg=gpsd desc="GPS"\n' >> "$XX_CATALOG"
+  export LSUSB_STUB_OUT="Bus 001 Device 004: ID 1546:01a8 U-Blox AG [u-blox 8]"
+  run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\nq\n')"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Later: amrron setup --only gps, then amrron grid --gps"* ]]
+  [[ "$output" != *"Read your grid square from the GPS now"* ]]
+  grep -qx 'XX_CALL=KD7ABC' "$CONF/user.conf"
+}
+
+@test "fix1: GPS offer accepted fills the grid from the GPS" {
+  installed conky gum
+  export LSUSB_STUB_OUT="Bus 001 Device 004: ID 1546:01a8 U-Blox AG [u-blox 8]"
+  export GPSPIPE_STUB_OUT='{"class":"TPV","lat":47.6,"lon":-122.3}'
+  # offer: y / save grid: y / callsign / grid: Enter keeps the GPS one / name / menu q
+  run amrron setup <<< "$(printf 'y\ny\nkd7abc\n\nPat Smith\nq\n')"
+  [ "$status" -eq 0 ]
+  grep -q '^gpspipe' "$STUB_LOG"
+  grep -qx 'XX_GRID=CN87uo' "$CONF/user.conf"   # 47.6 N, 122.3 W
+  grep -qx 'XX_CALL=KD7ABC' "$CONF/user.conf"
+}
+
+@test "fix1: cancelling after the GPS saved a grid removes the user.conf this run made" {
+  installed conky gum
+  export LSUSB_STUB_OUT="Bus 001 Device 004: ID 1546:01a8 U-Blox AG [u-blox 8]"
+  export GPSPIPE_STUB_OUT='{"class":"TPV","lat":47.6,"lon":-122.3}'
+  run amrron setup <<< "$(printf 'y\ny\n')"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Nothing was saved"* ]]
+  [ ! -e "$CONF/user.conf" ]
+}
+
+@test "fix1: a user.conf without a valid callsign still gets the identity questions" {
+  installed conky gum
+  mkdir -p "$CONF"
+  printf 'XX_GRID=CN87\n' > "$CONF/user.conf"
+  run amrron setup <<< "$(printf 'kd7abc\n\nPat\nq\n')"
+  [ "$status" -eq 0 ]
+  grep -qx 'XX_CALL=KD7ABC' "$CONF/user.conf"
+  grep -qx 'XX_GRID=CN87' "$CONF/user.conf"
+}
+
+@test "fix1: cancelling keeps a user.conf that existed before this run" {
+  installed conky gum
+  mkdir -p "$CONF"
+  printf 'XX_GRID=CN87\n' > "$CONF/user.conf"
+  run amrron setup < /dev/null
+  [ "$status" -ne 0 ]
+  grep -qx 'XX_GRID=CN87' "$CONF/user.conf"
+}
+
+@test "fix2: state_ids lists ids by status" {
+  source "$REPO_ROOT/lib/brand.sh"; source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/state.sh"
+  xx_paths_init
+  state_set a 1 apt ok; state_set b 1 apt failed:network; state_set c 1 apt ok
+  [ "$(state_ids ok | tr '\n' ' ')" = "a c " ]
+  [ "$(state_ids failed:network)" = b ]
+}
+
+@test "fix2: setup no longer calls private runner helpers" {
+  run grep -n '_runner_' "$REPO_ROOT/cmd/setup.sh"
+  [ "$status" -ne 0 ]
+}
+
+@test "fix3: a removal whose state update fails is not shown as removed" {
+  have_user
+  installed conky gum wsjtx
+  mkdir -p "${STATE%/*}/logs"   # the log folder must stay writable
+  chmod 555 "${STATE%/*}"
+  run amrron setup --remove wsjtx --yes
+  chmod 755 "${STATE%/*}"
+  [ "$status" -eq 3 ]
+  [[ "$output" != *"✓ WSJT-X — removed"* ]]
+  [[ "$output" == *"WSJT-X"* ]]
+}
+
+@test "fix4: pick flow refuses a needed app before asking, and keeps it" {
+  have_user
+  installed conky gum hamlib fldigi
+  # main 2 / categories: 2 (Utilities) / apps: none ticked (q would cancel, so 'Enter' keeps; use a space) / main q
+  run amrron setup <<< "$(printf '2\n2\n \nq\n')"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"needed by fldigi"* ]]
+  [[ "$output" != *"REMOVED"* ]]
+  run grep -q remove "$CALLS"
+  [ "$status" -ne 0 ]
+  grep -q '^hamlib	' "$STATE"
+}
+
+@test "fix5: after a failure the Next line says to fix the failed apps first" {
+  have_user
+  installed conky gum
+  cat >> "$XX_CATALOG" <<'CAT'
+wsjtx::install() { method_fail network "no net"; }
+CAT
+  run amrron setup --only wsjtx --yes
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"Next: fix the failed apps first (see the Retry lines above)"* ]]
+  [[ "$output" != *"Next: run 'amrron radio'"* ]]
+}
+
+@test "fix7: ticking nothing says so (not 'already installed')" {
+  have_user
+  installed conky gum
+  run amrron setup <<< "$(printf '2\n1\n \nq\n')"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Nothing was ticked"* ]]
+  [[ "$output" != *"already installed"* ]]
+}
+
+@test "fix7: every category has a display name" {
+  source "$REPO_ROOT/lib/brand.sh"; source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/catalog.sh"
+  source "$REPO_ROOT/cmd/setup.sh"
+  XX_REPO_DIR="$REPO_ROOT" cat_load "$REPO_ROOT/apps.sh"
+  local c
+  for c in $CAT_VALID_CATS "${!CAT_DESC[@]}"; do
+    [ -n "${_SETUP_CAT_NAMES[$c]:-}" ] || { echo "no display name for $c"; return 1; }
+  done
+}
+
+@test "fix6: install.sh --force continues on an unsupported OS with a warning" {
+  make_fixture_repo v0.1.0
+  printf 'VERSION_CODENAME=jammy\n' > "$XX_OS_RELEASE"
+  run bash "$REPO_ROOT/install.sh" --help --force
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Warning"*"--force"* ]]
+  [ -L "$HOME/.local/bin/amrron" ]
+}
+
+@test "fix6: install.sh refuses a non-amd64 computer" {
+  make_fixture_repo v0.1.0
+  UNAME_STUB_M=aarch64 run bash "$REPO_ROOT/install.sh" --help
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"64-bit"* ]]
+  [ ! -e "$SRC" ]
+}
+
+@test "fix6: install.sh arch check behaves exactly like arch_is_amd64" {
+  source "$REPO_ROOT/lib/brand.sh"
+  source "$REPO_ROOT/lib/core.sh"
+  load_install
+  local m a b
+  for m in x86_64 amd64 aarch64 armv7l i686; do
+    a=0; b=0
+    UNAME_STUB_M="$m" arch_is_amd64 || a=1
+    UNAME_STUB_M="$m" _install_arch_ok || b=1
+    [ "$a" = "$b" ] || { echo "mismatch for $m"; return 1; }
+  done
+}
+
+@test "fix6: install.sh never lets git ask for a password" {
+  grep -q '^export GIT_TERMINAL_PROMPT=0' "$REPO_ROOT/install.sh"
+}
+
+@test "fix6: install.sh re-run refuses a checkout from a different address" {
+  make_fixture_repo v0.1.0
+  run bash "$REPO_ROOT/install.sh" --help
+  [ "$status" -eq 0 ]
+  git -C "$SRC" remote set-url origin "file://$BATS_TEST_TMPDIR/elsewhere"
+  run bash "$REPO_ROOT/install.sh" --help
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"downloaded from"* ]]
+  [[ "$output" == *"move the folder away"* ]]
+}
+
+@test "fix6: install.sh dirty-checkout message says to move the folder away" {
+  make_fixture_repo v0.1.0
+  run bash "$REPO_ROOT/install.sh" --help
+  echo "# mine" >> "$SRC/lib/brand.sh"
+  run bash "$REPO_ROOT/install.sh" --help
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"move the folder away and run this again"* ]]
 }

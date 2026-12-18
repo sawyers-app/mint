@@ -13,6 +13,9 @@
 #
 # License: GPL-3.0.
 set -Eeuo pipefail
+# git must never stop to ask for a username or password (a wrong address would
+# otherwise hang the install at a hidden prompt).
+export GIT_TERMINAL_PROMPT=0
 
 # MAINTAINER: set this to the real project address before the first release.
 # Until then the script refuses to run unless XX_REPO_URL is set in the environment.
@@ -35,6 +38,14 @@ _install_os_ok() {
   case "$c" in
     wilma|xia|zara|zena) return 0 ;;
     noble) [ "${XX_ALLOW_UBUNTU:-}" = "1" ] ;;
+    *) return 1 ;;
+  esac
+}
+
+# _install_arch_ok: the same rule as arch_is_amd64 in lib/core.sh (test keeps them in step).
+_install_arch_ok() {
+  case "$(uname -m)" in
+    x86_64|amd64) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -80,13 +91,18 @@ _install_git() {
 
 # _install_fetch <url> <dest>: clone, or update an existing clean checkout.
 _install_fetch() {
-  local url="$1" dest="$2" dirty
+  local url="$1" dest="$2" dirty have
   if [ -d "$dest/.git" ]; then
     _install_say "Updating the installer in $dest…"
+    have="$(_install_git "$dest" remote get-url origin)" \
+      || _install_die "$dest looks like a half-finished download. Move the folder away and run this again."
+    if [ "$have" != "$url" ]; then
+      _install_die "$dest was downloaded from $have, not from $url. To switch, move the folder away and run this again."
+    fi
     dirty="$(_install_git "$dest" status --porcelain --untracked-files=no)" \
-      || _install_die "Could not read $dest. Run 'git -C $dest status' to see why, or move that folder away and run this again."
+      || _install_die "Could not read $dest (it may be a half-finished download). Move the folder away and run this again."
     if [ -n "$dirty" ]; then
-      _install_die "There are changes in $dest that you made yourself, and updating could overwrite them. Save or undo them (see: git -C $dest status), then run this again."
+      _install_die "There are changes in $dest that you made yourself, and updating could overwrite them. Save or undo them (see: git -C $dest status), or move the folder away and run this again."
     fi
     _install_git "$dest" fetch --quiet --tags --prune --prune-tags origin \
       || _install_die "Could not download the update. Check your internet connection and try again."
@@ -148,6 +164,9 @@ main() {
 
   if [ "$(id -u)" = 0 ]; then
     _install_die "Don't run this as root or with sudo. Run it as your normal user; it asks for your password only when it needs it."
+  fi
+  if ! _install_arch_ok; then
+    _install_die "This installer only works on 64-bit Intel/AMD computers (amd64); this one is $(uname -m). ARM machines such as the Raspberry Pi are not supported yet."
   fi
   if ! _install_os_ok; then
     if [ "$force" = 1 ]; then
