@@ -1,0 +1,11 @@
+{{! Upstream checked: https://github.com/w1hkj/flrig  src/support/status.cxx (status::saveXcvrState writes <RigHomeDir>/<rig>.prefs via Fl_Preferences) }}
+{{! and src/support/rig_io.cxx (serial_baudrate is an INDEX into 300 600 1200 2400 4800 9600 19200 38400 57600 115200 230400 460800). }}
+{{! flrig's own rig list (not Hamlib) picks the rig; the file name is <rig>.prefs, default rig "NONE" (XX_FLRIG_RIG in radio.conf). }}
+; FLTK preferences file format 1.0
+; vendor: w1hkj.com
+; application: {{XX_T_FLRIG_RIG}}
+[.]
+xcvr_serial_port:{{XX_CAT_DEV}}
+serial_baudrate:{{XX_T_BAUD_IDX}}
+ptt_via_cat:{{XX_T_PTT_CAT}}
+ptt_via_rts:{{XX_T_PTT_RTS}}

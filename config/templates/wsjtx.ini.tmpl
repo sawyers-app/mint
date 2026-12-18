@@ -1,0 +1,13 @@
+{{! Upstream checked: WSJT-X Configuration.cpp (same Qt QSettings keys JS8Call inherited): https://github.com/js8call/js8call/blob/master/Configuration.cpp }}
+{{! Keys managed here: MyCall MyGrid Rig CATSerialPort CATSerialRate PTTMethod PTTport SoundInName SoundOutName in [Configuration]. PTTMethod: PTT_method_VOX|CAT|DTR|RTS. }}
+{{! Everything else in ~/.config/WSJT-X.ini is left alone when this file is merged into an existing one. }}
+[Configuration]
+MyCall={{XX_CALL}}
+MyGrid={{XX_GRID}}
+Rig={{XX_T_RIG_NAME}}
+CATSerialPort={{XX_CAT_DEV}}
+CATSerialRate={{XX_RIG_BAUD}}
+PTTMethod={{XX_T_PTT_ENUM}}
+PTTport={{XX_T_PTT_PORT}}
+SoundInName={{XX_AUDIO_IN}}
+SoundOutName={{XX_AUDIO_OUT}}
