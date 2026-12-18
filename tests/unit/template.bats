@@ -1,0 +1,389 @@
+#!/usr/bin/env bats
+load '../helpers'
+bats_require_minimum_version 1.5.0
+
+setup() {
+  setup_sandbox
+  export XX_UI=plain
+  for l in brand core ui identity state template; do source "$REPO_ROOT/lib/$l.sh"; done
+  export XX_REPO_DIR="$REPO_ROOT"
+  xx_paths_init
+  log_init
+  T="$REPO_ROOT/config/templates"
+  export XX_CALL=KD7ABC XX_GRID=CN87up XX_NAME_OP="Pat Smith"
+  export XX_RIG_MODEL=1 XX_RIG_BAUD=9600 XX_CAT_DEV=/dev/radio-cat XX_PTT_METHOD=vox
+  export XX_PTT_DEV=none XX_AUDIO_IN=default XX_AUDIO_OUT=default
+}
+
+mode_of() { stat -c %a "$1"; }
+
+# Set up everything template_render_all needs: identity, secret, ok state rows.
+prep_all() {
+  id_save
+  unset XX_CALL XX_GRID XX_NAME_OP XX_RIG_MODEL XX_RIG_BAUD XX_CAT_DEV XX_PTT_METHOD XX_PTT_DEV XX_AUDIO_IN XX_AUDIO_OUT
+  printf 'winlink=s3cr3t-PW\n' > "$XX_CONFIG_DIR/secrets.conf"
+  chmod 600 "$XX_CONFIG_DIR/secrets.conf"
+  for a in fldigi flrig js8call wsjtx pat direwolf ardopcf; do
+    state_set "$a" 1.0 apt ok
+  done
+}
+
+# ---- template_render basics ----
+
+@test "render: js8call.ini gets MyCall and MyGrid" {
+  run template_render "$T/js8call.ini.tmpl" "$HOME/.config/JS8Call.ini"
+  [ "$status" -eq 0 ]
+  grep -qx 'MyCall=KD7ABC' "$HOME/.config/JS8Call.ini"
+  grep -qx 'MyGrid=CN87up' "$HOME/.config/JS8Call.ini"
+  grep -qx '\[Configuration\]' "$HOME/.config/JS8Call.ini"
+}
+
+@test "render: an unset variable fails and the message names it" {
+  printf 'a={{XX_NOPE_ONE}} b={{XX_CALL}} c={{XX_NOPE_TWO}}\n' > "$BATS_TEST_TMPDIR/x.tmpl"
+  run -1 template_render "$BATS_TEST_TMPDIR/x.tmpl" "$BATS_TEST_TMPDIR/out"
+  [[ "$output" == *XX_NOPE_ONE* ]]
+  [[ "$output" == *XX_NOPE_TWO* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/out" ]
+}
+
+@test "render: value with & and replacement-looking text stays literal" {
+  export XX_NAME_OP='A & B \1 $(x)'
+  printf 'n={{XX_NAME_OP}}\n' > "$BATS_TEST_TMPDIR/x.tmpl"
+  run template_render "$BATS_TEST_TMPDIR/x.tmpl" "$BATS_TEST_TMPDIR/out"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/out")" = 'n=A & B \1 $(x)' ]
+}
+
+@test "render: a value containing a line break is refused" {
+  export XX_NAME_OP=$'a\nb'
+  printf 'n={{XX_NAME_OP}}\n' > "$BATS_TEST_TMPDIR/x.tmpl"
+  run -1 template_render "$BATS_TEST_TMPDIR/x.tmpl" "$BATS_TEST_TMPDIR/out"
+  [[ "$output" == *XX_NAME_OP* ]]
+}
+
+@test "render: backs up existing dest once, first render only" {
+  printf 'original\n' > "$BATS_TEST_TMPDIR/out"
+  printf 'v={{XX_CALL}}\n' > "$BATS_TEST_TMPDIR/x.tmpl"
+  template_render "$BATS_TEST_TMPDIR/x.tmpl" "$BATS_TEST_TMPDIR/out"
+  [ "$(cat "$BATS_TEST_TMPDIR/out.xx-bak")" = original ]
+  export XX_CALL=W1AW
+  template_render "$BATS_TEST_TMPDIR/x.tmpl" "$BATS_TEST_TMPDIR/out"
+  [ "$(cat "$BATS_TEST_TMPDIR/out.xx-bak")" = original ]
+  [ "$(cat "$BATS_TEST_TMPDIR/out")" = 'v=W1AW' ]
+}
+
+@test "render: no leftover temp files next to dest" {
+  template_render "$T/js8call.ini.tmpl" "$HOME/.config/JS8Call.ini"
+  run ls -A "$HOME/.config"
+  [[ "$output" != *JS8Call.ini.* ]]
+}
+
+# ---- INI merge ----
+
+@test "ini merge: user keys survive (Font=Mono) and managed keys update" {
+  mkdir -p "$HOME/.config"
+  printf '[Configuration]\nFont=Mono\nMyCall=OLD1\n\n[Other]\nMyCall=keepme\nZ=1\n' > "$HOME/.config/JS8Call.ini"
+  template_render "$T/js8call.ini.tmpl" "$HOME/.config/JS8Call.ini"
+  f="$HOME/.config/JS8Call.ini"
+  grep -qx 'Font=Mono' "$f"
+  grep -qx 'MyCall=KD7ABC' "$f"
+  ! grep -qx 'MyCall=OLD1' "$f"
+  # same key name in another section is untouched
+  awk '/^\[Other\]/{o=1} o && /^MyCall=keepme$/{ok=1} END{exit !ok}' "$f"
+  grep -qx 'MyGrid=CN87up' "$f"
+  # managed keys added to [Configuration], not [Other]
+  awk '/^\[Configuration\]/{c=1;next} /^\[/{c=0} c && /^MyGrid=/{ok=1} END{exit !ok}' "$f"
+}
+
+@test "ini merge: file without the section gets it appended" {
+  printf '[General]\nA=1\n' > "$HOME/.config/WSJT-X.ini"
+  template_render "$T/wsjtx.ini.tmpl" "$HOME/.config/WSJT-X.ini"
+  f="$HOME/.config/WSJT-X.ini"
+  grep -qx 'A=1' "$f"
+  grep -qx '\[Configuration\]' "$f"
+  grep -qx 'MyCall=KD7ABC' "$f"
+}
+
+@test "ini merge: rendering twice is stable" {
+  template_render "$T/wsjtx.ini.tmpl" "$HOME/.config/WSJT-X.ini"
+  cp "$HOME/.config/WSJT-X.ini" "$BATS_TEST_TMPDIR/once"
+  template_render "$T/wsjtx.ini.tmpl" "$HOME/.config/WSJT-X.ini"
+  cmp "$BATS_TEST_TMPDIR/once" "$HOME/.config/WSJT-X.ini"
+}
+
+@test "wsjtx: real rig keys and PTT method value" {
+  export XX_PTT_METHOD=cat
+  template_render "$T/wsjtx.ini.tmpl" "$HOME/.config/WSJT-X.ini"
+  f="$HOME/.config/WSJT-X.ini"
+  grep -qx 'CATSerialPort=/dev/radio-cat' "$f"
+  grep -qx 'CATSerialRate=9600' "$f"
+  grep -qx 'PTTMethod=1' "$f"
+  grep -qx 'PTTport=CAT' "$f"
+  grep -qx 'SoundInName=default' "$f"
+  grep -qx 'SoundOutName=default' "$f"
+  grep -q '^Rig=' "$f"
+}
+
+# ---- JSON (Pat) ----
+
+@test "pat: JSON has mycall and locator, mode 600" {
+  printf 'winlink=pw1\n' > "$XX_CONFIG_DIR/secrets.conf"
+  XX_WINLINK_PASS=pw1
+  template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
+  f="$HOME/.config/pat/config.json"
+  [ "$(jq -r .mycall "$f")" = KD7ABC ]
+  [ "$(jq -r .locator "$f")" = CN87up ]
+  [ "$(jq -r .secure_login_password "$f")" = pw1 ]
+  [ "$(mode_of "$f")" = 600 ]
+}
+
+@test "pat: JSON-special characters in the password stay valid JSON" {
+  XX_WINLINK_PASS='p"w\x'
+  template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
+  [ "$(jq -r .secure_login_password "$HOME/.config/pat/config.json")" = 'p"w\x' ]
+}
+
+@test "pat: merge keeps user keys and other rigs, tightens mode to 600" {
+  mkdir -p "$HOME/.config/pat"
+  printf '{"mycall":"OLD","http_addr":"0.0.0.0:9999","hamlib_rigs":{"mine":{"address":"x:1"}}}\n' > "$HOME/.config/pat/config.json"
+  chmod 644 "$HOME/.config/pat/config.json"
+  XX_WINLINK_PASS=pw1
+  template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
+  f="$HOME/.config/pat/config.json"
+  [ "$(jq -r .mycall "$f")" = KD7ABC ]
+  [ "$(jq -r .http_addr "$f")" = 0.0.0.0:9999 ]
+  [ "$(jq -r '.hamlib_rigs.mine.address' "$f")" = x:1 ]
+  [ "$(jq -r '.hamlib_rigs | keys | length' "$f")" = 2 ]
+  [ "$(mode_of "$f")" = 600 ]
+  [ "$(mode_of "$f.xx-bak")" = 600 ]
+}
+
+@test "pat: an empty password never wipes an existing one" {
+  mkdir -p "$HOME/.config/pat"
+  printf '{"secure_login_password":"keepme"}\n' > "$HOME/.config/pat/config.json"
+  XX_WINLINK_PASS=''
+  template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
+  [ "$(jq -r .secure_login_password "$HOME/.config/pat/config.json")" = keepme ]
+}
+
+@test "pat: invalid existing JSON fails without touching it" {
+  mkdir -p "$HOME/.config/pat"
+  printf '{not json' > "$HOME/.config/pat/config.json"
+  XX_WINLINK_PASS=pw1
+  run -1 template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
+  [[ "$output" == *config.json* ]]
+  [ "$(cat "$HOME/.config/pat/config.json")" = '{not json' ]
+}
+
+@test "pat: ardop and rigctld entries are present" {
+  XX_WINLINK_PASS=pw1
+  export XX_PTT_METHOD=cat
+  template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
+  f="$HOME/.config/pat/config.json"
+  [ "$(jq -r '.ardop.addr' "$f")" = localhost:8515 ]
+  [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = true ]
+  [ "$(jq -r '.ardop.rig' "$f")" = xx-radio ]
+  [ "$(jq -r '.hamlib_rigs["xx-radio"].address' "$f")" = localhost:4532 ]
+}
+
+# ---- XML (fldigi) ----
+
+@test "fldigi: fresh file has real element names and hamlib rig settings" {
+  export XX_RIG_MODEL=1049 XX_RIG_BAUD=19200 XX_PTT_METHOD=cat
+  template_render "$T/fldigi_def.xml.tmpl" "$HOME/.fldigi/fldigi_def.xml"
+  f="$HOME/.fldigi/fldigi_def.xml"
+  grep -q '<MYCALL>KD7ABC</MYCALL>' "$f"
+  grep -q '<MYLOC>CN87up</MYLOC>' "$f"
+  grep -q '<MYNAME>Pat Smith</MYNAME>' "$f"
+  grep -q '<HAMRIGMODEL>1049</HAMRIGMODEL>' "$f"
+  grep -q '<HAMRIGBAUDRATE>6</HAMRIGBAUDRATE>' "$f"
+  grep -q '<HAMRIGDEVICE>/dev/radio-cat</HAMRIGDEVICE>' "$f"
+  grep -q '<CHKUSEHAMLIBIS>1</CHKUSEHAMLIBIS>' "$f"
+}
+
+@test "fldigi: XML special characters in the name are escaped" {
+  export XX_NAME_OP='Tom & <Jerry>'
+  template_render "$T/fldigi_def.xml.tmpl" "$HOME/.fldigi/fldigi_def.xml"
+  grep -q '<MYNAME>Tom &amp; &lt;Jerry&gt;</MYNAME>' "$HOME/.fldigi/fldigi_def.xml"
+}
+
+@test "fldigi: merge replaces only managed element text, keeps the rest" {
+  mkdir -p "$HOME/.fldigi"
+  cat > "$HOME/.fldigi/fldigi_def.xml" <<'X'
+<FLDIGI_DEFS>
+
+<MYCALL>OLD</MYCALL>
+
+<MYQTH>Boise</MYQTH>
+
+<WF_CURSOR>9</WF_CURSOR>
+
+</FLDIGI_DEFS>
+X
+  template_render "$T/fldigi_def.xml.tmpl" "$HOME/.fldigi/fldigi_def.xml"
+  f="$HOME/.fldigi/fldigi_def.xml"
+  grep -q '<MYCALL>KD7ABC</MYCALL>' "$f"
+  ! grep -q OLD "$f"
+  grep -q '<MYQTH>Boise</MYQTH>' "$f"
+  grep -q '<WF_CURSOR>9</WF_CURSOR>' "$f"
+  grep -q '<MYLOC>CN87up</MYLOC>' "$f"
+  # new elements land inside the root element
+  [ "$(tail -n 1 "$f")" = '</FLDIGI_DEFS>' ]
+  [ "$(grep -c '<MYCALL>' "$f")" = 1 ]
+}
+
+# ---- flrig, ardop, direwolf ----
+
+@test "flrig: serial keys use flrig's own names and baud index" {
+  export XX_RIG_BAUD=38400 XX_PTT_METHOD=rts XX_PTT_DEV=/dev/radio-cat
+  template_render "$T/flrig.prefs.tmpl" "$HOME/.flrig/NONE.prefs"
+  f="$HOME/.flrig/NONE.prefs"
+  grep -qx 'xcvr_serial_port:/dev/radio-cat' "$f"
+  grep -qx 'serial_baudrate:7' "$f"
+  grep -qx 'ptt_via_rts:1' "$f"
+  grep -qx 'ptt_via_cat:0' "$f"
+}
+
+@test "flrig: merge keeps other keys" {
+  mkdir -p "$HOME/.flrig"
+  printf '; FLTK preferences file format 1.0\n[.]\nmainx:50\nserial_baudrate:0\n' > "$HOME/.flrig/NONE.prefs"
+  template_render "$T/flrig.prefs.tmpl" "$HOME/.flrig/NONE.prefs"
+  f="$HOME/.flrig/NONE.prefs"
+  grep -qx 'mainx:50' "$f"
+  grep -qx 'serial_baudrate:5' "$f"
+  [ "$(grep -c '^serial_baudrate:' "$f")" = 1 ]
+}
+
+@test "ardop.env: values rendered KEY=VALUE" {
+  template_render "$T/ardop.env.tmpl" "$XX_CONFIG_DIR/ardop.env"
+  grep -qx 'ARDOP_PORT=8515' "$XX_CONFIG_DIR/ardop.env"
+  grep -qx 'ARDOP_CAPTURE=default' "$XX_CONFIG_DIR/ardop.env"
+}
+
+@test "direwolf: fresh file has MYCALL, ADEVICE and PTT for cat" {
+  export XX_PTT_METHOD=cat XX_RIG_MODEL=1049
+  template_render "$T/direwolf.conf.tmpl" "$HOME/.config/direwolf/direwolf.conf"
+  f="$HOME/.config/direwolf/direwolf.conf"
+  grep -qx 'MYCALL KD7ABC' "$f"
+  grep -qx 'ADEVICE default default' "$f"
+  grep -qx 'PTT RIG 2 localhost:4532' "$f"
+}
+
+@test "direwolf: merge replaces managed lines, appends missing, keeps the rest" {
+  mkdir -p "$HOME/.config/direwolf"
+  printf '# my notes\nMYCALL N0CALL\nCHANNEL 0\nMODEM 300\nPTT /dev/ttyUSB9 RTS\n' > "$HOME/.config/direwolf/direwolf.conf"
+  export XX_PTT_METHOD=rts XX_PTT_DEV=/dev/radio-ptt
+  template_render "$T/direwolf.conf.tmpl" "$HOME/.config/direwolf/direwolf.conf"
+  f="$HOME/.config/direwolf/direwolf.conf"
+  grep -qx '# my notes' "$f"
+  grep -qx 'MODEM 300' "$f"
+  grep -qx 'MYCALL KD7ABC' "$f"
+  grep -qx 'PTT /dev/radio-ptt RTS' "$f"
+  grep -qx 'ADEVICE default default' "$f"
+  [ "$(grep -c '^MYCALL' "$f")" = 1 ]
+}
+
+@test "direwolf: switching to vox replaces the PTT line, and re-render is stable" {
+  mkdir -p "$HOME/.config/direwolf"
+  printf 'PTT /dev/ttyUSB9 RTS\n' > "$HOME/.config/direwolf/direwolf.conf"
+  template_render "$T/direwolf.conf.tmpl" "$HOME/.config/direwolf/direwolf.conf"
+  f="$HOME/.config/direwolf/direwolf.conf"
+  ! grep -q '^PTT ' "$f"
+  cp "$f" "$BATS_TEST_TMPDIR/once"
+  template_render "$T/direwolf.conf.tmpl" "$f"
+  cmp "$BATS_TEST_TMPDIR/once" "$f"
+}
+
+# ---- template_render_all ----
+
+@test "render_all: renders every app with state ok to its destination" {
+  prep_all
+  run template_render_all
+  [ "$status" -eq 0 ]
+  [ -f "$HOME/.fldigi/fldigi_def.xml" ]
+  [ -f "$HOME/.flrig/NONE.prefs" ]
+  [ -f "$HOME/.config/JS8Call.ini" ]
+  [ -f "$HOME/.config/WSJT-X.ini" ]
+  [ -f "$HOME/.config/pat/config.json" ]
+  [ -f "$HOME/.config/direwolf/direwolf.conf" ]
+  [ -f "$XX_CONFIG_DIR/ardop.env" ]
+  grep -q 'rendered' "$XX_LOG_FILE"
+}
+
+@test "render_all: only apps with state ok are rendered; skips are logged" {
+  prep_all
+  state_set js8call 1.0 deb failed:network
+  state_set wsjtx 1.0 deb skipped
+  run template_render_all
+  [ "$status" -eq 0 ]
+  [ ! -e "$HOME/.config/JS8Call.ini" ]
+  [ ! -e "$HOME/.config/WSJT-X.ini" ]
+  [ -f "$HOME/.config/pat/config.json" ]
+  grep -q 'skip.*JS8Call.ini' "$XX_LOG_FILE"
+}
+
+@test "render_all: radio.conf is parsed (never sourced); defaults without it" {
+  prep_all
+  template_render_all
+  grep -q '<HAMRIGMODEL>1</HAMRIGMODEL>' "$HOME/.fldigi/fldigi_def.xml"
+  grep -qx 'CATSerialPort=/dev/radio-cat' "$HOME/.config/WSJT-X.ini"
+  printf 'XX_RIG_MODEL=1049\nXX_RIG_BAUD=115200\nXX_PTT_METHOD=cat\nXX_AUDIO_IN=$(touch %s/pwned)\n' "$BATS_TEST_TMPDIR" > "$XX_CONFIG_DIR/radio.conf"
+  run template_render_all
+  [ "$status" -eq 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
+  grep -q '<HAMRIGMODEL>1049</HAMRIGMODEL>' "$HOME/.fldigi/fldigi_def.xml"
+  grep -q '<HAMRIGBAUDRATE>9</HAMRIGBAUDRATE>' "$HOME/.fldigi/fldigi_def.xml"
+}
+
+@test "render_all: a bad baud in radio.conf is refused with a fix" {
+  prep_all
+  printf 'XX_RIG_BAUD=1234\n' > "$XX_CONFIG_DIR/radio.conf"
+  run -1 template_render_all
+  [[ "$output" == *XX_RIG_BAUD* ]]
+}
+
+@test "render_all: one failure still renders the rest, then returns non-zero" {
+  prep_all
+  mkdir -p "$HOME/.config/pat"
+  printf '{broken' > "$HOME/.config/pat/config.json"
+  run template_render_all
+  [ "$status" -ne 0 ]
+  [ -f "$HOME/.config/direwolf/direwolf.conf" ]
+  [ -f "$XX_CONFIG_DIR/ardop.env" ]
+}
+
+@test "render_all: password lands only in Pat's config, never in the log or other files" {
+  prep_all
+  run template_render_all
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .secure_login_password "$HOME/.config/pat/config.json")" = s3cr3t-PW ]
+  [ "$(mode_of "$HOME/.config/pat/config.json")" = 600 ]
+  run grep -rl 's3cr3t-PW' "$HOME" --exclude=secrets.conf
+  [ "$output" = "$HOME/.config/pat/config.json" ]
+  ! grep -q 's3cr3t-PW' "$XX_LOG_FILE"
+}
+
+@test "render_all: second run backs up nothing new and is stable" {
+  prep_all
+  template_render_all
+  cp "$HOME/.config/WSJT-X.ini" "$BATS_TEST_TMPDIR/w1"
+  template_render_all
+  cmp "$BATS_TEST_TMPDIR/w1" "$HOME/.config/WSJT-X.ini"
+  [ ! -e "$HOME/.config/WSJT-X.ini.xx-bak" ]
+}
+
+@test "render_all: no identity yet means skip quietly, rc 0" {
+  state_set pat 1.0 deb ok
+  unset XX_CALL XX_GRID XX_NAME_OP
+  run template_render_all
+  [ "$status" -eq 0 ]
+  [ ! -e "$HOME/.config/pat/config.json" ]
+  grep -q 'xx-user' "$XX_LOG_FILE"
+}
+
+@test "render: rts keying without a PTT device is refused with a fix" {
+  export XX_PTT_METHOD=rts XX_PTT_DEV=none
+  run -1 template_render "$T/direwolf.conf.tmpl" "$HOME/.config/direwolf/direwolf.conf"
+  [[ "$output" == *XX_PTT_DEV* ]]
+  [ ! -e "$HOME/.config/direwolf/direwolf.conf" ]
+}

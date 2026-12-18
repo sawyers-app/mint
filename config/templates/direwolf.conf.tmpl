@@ -1,0 +1,5 @@
+{{! Upstream checked: https://github.com/wb2osz/direwolf  conf/generic.conf (MYCALL, ADEVICE <in> <out>, PTT <device> RTS | PTT RIG <model> <port>; hamlib model 2 = rigctld over the network). }}
+{{! Only these three directives are managed. A vox rig has no PTT line: it becomes the marker comment "#XX-PTT ..." so a later render still finds it. }}
+ADEVICE {{XX_AUDIO_IN}} {{XX_AUDIO_OUT}}
+MYCALL {{XX_CALL}}
+{{XX_T_DW_PTT_LINE}}

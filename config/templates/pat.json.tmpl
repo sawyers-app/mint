@@ -1,0 +1,20 @@
+{{! Upstream checked: https://github.com/la5nta/pat  cfg/config.go (json keys mycall, secure_login_password, locator, hamlib_rigs, ardop). }}
+{{! Pat talks to the radio through rigctld (the xx-rigctld unit) on localhost:4532; ardop.rig names the hamlib_rigs entry. }}
+{{! Holds the Winlink password: written mode 600. An empty password is never merged over an existing one. }}
+{
+  "mycall": "{{XX_CALL}}",
+  "secure_login_password": "{{XX_WINLINK_PASS}}",
+  "locator": "{{XX_GRID}}",
+  "hamlib_rigs": {
+    "xx-radio": {
+      "network": "tcp",
+      "address": "localhost:4532",
+      "VFO": ""
+    }
+  },
+  "ardop": {
+    "addr": "localhost:8515",
+    "rig": "xx-radio",
+    "ptt_ctrl": {{XX_T_PAT_PTT}}
+  }
+}
