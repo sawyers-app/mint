@@ -5,6 +5,12 @@
 # Exits with run_install's code (0 = every app installed, 3 = a failure).
 set -Eeuo pipefail
 
+# Smoke installs change the system for real: only ever run them inside the test container.
+if [ ! -f /.dockerenv ] && [ -z "${XX_IN_CONTAINER:-}" ]; then
+  echo "smoke.sh really installs software and must run inside the test container: use tests/run.sh smoke <id>..." >&2
+  exit 2
+fi
+
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export XX_REPO_DIR="$root"
 

@@ -19,7 +19,7 @@ _dl_sha256() {
 # True when the file starts (after whitespace) with an HTML document marker.
 _dl_looks_like_html() {
   local top
-  top="$(head -c 512 "$1" | tr -d ' \t\r\n' | tr '[:upper:]' '[:lower:]')" || return 1
+  top="$(head -c 512 "$1" | tr -d ' \t\r\n\0' | tr '[:upper:]' '[:lower:]')" || return 1
   case "$top" in
     '<!doctypehtml'*|'<html'*) return 0 ;;
     *) return 1 ;;

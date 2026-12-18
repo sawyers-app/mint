@@ -637,19 +637,19 @@ app lynis \
 
 # source: https://github.com/evilsocket/opensnitch/releases/tag/v1.8.0
 app opensnitch \
-  name="OpenSnitch" cat=security platform=none easy=yes \
+  name="OpenSnitch" cat=security platform=none easy=no \
   method=deb ver=1.8.0 pkg="opensnitch python3-opensnitch-ui" bin=opensnitch-ui \
   url="https://github.com/evilsocket/opensnitch/releases/download/v{ver}/opensnitch_{ver}-1_amd64.deb" \
   sha256=9f517926877f07761ca95ec43dc9daefecac582574f9856079e1064be3fa1c8a \
   desc="Application firewall: asks you before a program may connect to the internet." \
-  note="Installed but switched off. It would pop up a question for every connection, so it only starts when you turn it on in Hardening (amrron harden)."
+  note="Only installed when you pick it. The installer switches it off straight after installing (and keeps its tray icon from starting at login), because it would ask a question for every connection. It is switched on only by Hardening (amrron harden)."
 
 # source: https://packages.ubuntu.com/noble/fail2ban
 app fail2ban \
-  name="Fail2ban" cat=security platform=none easy=yes \
+  name="Fail2ban" cat=security platform=none easy=no \
   method=apt pkg=fail2ban bin=fail2ban-client \
   desc="Blocks computers that keep guessing your passwords." \
-  note="Installed only. Its settings are left alone until you choose them in Hardening (amrron harden)."
+  note="Only installed when you pick it. The installer switches it off straight after installing, because the Linux Mint package would start watching SSH logins on its own. It is switched on only by Hardening (amrron harden)."
 
 # source: https://packages.ubuntu.com/noble/ufw
 app ufw \
@@ -1223,6 +1223,16 @@ _apps_apt_install_debs() {
   return "$rc"
 }
 
+# _apps_service_off <unit>: switch a service off now and at boot. Without a running
+# systemd (a container) `--root=/` edits the unit links directly.
+_apps_service_off() {
+  if [ -d "${XX_SYSTEMD_DIR:-/run/systemd/system}" ]; then
+    run_logged sudo systemctl disable --now "$1"
+  else
+    run_logged sudo systemctl --root=/ disable "$1.service"
+  fi
+}
+
 # _apps_fetch_or_fail <what> <url> <sha256|float> <name>: dl_fetch with a classed failure.
 # The cached path lands in _M_FILE (this runs in the current shell, never in $(...)).
 _apps_fetch_or_fail() {
@@ -1239,6 +1249,8 @@ _apps_fetch_or_fail() {
 # Proton publishes a version list. Read it, take the STABLE .deb, download it and
 # check Proton's own SHA-512 before installing (the file's name always says "beta").
 _PROTON_MANIFEST_URL="https://proton.me/download/mail/linux/version.json"
+# Never accept an older version than the one we tested (a replayed old manifest).
+_PROTON_MIN_VER=1.16.1
 
 protonmail::install() {
   local manifest row ver url want got
@@ -1254,6 +1266,10 @@ protonmail::install() {
       || [[ "$url" != https://proton.me/download/mail/linux/* ]] \
       || ! [[ "$want" =~ ^[0-9a-f]{128}$ ]]; then
     method_fail download "Proton's version list did not have a stable .deb with a checksum, so Proton Mail was not installed. Try again later, or download it from https://proton.me/mail/download."
+    return 1
+  fi
+  if [ "$(printf '%s\n%s\n' "$_PROTON_MIN_VER" "$ver" | sort -V | head -n 1)" != "$_PROTON_MIN_VER" ]; then
+    method_fail checksum "Proton's version list offers Proton Mail $ver, which is older than $_PROTON_MIN_VER, the oldest version we tested. It was not installed. Try again later and report this if it repeats."
     return 1
   fi
   _apps_fetch_or_fail "Proton Mail $ver" "$url" float "protonmail-$ver.deb" || return 1
@@ -1277,14 +1293,15 @@ protonmail::remove() { _m_apt_sudo apt-get remove -y proton-mail; }
 # published on https://veracrypt.io/en/Downloads.html.
 _VERACRYPT_FPR=5069A233D55A0EEB174A5FC3821ACD02680D16DE
 _VERACRYPT_KEY_URL="https://veracrypt.io/VeraCrypt_PGP_public_key.asc"
-_VERACRYPT_SIG_URL="https://github.com/VeraCrypt/VeraCrypt/releases/download/VeraCrypt_1.26.31/veracrypt-1.26.31-Ubuntu-24.04-amd64.deb.sig"
 _VERACRYPT_SIG_SHA=c7f4d6d10f504fd064f9a19006e294b85cdd527c182e85bdc749175a3062f592
 
 veracrypt::install() {
-  local deb sig key fprs gh status
+  local deb sig key fprs gh status ver sigurl
+  ver="$(_m_ver veracrypt)" || return 1
+  sigurl="${_VERACRYPT_SIG_URL:-https://github.com/VeraCrypt/VeraCrypt/releases/download/VeraCrypt_$ver/veracrypt-$ver-Ubuntu-24.04-amd64.deb.sig}"
   _m_fetch veracrypt || return 1
   deb="$_M_FILE"
-  _apps_fetch_or_fail "the VeraCrypt signature" "$_VERACRYPT_SIG_URL" "$_VERACRYPT_SIG_SHA" veracrypt.deb.sig || return 1
+  _apps_fetch_or_fail "the VeraCrypt signature" "$sigurl" "$_VERACRYPT_SIG_SHA" veracrypt.deb.sig || return 1
   sig="$_M_FILE"
   _apps_fetch_or_fail "the VeraCrypt signing key" "$_VERACRYPT_KEY_URL" float veracrypt.signing-key || return 1
   key="$_M_FILE"
@@ -1332,30 +1349,43 @@ wireshark::check() { m_apt_check wireshark; }
 wireshark::remove() { m_apt_remove wireshark; }
 
 # === OpenSnitch ===
-# Two .debs (the daemon and its window). The daemon would start asking about every
+# Two .debs (the daemon and its window; the window URL follows the catalog version). The daemon would start asking about every
 # connection straight away, so it is switched off after install; Hardening turns it on.
 # (Without a running systemd, e.g. in a container, `--root=/` edits the unit links directly.)
-_OPENSNITCH_UI_URL="https://github.com/evilsocket/opensnitch/releases/download/v1.8.0/python3-opensnitch-ui_1.8.0-1_all.deb"
 _OPENSNITCH_UI_SHA=3597e6ae5eedbf706622cd64bddc9649acca165ac1f63a444585dfda5435003d
 
 opensnitch::install() {
-  local daemon ui
+  local daemon ui ver url auto app
+  ver="$(_m_ver opensnitch)" || return 1
+  url="${_OPENSNITCH_UI_URL:-https://github.com/evilsocket/opensnitch/releases/download/v$ver/python3-opensnitch-ui_$ver-1_all.deb}"
   _m_fetch opensnitch || return 1
   daemon="$_M_FILE"
-  _apps_fetch_or_fail "the OpenSnitch window program" "$_OPENSNITCH_UI_URL" "$_OPENSNITCH_UI_SHA" python3-opensnitch-ui_1.8.0-1_all.deb || return 1
+  _apps_fetch_or_fail "the OpenSnitch window program" "$url" "$_OPENSNITCH_UI_SHA" "python3-opensnitch-ui_$ver-1_all.deb" || return 1
   ui="$_M_FILE"
   _apps_apt_install_debs "$daemon" "$ui" || return 1
-  if [ -d "${XX_SYSTEMD_DIR:-/run/systemd/system}" ]; then
-    run_logged sudo systemctl disable --now opensnitch \
-      || { method_fail dependency "OpenSnitch installed, but its background service could not be turned off. Run 'sudo systemctl disable --now opensnitch' yourself."; return 1; }
-  else
-    run_logged sudo systemctl --root=/ disable opensnitch.service \
-      || { method_fail dependency "OpenSnitch installed, but its background service could not be turned off. Run 'sudo systemctl disable opensnitch' yourself."; return 1; }
-  fi
+  _apps_service_off opensnitch \
+    || { method_fail dependency "OpenSnitch installed, but its background service could not be turned off. Run 'sudo systemctl disable --now opensnitch' yourself."; return 1; }
+  # No tray icon at login until Hardening turns OpenSnitch on (undo puts the link back).
+  auto="${XX_AUTOSTART_DIR:-/etc/xdg/autostart}/opensnitch_ui.desktop"
+  app="${XX_OPENSNITCH_UI_DESKTOP:-/usr/share/applications/opensnitch_ui.desktop}"
+  journal_cmd install "sudo rm -f $auto" "if [ -e $app ]; then sudo ln -sf $app $auto; fi" \
+    || { method_fail dependency "OpenSnitch installed, but its tray icon could not be kept from starting at login. Run 'sudo rm $auto' yourself."; return 1; }
 }
 
 opensnitch::check() { m_deb_check opensnitch; }
 opensnitch::remove() { m_deb_remove opensnitch; }
+
+# === Fail2ban ===
+# The noble package turns on an SSH jail and starts the service as soon as it is
+# installed. Install it, then switch it off: only Hardening turns it on.
+fail2ban::install() {
+  m_apt_install fail2ban || return 1
+  _apps_service_off fail2ban \
+    || { method_fail dependency "Fail2ban installed, but its background service could not be turned off. Run 'sudo systemctl disable --now fail2ban' yourself."; return 1; }
+}
+
+fail2ban::check() { m_apt_check fail2ban; }
+fail2ban::remove() { m_apt_remove fail2ban; }
 
 # === Wine ===
 # Linux Mint's own packages (with 32-bit support, turned on by `i386=yes`), plus

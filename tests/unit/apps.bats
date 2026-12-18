@@ -524,9 +524,18 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
   [ "$(cat_get pfte method)" = manual ]
   [[ "$(cat_get pfte hint)" == *paranoiaworks.com/download/* ]]
   local id
-  for id in signal session simplex adamant thunderbird protonmail tuta nmail blackmail localsend keepassxc veracrypt kleopatra gpa gtkhash pgpony pfte wireshark etcher lynis opensnitch fail2ban ufw libreoffice audio adb uad-ng vicinae conky gum jq; do
+  for id in signal session simplex adamant thunderbird protonmail tuta nmail blackmail localsend keepassxc veracrypt kleopatra gpa gtkhash pgpony pfte wireshark etcher lynis ufw libreoffice audio adb uad-ng vicinae conky gum jq; do
     [ "$(cat_get "$id" easy)" = yes ] || { echo "$id should be easy=yes"; false; }
   done
+}
+
+@test "fail2ban and opensnitch are not in Easy Install (only Hardening turns them on)" {
+  [ "$(cat_get fail2ban easy)" = no ]
+  [ "$(cat_get opensnitch easy)" = no ]
+  [[ "$(cat_get fail2ban note)" == *"switches it off"* ]]
+  [[ "$(cat_get fail2ban note)" == *"amrron harden"* ]]
+  [[ "$(cat_get opensnitch note)" == *"switches it off"* ]]
+  [[ "$(cat_get opensnitch note)" == *"amrron harden"* ]]
 }
 
 @test "wine is optional, 32-bit, and ships a pinned winetricks" {
@@ -558,7 +567,7 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
 
 @test "the Task 12 apps with their own install step also define a check and a remove" {
   local id
-  for id in protonmail veracrypt wireshark opensnitch wine; do
+  for id in protonmail veracrypt wireshark opensnitch fail2ban wine; do
     cat_has_fn "$id" install
     cat_has_fn "$id" check
     cat_has_fn "$id" remove
@@ -776,4 +785,79 @@ wine_fixture() {
   method_install blackmail
   method_check blackmail
   grep -q 'HREF="https://black.com"' "$XX_CONFIG_DIR/bookmarks.html"
+}
+
+# --- fix round 1 ---------------------------------------------------------------------
+
+@test "fail2ban installs the package and then switches the service off (systemd running)" {
+  mkdir -p "$BATS_TEST_TMPDIR/sysd"
+  export XX_SYSTEMD_DIR="$BATS_TEST_TMPDIR/sysd"
+  method_install fail2ban
+  grep -q 'apt-get install -y fail2ban' "$STUB_LOG"
+  grep -q 'systemctl disable --now fail2ban' "$STUB_LOG"
+  local a b
+  a="$(grep -n 'apt-get install -y fail2ban' "$STUB_LOG" | head -n 1 | cut -d: -f1)"
+  b="$(grep -n 'systemctl disable --now fail2ban' "$STUB_LOG" | head -n 1 | cut -d: -f1)"
+  [ "$a" -lt "$b" ]
+}
+
+@test "fail2ban without a running systemd is switched off offline (--root=/)" {
+  export XX_SYSTEMD_DIR="$BATS_TEST_TMPDIR/no-systemd"
+  method_install fail2ban
+  grep -q 'systemctl --root=/ disable fail2ban.service' "$STUB_LOG"
+}
+
+@test "fail2ban: a service that cannot be switched off is class dependency" {
+  mkdir -p "$BATS_TEST_TMPDIR/sysd"
+  export XX_SYSTEMD_DIR="$BATS_TEST_TMPDIR/sysd"
+  SYSTEMCTL_STUB_FAIL_ON=disable run method_install fail2ban
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = dependency ]
+}
+
+@test "opensnitch removes its tray-icon autostart link through the journal, and undo puts it back" {
+  opensnitch_fixture
+  export XX_SYSTEMD_DIR="$BATS_TEST_TMPDIR/no-systemd"
+  export XX_AUTOSTART_DIR="$BATS_TEST_TMPDIR/autostart" XX_OPENSNITCH_UI_DESKTOP="$BATS_TEST_TMPDIR/opensnitch_ui.desktop"
+  mkdir -p "$XX_AUTOSTART_DIR"
+  : > "$XX_OPENSNITCH_UI_DESKTOP"
+  ln -s "$XX_OPENSNITCH_UI_DESKTOP" "$XX_AUTOSTART_DIR/opensnitch_ui.desktop"
+  method_install opensnitch
+  [ ! -e "$XX_AUTOSTART_DIR/opensnitch_ui.desktop" ]
+  journal_list install | grep -q 'opensnitch_ui.desktop'
+  run journal_undo install
+  [ "$status" -eq 0 ]
+  [ -L "$XX_AUTOSTART_DIR/opensnitch_ui.desktop" ]
+}
+
+@test "the VeraCrypt signature address follows the catalog version" {
+  veracrypt_fixture
+  unset _VERACRYPT_SIG_URL
+  CAT_DATA["veracrypt|ver"]="9.9.9"
+  run method_install veracrypt
+  [ "$status" -ne 0 ]
+  grep -q 'VeraCrypt_9.9.9/veracrypt-9.9.9-Ubuntu-24.04-amd64.deb.sig' "$STUB_LOG"
+}
+
+@test "the OpenSnitch window deb address follows the catalog version" {
+  opensnitch_fixture
+  unset _OPENSNITCH_UI_URL
+  CAT_DATA["opensnitch|ver"]="9.9.9"
+  run method_install opensnitch
+  [ "$status" -ne 0 ]
+  grep -q 'v9.9.9/python3-opensnitch-ui_9.9.9-1_all.deb' "$STUB_LOG"
+}
+
+@test "protonmail refuses a manifest older than the version we tested" {
+  _PROTON_MANIFEST_URL="https://example.test/version-old.json"
+  run method_install protonmail
+  [ "$status" -ne 0 ]
+  [ "$(cat "$XX_FAIL_FILE")" = checksum ]
+  ! grep -q 'apt-get install -y ./' "$STUB_LOG"
+}
+
+@test "protonmail accepts a newer stable version than the floor" {
+  _PROTON_MIN_VER=1.2.0
+  method_install protonmail
+  grep -q 'apt-get install -y ./protonmail-1.16.1.deb' "$STUB_LOG"
 }
