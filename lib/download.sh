@@ -114,6 +114,8 @@ dl_fetch() {
   else
     _dl_curl "$part" "$url" || rc=$?
   fi
+  # Ctrl+C: stopped, not failed; nothing to explain (as when curl ran in the foreground).
+  [ "$rc" -ne 130 ] || { rm -f "$part"; return 130; }
   if [ "$rc" -ne 0 ]; then
     rm -f "$part"
     case "$rc" in

@@ -437,6 +437,10 @@ ui_progress() {
   _UI_PROG_STOPD="$stopd"
   saved_trap="$(trap -p INT)"
   [ "$saved_trap" != "trap -- '' SIGINT" ] || ignore=1
+  # The handler is in place before the job starts: a Ctrl+C right at the start is not
+  # missed. The job's subshell starts with it reset (bash resets caught signals there).
+  _UI_PROG_INT=0
+  [ "$ignore" = 1 ] || trap _ui_progress_on_int INT
   # A function or subshell job keeps SIGINT (only simple async commands ignore it), so
   # Ctrl+C on the terminal reaches it just as it would a foreground command; a caller's
   # trap '' INT is inherited instead.
@@ -446,8 +450,7 @@ ui_progress() {
     ( _ui_progress_job "$ignore" "$stopf" "$@" ) &
   fi
   pid=$!
-  _UI_PROG_INT=0 _UI_PROG_TTY="$tty" _UI_PROG_HEAD="$head" _UI_PROG_DRAWN=0
-  [ "$ignore" = 1 ] || trap _ui_progress_on_int INT
+  _UI_PROG_TTY="$tty" _UI_PROG_HEAD="$head" _UI_PROG_DRAWN=0
   if [ "$tty" = 1 ]; then
     saved_term="$(trap -p TERM)"; saved_hup="$(trap -p HUP)"
     # shellcheck disable=SC2064  # the saved traps are fixed now, on purpose
@@ -504,9 +507,12 @@ ui_progress() {
     wait "$pid" || rc=$?  # reap the job; after Ctrl+C its status is irrelevant here
     _ui_progress_rmstop
     trap - INT
-    [ -z "$saved_trap" ] || eval "$saved_trap"
-    kill -INT $$
-    ui_fail "$title (interrupted)"
+    # Re-raise in this very process: in a subshell ($(dl_fetch …)) that ends the subshell
+    # as Ctrl+C would have; the caller's trap belongs to the main shell, which got its
+    # own SIGINT.
+    if [ "$BASHPID" = "$$" ] && [ -n "$saved_trap" ]; then eval "$saved_trap"; fi
+    kill -INT "$BASHPID"
+    [ "$quiet" = 1 ] || ui_fail "$title (interrupted)"
     return 130
   fi
   if [ "$ignore" = 0 ]; then

@@ -276,12 +276,15 @@ run_progress_state() {
   fi
   size="$(wc -c < "$f")" || size="$pos"
   size="${size//[[:space:]]/}"
-  [ $((size - pos)) -le "$_RUNNER_PROG_CAP" ] || pos=$((size - _RUNNER_PROG_CAP))
+  local cut=0
+  if [ $((size - pos)) -gt "$_RUNNER_PROG_CAP" ]; then pos=$((size - _RUNNER_PROG_CAP)); cut=1; fi
   chunk="$(tail -c +"$((pos + 1))" "$f"; printf x)" || chunk="x"
   chunk="${chunk%x}"
   # Whole lines only: a line still being written is read next time.
   if [[ "$chunk" == *$'\n'* ]]; then chunk="${chunk%$'\n'*}"$'\n'; else chunk=""; fi
   pos=$((pos + $(_runner_bytelen "$chunk")))
+  # A read cut at the cap starts mid-line: that piece is not a line of its own.
+  [ "$cut" = 0 ] || chunk="${chunk#*$'\n'}"
   out="$(LC_ALL=C awk -v vars="$vars" -v seenf="$seen" '
     function pkg(s) { sub(/[ :].*/, "", s); return s }
     function clean(s) { sub(/\r+$/, "", s); sub(/.*\r/, "", s); gsub(/[ \t]+/, " ", s); gsub(/[[:cntrl:]]/, "", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
@@ -384,10 +387,11 @@ _runner_kill_job() {
   ui_kill_tree "$pid"
 }
 
-# _runner_sudo_start: ask for the sudo password once, here on the terminal, then keep
-# it fresh in the background until _runner_sudo_stop. rc 1 = password refused.
+# _runner_sudo_start [what]: ask for the sudo password once, here on the terminal, then
+# keep it fresh in the background until _runner_sudo_stop. rc 1 = password refused,
+# said as "so nothing was <what>" (default: installed).
 _runner_sudo_start() {
-  local secs="${XX_SUDO_REFRESH_SECS:-50}" parent="$$"
+  local secs="${XX_SUDO_REFRESH_SECS:-50}" parent="$$" what="${1:-installed}"
   _RUNNER_SUDO_PID=""
   if ! command -v sudo >/dev/null 2>&1; then
     log_warn "sudo was not found, so apps that need administrator rights will fail. Install it: apt install sudo (as root)."
@@ -396,7 +400,7 @@ _runner_sudo_start() {
   case "$secs" in ''|*[!0-9]*|0) secs=50 ;; esac
   # shellcheck disable=SC2024  # the log only gets sudo's own messages; the prompt uses the terminal
   if ! sudo -v >> "$XX_LOG_FILE"; then
-    ui_fail "Your password was not accepted (sudo), so nothing was installed."
+    ui_fail "Your password was not accepted (sudo), so nothing was $what."
     printf "    Fix: run 'sudo -v' in a terminal to check that your password works, then retry.\n" >&2
     return 1
   fi
@@ -417,7 +421,7 @@ _runner_sudo_stop() {
 
 # run_sudo_hold / run_sudo_release: the same password-once keep-alive as run_install,
 # for other long sudo jobs (the Linux Mint update). rc 1 = password refused (said why).
-run_sudo_hold() { _runner_sudo_start; }
+run_sudo_hold() { _runner_sudo_start "$@"; }   # [what]: as _runner_sudo_start
 run_sudo_release() { _runner_sudo_stop; }
 
 # _runner_collect_notes: keep the jobs' notes (once each) before the temp dir goes.

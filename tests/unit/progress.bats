@@ -650,3 +650,41 @@ S
   [ "$(sed -n 1p "$P/dir")" = "700 $UID" ]   # $UID: the id command is stubbed here
   [ ! -e "$(sed -n 2p "$P/dir")" ]   # removed afterwards
 }
+
+@test "download: Ctrl+C inside \$(dl_fetch …) exits 130 quietly, as a plain curl did" {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/bash\nsleep 5\n' > "$BATS_TEST_TMPDIR/bin/curl"
+  chmod +x "$BATS_TEST_TMPDIR/bin/curl"
+  cat > "$P/dl.sh" <<'S'
+for l in brand core ui download; do source "$REPO_ROOT/lib/$l.sh"; done
+xx_paths_init; log_init
+trap 'echo "caller trap ran"; exit 130' INT
+( sleep 0.5; kill -INT 0 ) &
+f="$(dl_fetch https://example.test/big.tar.gz float)"
+echo "after rc=$?"
+S
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" XX_PROGRESS_TTY=0 XX_PROGRESS_TICK=0.05 run timeout 30 setsid -w bash "$P/dl.sh"
+  [ "$status" -eq 130 ]
+  [[ "$output" == *"caller trap ran"* ]]
+  [[ "$output" != *"after rc="* ]]
+  [[ "$output" != *"interrupted"* ]]
+  [[ "$output" != *"curl exit code"* ]]
+}
+
+@test "app (M8): a read cut at the 256 kB cap drops its first, partial line" {
+  export _RUNNER_DIR="$P"
+  start_app
+  logline '  CC       f1.lo'
+  run -0 app_state
+  [ "$output" = $'\tcompiling: 1 files done · CC f1.lo' ]
+  # one long note whose tail would read as the install step if the read started mid-line
+  local tailtxt='Making install in src' fill
+  printf 'note: %s%s\n' "$(printf 'z%.0s' $(seq 1 50))" "$tailtxt" >> "$XX_LOG_FILE"
+  # then exactly enough to put the cap boundary on the "M": 262144 bytes from it to the end
+  fill=$((262144 - ${#tailtxt} - 1 - 17))
+  awk -v n="$fill" 'BEGIN { while (n > 0) { l = (n > 100 ? 100 : n); s = ""; for (i = 1; i < l; i++) s = s "w"; print s; n -= l } }' >> "$XX_LOG_FILE"
+  logline 'warning: unused1'   # 16 characters, like the 17 bytes counted above
+  [ "$(tail -c 262144 "$XX_LOG_FILE" | head -c ${#tailtxt})" = "$tailtxt" ]   # allow-pipe: test probe
+  run -0 app_state
+  [ "$output" = $'\tcompiling: 1 files done · warning: unused1' ]
+}

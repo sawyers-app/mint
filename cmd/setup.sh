@@ -452,7 +452,7 @@ _setup_upgrade_run() {
     _setup_upgrade_failed lock_check "$only" "$PF_MSG" "$PF_FIX"
     return
   fi
-  if ! run_sudo_hold; then
+  if ! run_sudo_hold updated; then
     printf '    Retry: %s setup --upgrade\n' "$XX_PREFIX" >&2
     return 3
   fi
@@ -594,7 +594,7 @@ _setup_remove() {
   _setup_remove_check "$@" || return 1
   log_mark_latest
   # Removing may need sudo: ask now, before the live line would draw over the prompt.
-  run_sudo_hold || return 3
+  run_sudo_hold removed || return 3
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/${XX_PREFIX}-remove.XXXXXX")" \
     || { run_sudo_release; ui_fail "Could not create a temporary folder, so nothing was removed. Check free disk space and retry."; return 3; }
   for id in "$@"; do

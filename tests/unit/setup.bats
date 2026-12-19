@@ -1488,3 +1488,45 @@ F
   [ "$status" -eq 0 ]
   [ "$(grep -c '^sudo -v' "$STUB_LOG")" -ge 2 ]
 }
+
+# ---------------------------------------------------------------- re-review leftovers
+
+@test "remove fix: a refused password says nothing was removed (not 'installed')" {
+  have_user
+  installed conky gum wsjtx
+  # the preflight's sudo -v works; the remove step's one is refused (e.g. typed wrong)
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat > "$BATS_TEST_TMPDIR/bin/sudo" <<F
+#!/bin/bash
+if [ "\$1" = -v ]; then
+  c="\$STUB_LOG.sudo-v"; n=\$(( \$(cat "\$c" 2>/dev/null || echo 0) + 1 )); echo "\$n" > "\$c"
+  [ "\$n" -lt 2 ] || exit 1
+fi
+exec "$REPO_ROOT/tests/stubs/sudo" "\$@"
+F
+  chmod +x "$BATS_TEST_TMPDIR/bin/sudo"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run amrron setup --remove wsjtx --yes
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Your password was not accepted (sudo), so nothing was removed."* ]]
+  [[ "$output" != *"nothing was installed"* ]]
+  grep -q '^wsjtx	' "$STATE"
+}
+
+@test "upgrade fix: Ctrl+C during the fallback's apt-get update starts no full-upgrade" {
+  have_user
+  installed conky gum
+  no_mintupdate
+  cat > "$BATS_TEST_TMPDIR/stubs/apt-get" <<'F'
+#!/bin/bash
+printf 'apt-get %s\n' "$*" >> "$STUB_LOG"
+case " $* " in
+  *" update "*) trap 'echo "apt got INT" >> "$STUB_LOG"' INT; kill -INT 0; sleep 0.5; echo "Reading package lists..."; exit 0 ;;
+esac
+exit 0
+F
+  chmod +x "$BATS_TEST_TMPDIR/stubs/apt-get"
+  run timeout 60 setsid -w "$REPO_ROOT/bin/dispatch" setup --upgrade --yes
+  [ "$status" -eq 130 ]
+  grep -q '^apt-get update' "$STUB_LOG"
+  run ! grep -q 'full-upgrade' "$STUB_LOG"
+}

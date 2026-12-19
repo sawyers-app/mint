@@ -165,6 +165,11 @@ _upgrade_apt() {
   [ -z "${XX_UPGRADE_PROGRESS:-}" ] || status=(-o APT::Status-Fd=2)
   _upgrade_apt_sudo apt-get update || return 1
   touch "$XX_STATE_DIR/apt-updated" || log_warn "Could not write $XX_STATE_DIR/apt-updated; apt will refresh again next time."
+  # Ctrl+C during the list refresh: install nothing.
+  if declare -F ui_stop_requested >/dev/null && ui_stop_requested; then
+    method_fail unknown "The update was stopped (Ctrl+C)."
+    return 1
+  fi
   _upgrade_apt_sudo DEBIAN_FRONTEND=noninteractive apt-get -y \
     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${status[@]}" full-upgrade
 }
