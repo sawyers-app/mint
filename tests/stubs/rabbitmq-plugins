@@ -1,0 +1,6 @@
+#!/bin/bash
+# rabbitmq-plugins stub: logs argv. RMQ_STUB_READS_STDIN=1 makes it read all of its stdin, as
+# some real programs do (catches loops that feed a list on stdin to the commands they run).
+printf 'rabbitmq-plugins %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+[ "${RMQ_STUB_READS_STDIN:-}" != 1 ] || cat > /dev/null
+exit 0

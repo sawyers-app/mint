@@ -1,6 +1,7 @@
 #!/bin/bash
 # curl stub: logs argv to $STUB_LOG; serves tests/fixtures/<url basename>.
 #   CURL_STUB_RC=n  -> write a partial body to -o file, then exit n (22 = HTTP error, 6/7 = network)
+#   http://127.0.0.1:<port>/... (a local service) -> prints "ok", exits $CURL_STUB_LOCAL_RC (default 0)
 printf 'curl %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 out=""
 url=""
@@ -13,6 +14,9 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+case "$url" in http://127.0.0.1:*)
+  [ "${CURL_STUB_LOCAL_RC:-0}" != 0 ] || echo ok
+  exit "${CURL_STUB_LOCAL_RC:-0}" ;; esac
 if [ -n "${CURL_STUB_RC:-}" ]; then
   [ -n "$out" ] && printf partial > "$out"
   exit "$CURL_STUB_RC"

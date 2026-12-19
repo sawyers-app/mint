@@ -1,0 +1,5 @@
+#!/bin/bash
+# nginx stub: logs argv; `nginx -t` exits $NGINX_STUB_T_RC (default 0).
+printf 'nginx %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+case "$*" in *-t*) exit "${NGINX_STUB_T_RC:-0}" ;; esac
+exit 0

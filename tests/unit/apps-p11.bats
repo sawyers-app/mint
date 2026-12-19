@@ -116,58 +116,7 @@ notes() { cat "$XX_NOTES_FILE" 2>/dev/null; }
   done
 }
 
-# --- AmRRON PGP key (item 10) ------------------------------------------------------
-
-keys_fixture() {
-  CAT_DATA["amrron-keys|url"]="https://example.test/repo-key.asc"
-  patch_fixture amrron-keys repo-key.asc
-  export GPG_STUB_FPR="$_AMRRON_KEY_FPR"
-}
-
-@test "10: the AmRRON key is pinned by its full 40-character fingerprint and by sha256" {
-  [ "$_AMRRON_KEY_FPR" = 77F888F3524F00C75FF9F91A8D518D7A50612239 ]
-  [[ "$(cat_get amrron-keys url)" == https://amrron.com/* ]]
-  [[ "$(cat_get amrron-keys sha256)" =~ ^[0-9a-f]{64}$ ]]
-}
-
-@test "10: the key is imported into your own keyring only after its fingerprint matches" {
-  keys_fixture
-  GPG_STUB_LISTKEYS_RC=2 method_install amrron-keys
-  grep -q 'gpg --show-keys --with-colons' "$STUB_LOG"
-  grep -q '^gpg --batch --import .*repo-key.asc$' "$STUB_LOG"
-  run -1 grep -q '^gnupghome' "$STUB_LOG"
-  [ "$(cat "$XX_STATE_DIR/pkgs/amrron-keys")" = "$_AMRRON_KEY_FPR" ]
-  method_check amrron-keys
-  GPG_STUB_LISTKEYS_RC=2 run method_check amrron-keys
-  [ "$status" -ne 0 ]
-}
-
-@test "10: a key with another fingerprint is class checksum and is not imported" {
-  keys_fixture
-  GPG_STUB_FPR=ABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCD run method_install amrron-keys
-  [ "$status" -ne 0 ]
-  [ "$(cat "$XX_FAIL_FILE")" = checksum ]
-  run -1 grep -q -- '--import' "$STUB_LOG"
-}
-
-@test "10: a file holding a second key as well is refused" {
-  keys_fixture
-  GPG_STUB_FPR2=ABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCD run method_install amrron-keys
-  [ "$status" -ne 0 ]
-  [ "$(cat "$XX_FAIL_FILE")" = checksum ]
-  run -1 grep -q -- '--import' "$STUB_LOG"
-}
-
-@test "10: remove deletes the key only when we added it" {
-  keys_fixture
-  method_install amrron-keys
-  method_remove amrron-keys
-  run -1 grep -q -- '--delete-keys' "$STUB_LOG"
-  GPG_STUB_LISTKEYS_RC=2 method_install amrron-keys
-  method_remove amrron-keys
-  grep -q "gpg --batch --yes --delete-keys $_AMRRON_KEY_FPR" "$STUB_LOG"
-  [ ! -e "$XX_STATE_DIR/pkgs/amrron-keys" ]
-}
+# AmRRON PGP keys (item 10): see tests/unit/apps-p11-g7.bats (three bundled keys).
 
 # --- AmRRON reference bookmarks (item 21) ---------------------------------------------
 

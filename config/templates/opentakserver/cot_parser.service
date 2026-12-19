@@ -1,0 +1,20 @@
+# Adapted from OpenTAK Server's installer (github.com/brian7704/OpenTAKServer-Installer,
+# GPL-3.0, commit 0381aac). Written by amrron setup --only opentakserver. Runs as you
+# ({{USER}}), never as root. Removing OpenTAK Server switches it off and deletes this file.
+[Unit]
+Description=OpenTAK Server CoT message parser
+Wants=network.target rabbitmq-server.service postgresql.service
+After=network.target rabbitmq-server.service postgresql.service
+PartOf=opentakserver.service
+
+[Service]
+User={{USER}}
+WorkingDirectory={{HOME}}/ots
+ExecStart={{VENV}}/bin/cot_parser
+Restart=always
+RestartSec=5s
+StandardOutput=append:{{HOME}}/ots/logs/opentakserver.log
+StandardError=append:{{HOME}}/ots/logs/opentakserver.log
+
+[Install]
+WantedBy=multi-user.target
