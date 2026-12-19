@@ -42,7 +42,8 @@ amrron setup --easy
 ```
 
 It first asks for your callsign, your grid square (your spot on the ham-radio map,
-like `CN87`) and your name once, and puts them into every app's settings. Then it
+like `CN87`) and your name once, and puts them into every app's settings (and, if you
+want, your Winlink password and AmRRONNet details; Enter skips each). Then it
 installs the apps below, one at a time, with a progress line for each. If one
 app fails, the rest still install, and the summary at the end tells you exactly how
 to retry it.
@@ -62,6 +63,7 @@ overlay (Conky) is always installed and started with your desktop.
 - flmsg: Fill in standard message forms (ICS-213, radiograms and more) and send them with fldigi.
 - flamp: Send one file to many stations at once, with automatic repeats for the pieces they miss.
 - AmRRON Forms: AmRRON's STATREP, SITREP and SPOTREP report forms for flmsg.
+- AmRRON reference library: Browser bookmarks to AmRRON's forms, white papers, net schedule, AmCON level and a grid-square map.
 - FLMsg Viewer: Browse, tag and search the flmsg messages and forms you have received.
 - JS8Call: Keyboard-to-keyboard messaging over HF that works in weak signals.
 - CommStat: Map and log of STATREP and message traffic heard through JS8Call.
@@ -125,7 +127,9 @@ overlay (Conky) is always installed and started with your desktop.
 - Kleopatra: Manage OpenPGP keys, and encrypt, sign and check files and email.
 - GPA: A simple window for managing your encryption keys (GnuPG).
 - GtkHash: Check a downloaded file's checksum to see that it was not changed or damaged.
+- AmRRON PGP key: Adds AmRRON Actual's public key to your keyring, so you can check that signed AmRRON traffic is genuine, even off-grid.
 - PGPony: Simple OpenPGP program for encrypting, signing and checking messages and files.
+- PFTE (Paranoia File and Text Encryption): Encrypt files and text with a password, for sending secure messages over radio.
 - Wireshark: Look at the network traffic on your computer, for troubleshooting and learning.
 - Lynis: Security checkup: scans your computer and lists what to fix.
 - UFW firewall: A simple firewall that blocks unwanted connections to your computer.
@@ -250,6 +254,15 @@ control on the port you choose. For scripts:
 - `amrron pat lan on` lets your phone or tablet open Pat's web page over your home
   network. It is off by default, needs the firewall on first (`amrron harden`), and Pat
   has no password, so use it only on a network you trust. `amrron pat lan off` closes it.
+- **Gateway lists.** `findardop` / `getardoplist` (ARDOP) and `findvara` / `getvaralist`
+  (VARA) list nearby Winlink gateways; the lists refresh every night at 23:30
+  (`systemctl --user list-timers amrron-gatewaylist.timer`).
+
+**AmRRONNet (Reticulum).** Installing Reticulum creates `~/.reticulum/config` (local
+network only) and starts `rnsd` for you (user service `amrron-rnsd`). To join AmRRON's
+hub, get the network name and passphrase from AmRRON, then run
+`amrron user --set-amrronnet` (setup also offers this on the first run). They are stored
+only on this computer, never shown.
 
 **Clock from a GPS.** FT8 and JS8 need the clock right within a second. Without
 internet, `amrron setup --only gps`, then `amrron grid --gps-time [<port>]` keeps it right

@@ -63,7 +63,7 @@ of `apps.sh`.
 | `note` | Extra advice shown beside the app. |
 | `key_url`, `key_fpr`, `sources` | `apt-repo` only: the signing key's address, its full 40-character fingerprint, and the `.sources` text (use `\n` for line breaks). |
 | `hint` | `manual` only: what to tell the user to download. |
-| `menu` | Which AmRRON menu category the app goes in, when it should not follow `cat`: `digital winlink packet rig sdr mesh programming propagation maps comms email security utilities`. |
+| `menu` | Which AmRRON menu category the app goes in, when it should not follow `cat`: `digital winlink packet rig sdr mesh programming propagation maps comms email security utilities`. The app's menu entry is found by `<id>.desktop`, the Flatpak id, the `bin`, the deb's own files, or (jpackage `.deb`s like PFTE) `<pkg>-*.desktop`. |
 
 Methods: `apt` (Mint's own package list), `deb`, `appimage`, `tarball` (ready-made
 `.tar.gz`), `source` (source `.tar.gz` built here), `pipx` (PyPI, in its own folder),
@@ -182,9 +182,13 @@ author and has the user download the file themselves (`manual` method, or the
 - VARA HF / VARA FM (and the VB6 runtime that goes with it)
 - Winlink Express
 - VarAC
-- PFTE (Paranoia File and Text Encryption)
+- PFTE (Paranoia File and Text Encryption; downloaded from Paranoia Works' own site)
 - AmRRON Forms and CommStat (downloaded from AmRRON's / the author's own site)
 - ETC logos and images (never copied)
+- AmRRONNet's network name and passphrase: asked at run time (`amrron user
+  --set-amrronnet`) and kept only in the user's secrets file. A test (apps-p11.bats)
+  compares the sha256 of words in the code, config, docs and tests against them, so
+  never write them anywhere, not even in a test.
 
 Code adapted from AmRRON (GPL-3.0) keeps its attribution comment. The project is
 GPL-3.0.

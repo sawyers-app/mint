@@ -478,6 +478,22 @@ Samsung A16 5G; any other phone counts as untested).
 - [ ] ATAK-CIV 5.6.x starts, the UV-CORE plugin loads, KML files show, and
   `amrron android --restore --all` turns everything back on.
 
+## 17. AmRRON catalog: CHIRP, Reticulum, Mercury, gateways
+
+- [ ] `amrron user --set-amrronnet` with AmRRON's values. **Expect:** `rnstatus` shows
+  AmRRONNet up; `systemctl --user status amrron-rnsd` is active. A first `amrron setup`
+  offers the same two hidden questions after the Winlink password.
+- [ ] `findvara` lists VARA gateways after `getvaralist`; `systemctl --user list-timers`
+  shows amrron-gatewaylist.
+- [ ] `amrron setup --only mercury`. **Expect:** the **Mercury Modem** window opens from the
+  menu (AmRRON · Winlink) and `~/.config/mercury/mercury.ini` exists. This is the only test
+  of the window build (Go 1.26.9 toolchain download + private Hamlib link): it cannot run
+  under emulation. If it fails, the install still says the modem is in place.
+- [ ] CHIRP (Flatpak) reads a radio over the programming cable (dialout group).
+- [ ] PFTE opens from the menu (AmRRON · Security) and is offered as a desktop shortcut;
+  FreeDV decodes with the radio interface's sound card.
+- [ ] CommStat One starts on a first install (welcome marquee, no old traffic).
+
 ## Result
 
 | Section | Pass / fail | Notes |
@@ -498,5 +514,6 @@ Samsung A16 5G; any other phone counts as untested).
 | 14 ARDOP keying, Tri-Mode, Pat | | |
 | 15 Backup + SSH | | |
 | 16 Android | | |
+| 17 AmRRON catalog | | |
 
 The spec's success test is passed when sections 1, 3, 4, 5, 7.1 and 7.2 pass on the FT-891 + Digirig.
