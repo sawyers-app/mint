@@ -1486,6 +1486,10 @@ local_plugin() {
 @test "final M6: the keyboard and browser fixes use Samsung's menus on a Samsung" {
   samsung_phone
   snapshot
+  # HeliBoard is there but cannot be switched on from here: the phone's own menus are shown.
+  printf 'helium314.keyboard\n' >> "$P/packages"
+  printf '%s\n' 'helium314.keyboard/helium314.keyboard.latin.LatinIME' > "$P/allimes"
+  export ADB_STUB_FAIL_CMD='ime set*'
   run android --step defaults --model samsung-a16-5g < /dev/null
   [[ "$output" == *"General management > Keyboard list and default"* ]]
   [[ "$output" == *"Choose default apps"* ]]
@@ -1493,6 +1497,7 @@ local_plugin() {
   run android --step defaults < /dev/null
   [[ "$output" == *"General management > Keyboard list and default"* ]]
   moto_phone
+  printf 'helium314.keyboard\n' >> "$P/packages"
   run android --step defaults < /dev/null
   [[ "$output" == *"System > Keyboard"* ]]
   [[ "$output" != *"General management"* ]]
@@ -1895,4 +1900,172 @@ usb_setup() {
   [ -n "$AND_MODEL" ]
   [ -z "$AND_SERIAL" ]
   [ -z "$AND_DIR" ]
+}
+
+# --- HeliBoard switched on by amrron ---------------------------------------------------
+
+# heli_phone: HeliBoard was installed after the starting state; the stock keyboard is still the default.
+heli_phone() {
+  moto_phone
+  snapshot
+  printf '%s\n' helium314.keyboard me.zhanghai.android.files org.mozilla.fennec_fdroid >> "$P/packages"
+  printf 'org.mozilla.fennec_fdroid\n' > "$P/browser"
+  printf '%s\n' 'com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME' \
+    'helium314.keyboard/helium314.keyboard.latin.LatinIME' > "$P/allimes"
+}
+
+@test "heliboard: installed and not the default -> ime enable and set use the id from ime list, step passes" {
+  heli_phone
+  run -0 android --step defaults < /dev/null
+  [[ "$output" == *"HeliBoard switched on and set as the keyboard"* ]]
+  grep -qx 'adb -s STUB0001 shell ime list -a -s' "$STUB_LOG"
+  grep -qx 'adb -s STUB0001 shell ime enable helium314.keyboard/helium314.keyboard.latin.LatinIME' "$STUB_LOG"
+  grep -qx 'adb -s STUB0001 shell ime set helium314.keyboard/helium314.keyboard.latin.LatinIME' "$STUB_LOG"
+  grep -qx 'secure default_input_method=helium314.keyboard/helium314.keyboard.latin.LatinIME' "$P/settings"
+  grep -qx defaults "$ST/steps"
+}
+
+@test "heliboard: ime set failing -> the manual instructions are shown" {
+  heli_phone
+  export ADB_STUB_FAIL_CMD='ime set*'
+  run -1 android --step defaults < <(printf '3\n')
+  [[ "$output" == *"could not be switched on from this computer"* ]]
+  [[ "$output" == *"turn HeliBoard on"* ]]
+  run -1 grep -qx defaults "$ST/steps"
+}
+
+@test "heliboard: not installed -> no ime commands, and the user is only told to install it" {
+  moto_phone
+  snapshot
+  run -1 android --step defaults < <(printf '3\n')
+  [[ "$output" == *"Install HeliBoard with Obtainium"* ]]
+  [[ "$output" != *"Settings > System > Keyboard"* ]]
+  run -1 grep -q 'shell ime \(enable\|set\)' "$STUB_LOG"
+  run -1 grep -q 'ime list -a' "$STUB_LOG"
+}
+
+@test "heliboard: already the default -> no ime commands" {
+  repl_phone keyboard browser files
+  snapshot
+  run -0 android --step defaults < /dev/null
+  run -1 grep -q 'shell ime \(enable\|set\)' "$STUB_LOG"
+}
+
+@test "fennec only: no user-facing text names Privacy Browser" {
+  run -1 grep -n 'Privacy Browser' "$REPO_ROOT/cmd/android.sh" "$REPO_ROOT/lib/android.sh" "$REPO_ROOT/README.md" "$REPO_ROOT/docs/hardware-test.md"
+}
+
+# --- AmRRON PGP keys always copied, opened in OpenKeychain ------------------------------
+
+pgp_keys() {
+  export XX_ANDROID_KEYS_DIR="$BATS_TEST_TMPDIR/keys"
+  mkdir -p "$XX_ANDROID_KEYS_DIR"
+  printf '%s\n' '-----BEGIN PGP PUBLIC KEY BLOCK-----' 'x' > "$XX_ANDROID_KEYS_DIR/a.asc"
+  printf '%s\n' '-----BEGIN PGP PUBLIC KEY BLOCK-----' 'y' > "$XX_ANDROID_KEYS_DIR/b.asc"
+}
+
+@test "copy: PGP keys are pushed without being offered as a choice" {
+  moto_phone
+  pgp_keys
+  run -0 android --step copy < <(printf '\n')
+  [[ "$output" != *") AmRRON public PGP keys"* ]]
+  grep -qx '/sdcard/Download/amrron/pgp-keys/a.asc' "$P/pushed"
+  grep -qx '/sdcard/Download/amrron/pgp-keys/b.asc' "$P/pushed"
+}
+
+@test "copy: keys are pushed even when nothing else is picked" {
+  moto_phone
+  pgp_keys
+  run -0 android --step copy < <(printf '0\n')
+  grep -qx '/sdcard/Download/amrron/pgp-keys/a.asc' "$P/pushed"
+}
+
+@test "copy: OpenKeychain absent -> instructions only, no am start" {
+  moto_phone
+  pgp_keys
+  run -0 android --step copy < <(printf '\n')
+  [[ "$output" == *"In OpenKeychain: the + button"* ]]
+  [[ "$output" == *"PGPony"* ]]
+  [ ! -e "$P/am-started" ]
+}
+
+@test "copy: OpenKeychain installed -> its import screen is opened for each key" {
+  moto_phone
+  pgp_keys
+  printf 'org.sufficientlysecure.keychain\n' >> "$P/packages"
+  run -0 android --step copy < <(printf '\n1\n1\n')
+  grep -qx 'am start -a android.intent.action.VIEW -d file:///sdcard/Download/amrron/pgp-keys/a.asc -p org.sufficientlysecure.keychain' "$P/am-started"
+  grep -qx 'am start -a android.intent.action.VIEW -d file:///sdcard/Download/amrron/pgp-keys/b.asc -p org.sufficientlysecure.keychain' "$P/am-started"
+  [[ "$output" != *"the + button"* ]]
+  [[ "$output" == *"PGPony"* ]]
+}
+
+@test "copy: OpenKeychain installed but am start fails -> manual instructions" {
+  moto_phone
+  pgp_keys
+  printf 'org.sufficientlysecure.keychain\n' >> "$P/packages"
+  export ADB_STUB_FAIL_CMD='am start*'
+  run -0 android --step copy < <(printf '\n')
+  [[ "$output" == *"In OpenKeychain: the + button"* ]]
+}
+
+@test "copy: OpenKeychain showed an error -> manual instructions, no more keys opened" {
+  moto_phone
+  pgp_keys
+  printf 'org.sufficientlysecure.keychain\n' >> "$P/packages"
+  run -0 android --step copy < <(printf '\n2\n')
+  [[ "$output" == *"In OpenKeychain: the + button"* ]]
+  run -1 grep -q 'b.asc' "$P/am-started"
+}
+
+# --- Google Play-only apps through Aurora Store -----------------------------------------
+
+obtainium_phone() {
+  moto_phone
+  printf 'obtainium-1.7.6-arm64-v8a.apk\tdev.imranr.obtainium\n' > "$P/apkmap"
+  printf '{"apps":[]}\n' > "$FILES/obtainium-presets.json"
+}
+
+@test "recommended: Aurora present -> each missing app opens on its Aurora page, an installed one is skipped" {
+  obtainium_phone
+  printf '%s\n' com.aurora.store com.nxp.nfc.tagwriter >> "$P/packages"
+  run -0 android --step obtainium --files "$FILES" < <(printf '2\n')
+  grep -qx 'am start -a android.intent.action.VIEW -d market://details?id=com.liamcottle.meshcore.android -p com.aurora.store' "$P/am-started"
+  [[ "$output" == *"NXP TagWriter is already installed"* ]]
+  [[ "$output" == *"Skipped MeshCore"* ]]
+  run -1 grep -q 'tagwriter' "$P/am-started"
+  grep -qx obtainium "$ST/steps"
+}
+
+@test "recommended: check again says not installed yet, then skip works" {
+  obtainium_phone
+  printf '%s\n' com.aurora.store com.nxp.nfc.tagwriter >> "$P/packages"
+  run -0 android --step obtainium --files "$FILES" < <(printf '1\n2\n')
+  [[ "$output" == *"MeshCore is not installed yet"* ]]
+  grep -qx obtainium "$ST/steps"
+}
+
+@test "recommended: Aurora absent -> one note, no am start, step still passes" {
+  obtainium_phone
+  run -0 android --step obtainium --files "$FILES" < /dev/null
+  [[ "$output" == *"add Aurora Store in Obtainium"* ]]
+  [[ "$output" == *"gitlab.com/AuroraOSS/AuroraStore"* ]]
+  [ ! -e "$P/am-started" ]
+  grep -qx obtainium "$ST/steps"
+}
+
+@test "recommended: a bad package name in the tsv is refused and never reaches adb" {
+  obtainium_phone
+  printf '%s\n' com.aurora.store >> "$P/packages"
+  printf 'bad;rm -rf /\tEvil\tx\ncom.good.app\tGood\tok\n' > "$BATS_TEST_TMPDIR/rec.tsv"
+  export XX_ANDROID_RECOMMENDED="$BATS_TEST_TMPDIR/rec.tsv"
+  run -0 android --step obtainium --files "$FILES" < <(printf '2\n')
+  [[ "$output" == *"invalid package name"* ]]
+  run -1 grep -q 'rm -rf' "$STUB_LOG"
+  grep -q 'com.good.app' "$P/am-started"
+}
+
+@test "recommended: recommended.tsv has the two Play-only apps with valid package names" {
+  grep -q '^com.liamcottle.meshcore.android	MeshCore	' "$REPO_ROOT/config/android/recommended.tsv"
+  grep -q '^com.nxp.nfc.tagwriter	NXP TagWriter	' "$REPO_ROOT/config/android/recommended.tsv"
 }

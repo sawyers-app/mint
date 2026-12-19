@@ -379,6 +379,55 @@ _step_snapshot() {
   and_mark_done snapshot
 }
 
+# _android_recommended: apps that are only on Google Play (config/android/recommended.tsv),
+# installed through Aurora Store. Never fails the step: anything left out is only a note.
+_android_recommended() {
+  local tsv="${AND_RECOMMENDED_TSV:-$(and_conf_dir)/recommended.tsv}" row pkg name why rc pick out
+  local aurora=com.aurora.store
+  local -a rows=() missing=()
+  [ -f "$tsv" ] || return 0
+  mapfile -t rows < "$tsv"
+  for row in "${rows[@]}"; do
+    case "$row" in ''|\#*) continue ;; esac
+    IFS=$'\t' read -r pkg name why <<< "$row"
+    if [[ ! "$pkg" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$ ]]; then
+      ui_note "Left out a recommended app with an invalid package name: $pkg"
+      continue
+    fi
+    rc=0; and_has_pkg "$pkg" || rc=$?
+    case "$rc" in
+      0) ui_ok "${name:-$pkg} is already installed." ;;
+      1) missing+=("$row") ;;
+      *) ui_note "Could not read the phone's app list, so the recommended Google Play apps were not checked."; return 0 ;;
+    esac
+  done
+  [ "${#missing[@]}" -gt 0 ] || return 0
+  ui_header "Recommended apps that are only on Google Play"
+  rc=0; and_has_pkg "$aurora" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    ui_note "Some recommended apps are only on Google Play. To get them, add Aurora Store in Obtainium (https://gitlab.com/AuroraOSS/AuroraStore), install it, then run: ${XX_PREFIX} android --step obtainium"
+    return 0
+  fi
+  for row in "${missing[@]}"; do
+    IFS=$'\t' read -r pkg name why <<< "$row"
+    out="$(and_sh "am start -a android.intent.action.VIEW -d market://details?id=$pkg -p $aurora")" || out="Error"
+    if [[ "$out" == *Error* ]]; then
+      ui_note "Could not open Aurora Store on its own. Open it and search for $name."
+    fi
+    ui_note "$name: $why In Aurora Store, tap Install."
+    while :; do
+      pick="$(ui_choose "Installed $name?" "Check again" "Skip this app")" || pick=""
+      case "$pick" in
+        Check\ again*)
+          rc=0; and_has_pkg "$pkg" || rc=$?
+          if [ "$rc" -eq 0 ]; then ui_ok "$name is installed."; break; fi
+          ui_fail "$name is not installed yet." ;;
+        *) ui_skip "Skipped $name."; break ;;
+      esac
+    done
+  done
+}
+
 _step_obtainium() {
   ui_header "Step 7 of 12: Obtainium and your app list"
   local abi apk rc=0 presets="${AND_PRESETS:-$AND_FILES/obtainium-presets.json}"
@@ -426,8 +475,28 @@ _step_obtainium() {
     ui_note "No Obtainium app list found at $presets. Export yours from Obtainium (Import/Export > Obtainium export) and save it there, or pass --presets <file>, then run this step again."
     ui_note "Without a list, add HeliBoard, Material Files and Fennec in Obtainium by hand (Add app)."
   fi
-  ui_note "Before the next step, install and set up: HeliBoard (keyboard), Material Files (files), and Fennec or Privacy Browser."
+  _android_recommended
+  ui_note "Before the next step, install and set up: HeliBoard (keyboard), Material Files (files), and Fennec (browser)."
   and_mark_done obtainium
+}
+
+# _android_set_heliboard: when HeliBoard is installed and is not the keyboard yet, switch it
+# on and make it the default. The input-method id is read from the phone, never hard-coded.
+# rc 0: nothing to do, or done. rc 1: HeliBoard is there but could not be switched on.
+_android_set_heliboard() {
+  local pkg=helium314.keyboard cur out id="" line
+  and_has_pkg "$pkg" || return 0   # not installed (1) or unreadable (2): nothing to switch
+  cur="$(and_ime_pkg)" || cur=""
+  [ "$cur" != "$pkg" ] || return 0
+  out="$(and_sh "ime list -a -s")" || return 1
+  while IFS= read -r line; do
+    case "$line" in "$pkg"/*) id="$line"; break ;; esac
+  done <<< "$out"
+  [[ "$id" =~ ^helium314\.keyboard/[A-Za-z0-9_.]+$ ]] || return 1
+  and_sh "ime enable $id" >/dev/null || return 1
+  and_sh "ime set $id" >/dev/null || return 1
+  [ "$(and_ime_pkg)" = "$pkg" ] || return 1
+  ui_ok "Keyboard: HeliBoard switched on and set as the keyboard."
 }
 
 _step_defaults() {
@@ -440,21 +509,27 @@ _step_defaults() {
     kbd="Settings > General management > Keyboard list and default: turn HeliBoard on and pick it as the default keyboard"
     web="Settings > Apps > Choose default apps > Browser app: pick it"
   fi
-  local third missing pick
+  local third missing pick kbd_auto
   while :; do
     missing=()
+    kbd_auto=0
+    _android_set_heliboard || kbd_auto=$?   # 0 nothing to do or done; 1 could not switch it
     ime="$(and_ime_pkg)" || ime=""; browser="$(and_browser_pkg)" || browser=""
     # Apps the user installed themselves count too, even if they were there before step 5.
     # An unreadable list gives no such credit (fail closed).
     third="$(and_pkgs -3)" || third=""
     if [ -z "$ime" ] || { grep -qxF -- "$ime" "$before" && ! has_line "$ime" "$third"; }; then
-      ui_fail "Keyboard: the phone still types with ${ime:-its original keyboard}. Install HeliBoard with Obtainium, then $kbd, and type a few words to test."
+      if [ "$kbd_auto" -ne 0 ]; then
+        ui_fail "Keyboard: HeliBoard could not be switched on from this computer. On the phone: $kbd. Then type a few words to test."
+      else
+        ui_fail "Keyboard: the phone still types with ${ime:-its original keyboard}. Install HeliBoard with Obtainium. This step then switches it on for you."
+      fi
       missing+=(keyboard)
     else
       ui_ok "Keyboard: $ime"
     fi
     if [ -z "$browser" ] || { grep -qxF -- "$browser" "$before" && ! has_line "$browser" "$third"; }; then
-      ui_fail "Browser: no new default browser yet. Install Fennec or Privacy Browser, then $web. Open a web page to test."
+      ui_fail "Browser: no new default browser yet. Install Fennec, then $web. Open a web page to test."
       missing+=(browser)
     else
       ui_ok "Browser: $browser"
@@ -838,22 +913,45 @@ _android_public_keys() {
   done
 }
 
+# _android_import_keys <key file>...: when OpenKeychain is installed, open its import screen
+# for each key already copied to Download/amrron/pgp-keys. OpenKeychain's manifest
+# (ImportKeysActivity) accepts ACTION_VIEW on file: and content: URIs ending in .asc.
+# rc 0 when every key was opened for import; rc 1 when OpenKeychain is missing or one
+# could not be opened (the caller then shows the manual steps).
+_android_import_keys() {
+  local okc=org.sufficientlysecure.keychain f n out pick rc=0
+  and_has_pkg "$okc" || return 1
+  ui_note "Opening OpenKeychain for each key. Tap Import, then come back here."
+  for f in "$@"; do
+    n="${f##*/}"
+    if [[ ! "$n" =~ ^[A-Za-z0-9._-]+\.asc$ ]]; then rc=1; continue; fi
+    out="$(and_sh "am start -a android.intent.action.VIEW -d file:///sdcard/Download/amrron/pgp-keys/$n -p $okc")" || out="Error"
+    if [[ "$out" == *Error* ]]; then rc=1; continue; fi
+    # am start succeeds even when OpenKeychain then cannot read the file (newer Android
+    # limits file access), so the user says how it went; anything but Done shows the manual steps.
+    pick="$(ui_choose "Did OpenKeychain import $n?" "Done" "It showed an error" "Skip the rest")" || pick=""
+    case "$pick" in Done) ;; *) rc=1; break ;; esac
+  done
+  return "$rc"
+}
+
 _step_copy() {
   ui_header "Step 11 of 12: Copy your station info to the phone"
   local -a opts=() keys=()
-  local picks card pw="" rc=0 k
-  local o_card="Station card (callsign / grid / Winlink address)" o_bm="Bookmarks" o_keys="AmRRON public PGP keys"
+  local picks card pw="" rc=0 k cancelled=0
+  local o_card="Station card (callsign / grid / Winlink address)" o_bm="Bookmarks"
   mapfile -t keys < <(_android_public_keys)
   opts+=("$o_card")
   [ ! -f "$XX_CONFIG_DIR/bookmarks.html" ] || opts+=("$o_bm")
-  [ "${#keys[@]}" -eq 0 ] || opts+=("$o_keys")
   [ "${#keys[@]}" -gt 0 ] || ui_skip "No AmRRON public PGP keys in this installer yet (config/pgp-keys), so none are copied."
   ui_note "Copies go to the phone's Download/amrron folder, as a spare in case this computer is lost. Passwords and private keys are never copied unless you ask with --include-secrets."
-  picks="$(ui_multi "What should be copied?" "$(IFS=,; printf '%s' "${opts[*]}")" "${opts[@]}")" || {
+  [ "${#keys[@]}" -eq 0 ] || ui_note "The AmRRON public PGP keys are always copied."
+  picks="$(ui_multi "What should be copied?" "$(IFS=,; printf '%s' "${opts[*]}")" "${opts[@]}")" || { picks=""; cancelled=1; }
+  if [ -z "$picks" ] && [ "${#keys[@]}" -eq 0 ]; then
     ui_skip "Nothing was copied."
+    [ "$cancelled" = 1 ] || and_mark_done copy
     return 0
-  }
-  [ -n "$picks" ] || { ui_skip "Nothing was copied."; and_mark_done copy; return 0; }
+  fi
   and_sh "mkdir -p /sdcard/Download/amrron/pgp-keys" >/dev/null || {
     and_fail "Could not create Download/amrron on the phone." "Unlock the phone and run: ${XX_PREFIX} android --step copy"
     return 1
@@ -885,11 +983,11 @@ _step_copy() {
   fi
   if grep -qxF -- "$o_bm" <<< "$picks"; then
     _android_push "$XX_CONFIG_DIR/bookmarks.html" /sdcard/Download/amrron || rc=1
-    ui_note "Open Download/amrron/bookmarks.html in Fennec or Privacy Browser to use the bookmarks."
+    ui_note "Open Download/amrron/bookmarks.html in Fennec to use the bookmarks."
   fi
-  if grep -qxF -- "$o_keys" <<< "$picks"; then
+  if [ "${#keys[@]}" -gt 0 ]; then
     for k in "${keys[@]}"; do _android_push "$k" /sdcard/Download/amrron/pgp-keys || rc=1; done
-    ui_note "In OpenKeychain: the + button > Import from file > Download/amrron/pgp-keys, one key at a time."
+    _android_import_keys "${keys[@]}" || ui_note "In OpenKeychain: the + button > Import from file > Download/amrron/pgp-keys, one key at a time."
     ui_note "In PGPony: Keys > Import > Download/amrron/pgp-keys, one key at a time."
   fi
   if [ "$rc" -ne 0 ]; then

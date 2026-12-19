@@ -1,0 +1,4 @@
+# Apps that are only on Google Play. `amrron android` (step 7) opens each in Aurora Store when it is not installed.
+# Columns (tab-separated): package, name, why. Lines starting with # are ignored.
+com.liamcottle.meshcore.android	MeshCore	Talk to your MeshCore radio over Bluetooth.
+com.nxp.nfc.tagwriter	NXP TagWriter	Write NFC tags (contact cards, Wi-Fi details, links).
