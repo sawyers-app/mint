@@ -44,8 +44,11 @@ your callsign) for every transmitting step, with the power at the lowest setting
   questions.  **Expect:** "A fresh Linux Mint has many updates waiting…" and
   "Bring Linux Mint up to date first? (recommended, about 10–30 minutes)" with Yes as
   the default; nothing is installed before you answer.
-- [ ] Press Enter (Yes).  **Expect:** a "Bringing Linux Mint up to date…" spinner, then
-  "Linux Mint is up to date."; `amrron log` shows `mintupdate-cli upgrade
+- [ ] Press Enter (Yes).  **Expect:** one live line that keeps changing:
+  "Updating Linux Mint 0:42  - checking for updates", then a bar with a percent:
+  "… [####------]   40%  downloading file 85 of 212", then "… installed 96 of 212 — now:
+  setting up libfoo" (a later pass says "pass 2 of 3:"), then "Linux Mint is up to date."
+  Resize the terminal narrow (40 columns): the line still fits on one row.; `amrron log` shows `mintupdate-cli upgrade
   --refresh-cache --yes --keep-configuration` (often twice: when Mint's updater has an
   update itself, it installs only that first) and the packages it installed; Update
   Manager afterwards shows no waiting updates. If some remain, setup says "N updates are
@@ -54,8 +57,14 @@ your callsign) for every transmitting step, with the power at the lowest setting
   part-way. Don't turn the computer off; run `amrron setup --upgrade` (it will offer to
   repair the package system)." and exit; running that command offers the repair if needed.
 - [ ] If a kernel update came in.  **Expect:** "Linux Mint needs a restart to finish
-  updating. Restart, then run `amrron setup` again." and nothing else is installed.
-  Restart, run `amrron setup` again: no update question this time, the install carries on.
+  updating; you will be asked at the end, after your apps are installed." The installs
+  carry on; after the summary (or when you leave the menu): "Restart now to finish the
+  Linux Mint updates? [Y/n]". Enter restarts the computer (no password on the desktop).
+  With `amrron setup --upgrade` on its own the question comes right after the update:
+  "Linux Mint needs a restart to finish the updates. Restart now?". Under `--yes`:
+  "Restart the computer when you can to finish the updates." and no restart.
+- [ ] `amrron doctor` while a restart is pending.  **Expect:** an info line "Linux Mint
+  needs a restart to finish installing updates — restart when you can".
 - [ ] `amrron doctor` on a system with waiting updates.  **Expect:** an info line
   "N system updates waiting — run `amrron setup --upgrade` or use Update Manager"
   (a •, not a ✗).
@@ -92,12 +101,16 @@ window (not over a pipe).
 - Check: `command -v gum` now prints a path.
 - **Record:** the point where the look changed; any glitch.
 
-### 2.3 Ctrl+C inside a gum spinner stops the run
+### 2.3 The live install display, and Ctrl+C during a build
 
-- [ ] With gum installed: `amrron setup --only fldigi` (a long source build) on a
-  machine where fldigi is not installed. While the spinner is turning, press **Ctrl+C**
-  once.
-- **Expect:** within a few seconds the spinner stops, a summary appears showing what was
+- [ ] `amrron setup --only fldigi` (a long source build) on a machine where fldigi is not
+  installed.  **Expect:** two lines redrawn in place: "Installing apps  [###---]  …  2 of
+  3 — fldigi" and below it "fldigi 1:23  - compiling: 212 files done · CXX …" (the phase
+  goes downloading → configuring the build → compiling → linking → installing files →
+  linking into /usr/local), with or without gum installed. Narrow the terminal to 40
+  columns: still two rows, no wrapping.
+- [ ] While it is compiling, press **Ctrl+C** once.
+- **Expect:** within a few seconds the live lines go, a summary appears showing what was
   not started or interrupted, the shell prompt returns, **the cursor is visible**,
   and `echo $?` printed right after shows `130`. Nothing keeps running:
   `pgrep -af 'make|dpkg|apt-get|curl'` prints nothing (or only other work of yours).

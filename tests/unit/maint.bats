@@ -188,6 +188,18 @@ write_radio_conf() { # extra lines…
   [[ "$output" != *"Mode "* ]]
 }
 
+@test "doctor: a restart Linux Mint still needs is one info line" {
+  load_cmd doctor
+  write_radio_conf
+  export XX_REBOOT_REQUIRED_FILE="$BATS_TEST_TMPDIR/reboot-required"
+  run -0 cmd_main
+  [[ "$output" != *"needs a restart"* ]]
+  : > "$XX_REBOOT_REQUIRED_FILE"
+  run -0 cmd_main
+  [ "$(grep -c 'needs a restart' <<< "$output")" -eq 1 ]
+  [[ "$output" == *"• Linux Mint needs a restart to finish installing updates — restart when you can"* ]]
+}
+
 @test "doctor: waiting system updates are an info line that does not change the exit code" {
   load_cmd doctor
   write_radio_conf

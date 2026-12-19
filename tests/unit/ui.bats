@@ -185,7 +185,8 @@ setup() {
   export XX_UI=gum
   run ui_spin "Working" bash -c 'exit 5'
   assert_failure 5
-  grep -q 'gum spin' "$STUB_LOG"
+  # same live display as plain (gum has no progress bar): gum spin is not used
+  run -1 grep -q 'gum spin' "$STUB_LOG"
 }
 
 @test "non-TTY stdin forces plain even when gum exists and XX_UI is unset" {
@@ -243,7 +244,7 @@ setup() {
   run --separate-stderr ui_spin "Fn" f
   assert_failure 7
   [[ "$stderr" == *"✗ Fn (exit 7)"* ]]
-  grep -q 'gum spin .*--title Fn' "$STUB_LOG"
+  run -1 grep -q 'gum spin' "$STUB_LOG"
   g() { echo hello; }
   run ui_spin "Fn" g
   assert_success

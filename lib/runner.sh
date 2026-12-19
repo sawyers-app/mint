@@ -231,8 +231,89 @@ _runner_one() {
   : > "$XX_FAIL_FILE"
   # A message left by the previous app must never show as this one's reason.
   rm -f "$XX_FAIL_FILE.msg" "$_RUNNER_DIR/job.pid" "$_RUNNER_DIR/job.rc"
-  ui_spin "[$n/$total] Installing $name…" _runner_job "$id" || rc=$?
+  # The live display: an overall line above the app's own (lib/ui.sh ui_progress);
+  # without a terminal, "… [n/N] Installing <name>…" and a plain line now and then.
+  local off=0
+  off="$(_m_log_size)"
+  ui_progress --grace 0 --head "$(((n - 1) * 100 / total))" "Installing apps" "$n of $total — $name" \
+    --label "$name" "[$n/$total] Installing $name…" run_progress_state "$off" _runner_job "$id" || rc=$?
   _runner_finish "$id" "$rc"
+}
+
+# run_progress_state <log-offset>: what the app being installed is doing, read from what
+# its job wrote to the log after <log-offset> (ui_progress's "<pct><TAB><detail>"):
+#   downloading <file> — <size so far> (curl's .part file; the total size is not known)
+#   apt: "installed 2 of 12 — now: setting up libfoo", percent from Unpacking + Setting up
+#   building from source: "configuring" / "compiling: 412 files done" / "linking" /
+#   "installing files", with cmake's own percent when it gives one
+#   stow / pipx / Flathub: what it is doing
+# each followed by " · <the last log line>" for building, else that line alone.
+run_progress_state() {
+  local off="$1" f="${XX_LOG_FILE:-}" st name part size
+  if [ -z "$f" ] || [ ! -f "$f" ]; then printf '\tworking\n'; return 0; fi
+  st="$(tail -c +"$((off + 1))" "$f" | awk '
+    function pkg(s) { sub(/[ :].*/, "", s); return s }
+    function clean(s) { sub(/\r+$/, "", s); sub(/.*\r/, "", s); gsub(/[ \t]+/, " ", s); gsub(/[[:cntrl:]]/, "", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
+    BEGIN { phase = ""; total = -1; unp = 0; set = 0; comp = 0; pct = ""; now = "" }
+    { line = clean($0); kind = ""
+      if (match(line, /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9] \[[A-Z]+\] /)) {
+        kind = substr(line, 11, index(line, "]") - 11); line = substr(line, RLENGTH + 1)
+        if (kind == "CMD") line = "running: " line
+      } }
+    kind == "INFO" && line ~ /^Downloading [a-z]+:\/\// { phase = "dl"; dl = line; sub(/.*\//, "", dl); next }
+    kind == "INFO" && line ~ /^(Using cached|Cached) / { if (phase == "dl") phase = "" }
+    /^[0-9]+ upgraded, [0-9]+ newly installed/ { total = $1 + $3; phase = "apt"; unp = 0; set = 0 }
+    /^Unpacking / && phase == "apt" { unp++; now = "unpacking " pkg($2) }
+    /^Setting up / && phase == "apt" { set++; now = "setting up " pkg($3) }
+    /^Processing triggers for / && phase == "apt" { now = "processing triggers for " pkg($4) }
+    /^checking / { phase = "configure"; last = line; next }   # never a compile line
+    /^-- (Detecting|Check|Looking|Performing|Found|The [A-Z]+ compiler)/ { phase = "configure" }
+    /^\[ *[0-9]+%\] / { p = $0; sub(/^\[ */, "", p); sub(/%.*/, "", p); pct = p + 0
+                         if ($0 ~ /Linking/) phase = "link"; else { phase = "compile"; if ($0 ~ /Building/) comp++ } }
+    /^ *(CC|CXX|FC) +[^ ]/ { phase = "compile"; comp++ }
+    /(^|[ \/])(gcc|g\+\+|cc|c\+\+|clang|clang\+\+)(-[0-9]+)? .* -c / { phase = "compile"; comp++ }
+    /^ *(CCLD|CXXLD) +[^ ]/ { phase = "link" }
+    /^(libtool: install:|Install the project|-- Install(ing|ed|-)|Making install in |make.*install)/ || /\/usr\/bin\/install -c/ { phase = "install" }
+    kind == "CMD" && line ~ / stow / { phase = "stow" }
+    kind == "CMD" && line ~ /(^| )pipx / { phase = "pipx" }
+    kind == "CMD" && line ~ /(^| )flatpak / { phase = "flatpak" }
+    line != "" { last = line }
+    END {
+      if (phase == "dl") { printf "@dl\t%s\n", dl; exit }
+      if (phase == "apt" && total > 0) {
+        d = (set > total) ? total : set; p = int((unp + set) * 100 / (2 * total)); if (p > 100) p = 100
+        printf "%d\tinstalled %d of %d packages%s\n", p, d, total, (now != "" ? " — now: " now : ""); exit
+      }
+      w = ""
+      if (phase == "configure") w = "configuring the build"
+      else if (phase == "compile") w = "compiling: " comp " files done"
+      else if (phase == "link") w = "linking"
+      else if (phase == "install") w = "installing files"
+      else if (phase == "stow") w = "linking into /usr/local"
+      else if (phase == "pipx") w = "installing with pipx"
+      else if (phase == "flatpak") w = "installing from Flathub"
+      if (w == "") { printf "\t%s\n", (last != "" ? last : "working"); exit }
+      printf "%s\t%s%s\n", (phase == "compile" || phase == "link" ? pct : ""), w, (last != "" ? " · " last : "")
+    }')" || st=""
+  if [[ "$st" == @dl$'\t'* ]]; then
+    name="${st#*$'\t'}"
+    part="$XX_CACHE_DIR/downloads/$name.part"
+    size=""
+    [ ! -f "$part" ] || size="$(wc -c < "$part")" || size=""
+    size="${size//[[:space:]]/}"
+    if [ -n "$size" ]; then
+      printf '\tdownloading %s — %s\n' "$name" "$(_runner_bytes "$size")"
+    else
+      printf '\tdownloading %s\n' "$name"
+    fi
+    return 0
+  fi
+  printf '%s\n' "${st:-$'\t'working}"
+}
+
+# _runner_bytes <n>: 512 B / 3.4 MB style.
+_runner_bytes() {
+  awk -v n="$1" 'BEGIN { if (n < 1024) printf "%d B", n; else if (n < 1048576) printf "%.0f kB", n / 1024; else if (n < 1073741824) printf "%.1f MB", n / 1048576; else printf "%.2f GB", n / 1073741824 }'
 }
 
 # _runner_kill_job: stop the in-flight app job and everything it started.

@@ -236,45 +236,224 @@ ui_kill_tree() {
   done
 }
 
-# ui_spin <title> <cmd…>: run cmd (program or shell function) with a spinner;
-# return cmd's exit code. Failure is never hidden: output goes where it normally
-# goes and a ✗ line follows. Under gum the command runs as a background job and
-# gum shows a spinner until it exits; `wait` supplies the true exit code.
+# ui_spin <title> <cmd…>: run cmd (program or shell function) and show that it is
+# working until it exits: elapsed time and the last line it wrote to the log (callers
+# send its output to the log), through ui_progress (same look with or without gum).
+# Returns cmd's exit code; failure is never hidden: a ✗ line follows. Ctrl+C stops the
+# job at once and then runs the caller's INT trap.
 ui_spin() {
-  local title="$1" rc=0 pid grc=0
+  local title="$1" off=0
   shift
-  if _ui_use_gum; then
-    if [ -n "${_RUNNER_OUT:-}" ] && [ -n "${_RUNNER_ERR:-}" ]; then
-      # The runner's saved terminal fds must not leak into the app's processes.
-      "$@" {_RUNNER_OUT}>&- {_RUNNER_ERR}>&- &
-    else
-      "$@" &
-    fi
-    pid=$!
-    # shellcheck disable=SC2016  # $1 is expanded by the inner bash, on purpose
-    gum spin --spinner dot --title "$title" -- \
-      bash -c 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done' _ "$pid" || grc=$?
-    if [ "$grc" -eq 130 ]; then
-      # gum reads Ctrl+C as a key (raw tty), so no SIGINT reached us: stop the job
-      # and raise the interrupt ourselves so the caller's INT trap (or the default) runs.
-      ui_kill_tree "$pid"
-      kill -INT $$
-      wait "$pid" || rc=$?  # reap the killed job; its status is irrelevant here
-      ui_fail "$title (interrupted)"
-      return 130
-    fi
-    if [ "$grc" -ne 0 ]; then
-      printf 'Note: spinner stopped (gum exit %s); still waiting for "%s".\n' "$grc" "$title" >&2
-    fi
-    wait "$pid" || rc=$?
+  if [ -n "${XX_LOG_FILE:-}" ] && [ -f "$XX_LOG_FILE" ]; then
+    off="$(wc -c < "$XX_LOG_FILE")" || off=0
+  fi
+  ui_progress --grace 0 "$title" ui_log_state "${off//[[:space:]]/}" "$@"
+}
+
+# ui_log_last <offset>: the last non-empty line written to the log after <offset> bytes,
+# as shown on screen: only the text after the last carriage return, the log's own
+# "HH:MM:SS [LEVEL] " prefix and control characters removed ("[CMD] x" reads
+# "running: x"), spaces squeezed.
+ui_log_last() {
+  local f="${XX_LOG_FILE:-}" size n
+  [ -n "$f" ] && [ -f "$f" ] || return 0
+  size="$(wc -c < "$f")" || return 0
+  n=$((size - $1))
+  [ "$n" -gt 0 ] || return 0
+  [ "$n" -le 8192 ] || n=8192
+  tail -c "$n" "$f" | awk '
+    { sub(/\r+$/, ""); sub(/.*\r/, ""); gsub(/[ \t]+/, " "); gsub(/[[:cntrl:]]/, ""); sub(/^ /, ""); sub(/ $/, "") }
+    match($0, /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9] \[[A-Z]+\] /) {
+      k = substr($0, 11, index($0, "]") - 11); $0 = substr($0, RLENGTH + 1)
+      if (k == "CMD") $0 = "running: " $0
+    }
+    $0 != "" { last = $0 }
+    END { print last }'
+}
+
+# ui_log_state <offset>: ui_progress state for ui_spin: no percent, the last log line.
+ui_log_state() {
+  local l
+  l="$(ui_log_last "$1")" || l=""
+  printf '\t%s\n' "${l:-working}"
+}
+
+# ui_progress_line <cols> <title> <elapsed> <pct> <detail> [<mark>]: print one status
+# line that fits in <cols>-1 characters (the last column would wrap on some terminals):
+#   "<title> <elapsed>  [#########-----------]  45%  <detail>"
+# The bar takes the room the detail leaves (10 to 30 wide), then goes; the detail is
+# then shortened with "…".
+# An empty <pct> means no total is known: "<title> <elapsed>  <mark> <detail>" instead.
+# Plain text; ui_progress colours the bar.
+ui_progress_line() {
+  local cols="$1" head="$2${3:+ $3}" pct="$4" detail="$5" mark="${6:--}" max room bw fill line pre
+  # Count and cut characters, not bytes, whatever the user's locale.
+  local LC_ALL=C.UTF-8
+  max=$((cols - 1))
+  [ "$max" -ge 1 ] || max=1
+  if [ -z "$pct" ]; then
+    line="$head  $mark $detail"
   else
-    printf '… %s\n' "$title" >&2
-    "$@" || rc=$?
+    case "$pct" in *[!0-9]*) pct=0 ;; esac
+    [ "$pct" -le 100 ] || pct=100
+    pre="$(printf '%3d%%' "$pct")"
+    room=$((max - ${#head} - ${#pre} - 8))   # 8: the spaces and the brackets
+    if [ "$room" -ge 10 ]; then
+      # The bar takes what the detail leaves (10 to 30 wide).
+      bw=$((room - ${#detail} - 2))
+      [ -n "$detail" ] || bw=$((room + 2))
+      [ "$bw" -ge 10 ] || bw=10
+      [ "$bw" -le 30 ] || bw=30
+      fill=$((pct * bw / 100))
+      line="$(printf '%s  [%s%s]  %s' "$head" "$(_ui_rep '#' "$fill")" "$(_ui_rep '-' "$((bw - fill))")" "$pre")"
+    else
+      line="$head  $pre"
+    fi
+    [ -z "$detail" ] || line="$line  $detail"
   fi
-  if [ "$rc" -ne 0 ]; then
-    ui_fail "$title (exit $rc)"
+  if [ "${#line}" -gt "$max" ]; then
+    line="${line:0:max-1}…"
   fi
+  printf '%s\n' "$line"
+}
+
+# _ui_color_bar <line>: the line with the bar's filled part in the accent colour
+# (_ui_pre/_ui_post, set by _ui_sgr).
+_ui_color_bar() {
+  local head="${1%%  [*}" rest="${1#*  [}" bar fill
+  bar="${rest%%]*}"
+  fill="${bar%%-*}"
+  printf '%s  [%s%s%s%s]%s' "$head" "$_ui_pre" "$fill" "$_ui_post" "${bar#"$fill"}" "${rest#*]}"
+}
+
+_ui_rep() { local s=""; [ "$2" -le 0 ] || printf -v s '%*s' "$2" ''; printf '%s' "${s// /$1}"; }
+
+# _ui_elapsed <seconds>: m:ss, or h:mm:ss from an hour on.
+_ui_elapsed() {
+  local s="$1"
+  if [ "$s" -ge 3600 ]; then
+    printf '%d:%02d:%02d' $((s / 3600)) $((s % 3600 / 60)) $((s % 60))
+  else
+    printf '%d:%02d' $((s / 60)) $((s % 60))
+  fi
+}
+
+# _ui_cols: the terminal's width (XX_PROGRESS_COLS overrides; 80 when unknown).
+_ui_cols() {
+  local c="${XX_PROGRESS_COLS:-}" size
+  if [ -z "$c" ]; then
+    size="$(stty size 2>/dev/null < /dev/tty)" || size=""
+    c="${size#* }"
+  fi
+  case "$c" in ''|*[!0-9]*|0) c=80 ;; esac
+  printf '%s\n' "$c"
+}
+
+# ui_progress [--head <pct> <title> <detail>] [--label <text>] [--grace <secs>]
+#             <title> <state-fn> <state-arg> <cmd…>
+# Run cmd (program or shell function) as a background job and show how far it has got
+# until it exits; return its exit code (a ✗ "<title> (exit N)" line follows a failure).
+# Every tick (XX_PROGRESS_TICK, 0.5 s) `<state-fn> <state-arg>` prints
+# "<pct><TAB><detail>" (pct empty = no total known: an activity mark instead of a bar).
+# On a terminal (stderr; XX_PROGRESS_TTY=1/0 overrides) a line "<label> <elapsed> …"
+# is redrawn in place, fitted to the width, below the --head line if given (e.g. the
+# overall "Installing apps" bar), and both are cleared at the end. Otherwise the title
+# is printed once ("… <title>"), then a plain line every XX_PROGRESS_EVERY seconds (30)
+# when the state has changed. The caller sends the job's output somewhere (the log):
+# only this function draws. Gum is not used (it has no progress bar): the same look
+# with either backend. The runner's saved terminal fds are closed in the job.
+# Ctrl+C: the job (which gets the terminal's SIGINT too) is given --grace seconds
+# (XX_PROGRESS_GRACE, default 5) to stop, then stopped with ui_kill_tree; then the
+# caller's INT trap runs (or the default) and 130 is returned.
+_UI_PROG_INT=0
+_ui_progress_on_int() { trap '' INT; _UI_PROG_INT=1; }
+ui_progress() {
+  local hpct="" htitle="" hdetail="" head=0 label="" grace="${XX_PROGRESS_GRACE:-5}"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --head) hpct="$2"; htitle="$3"; hdetail="$4"; head=1; shift 4 ;;
+      --label) label="$2"; shift 2 ;;
+      --grace) grace="$2"; shift 2 ;;
+      *) break ;;
+    esac
+  done
+  local title="$1" sfn="$2" sarg="$3" rc=0 pid tty=0 start="$SECONDS" tick="${XX_PROGRESS_TICK:-0.5}"
+  local every="${XX_PROGRESS_EVERY:-30}" st pct detail el n=0 cols drawn=0 frame hl
+  local shown="" last="$SECONDS" marks='-\|/' saved_trap
+  shift 3
+  [ -n "$label" ] || label="$title"
+  case "$every" in ''|*[!0-9]*) every=30 ;; esac
+  case "$grace" in ''|*[!0-9]*) grace=5 ;; esac
+  if [ "${XX_PROGRESS_TTY:-}" = 1 ] || { [ "${XX_PROGRESS_TTY:-}" != 0 ] && [ -t 2 ]; }; then tty=1; fi
+  [ "$tty" = 1 ] || printf '… %s\n' "$title" >&2
+  _ui_sgr 2
+  # A function or subshell job keeps SIGINT (only simple async commands ignore it), so
+  # Ctrl+C on the terminal reaches it just as it would a foreground command.
+  if [ -n "${_RUNNER_OUT:-}" ] && [ -n "${_RUNNER_ERR:-}" ]; then
+    ( trap - INT QUIT; "$@" ) {_RUNNER_OUT}>&- {_RUNNER_ERR}>&- &
+  else
+    ( trap - INT QUIT; "$@" ) &
+  fi
+  pid=$!
+  saved_trap="$(trap -p INT)"
+  _UI_PROG_INT=0
+  trap _ui_progress_on_int INT
+  while [ "$_UI_PROG_INT" = 0 ] && kill -0 "$pid" 2>/dev/null; do
+    st="$("$sfn" "$sarg" 2>/dev/null)" || st=""
+    pct=""; detail="$st"
+    if [[ "$st" == *$'\t'* ]]; then pct="${st%%$'\t'*}"; detail="${st#*$'\t'}"; fi
+    el="$(_ui_elapsed $((SECONDS - start)))"
+    if [ "$tty" = 1 ]; then
+      cols="$(_ui_cols)"
+      frame="$(ui_progress_line "$cols" "$label" "$el" "$pct" "$detail" "${marks:n%4:1}")"
+      [ -z "$_ui_pre" ] || [ -z "$pct" ] || [[ "$frame" != *"  ["*"]"* ]] || frame="$(_ui_color_bar "$frame")"
+      if [ "$head" = 1 ]; then
+        hl="$(ui_progress_line "$cols" "$htitle" "" "$hpct" "$hdetail")"
+        [ -z "$_ui_pre" ] || [ -z "$hpct" ] || [[ "$hl" != *"  ["*"]"* ]] || hl="$(_ui_color_bar "$hl")"
+        [ "$drawn" = 0 ] || printf '\033[1A' >&2
+        printf '\r%s\033[K\n%s\033[K' "$hl" "$frame" >&2
+      else
+        printf '\r%s\033[K' "$frame" >&2
+      fi
+      drawn=1
+    elif [ -n "$st" ] && [ "$st" != "$shown" ] && [ $((SECONDS - last)) -ge "$every" ]; then
+      if [ -n "$pct" ]; then
+        printf '  %s  %3d%%  %s\n' "$el" "$pct" "$detail" >&2
+      else
+        printf '  %s  %s\n' "$el" "$detail" >&2
+      fi
+      shown="$st"; last="$SECONDS"
+    fi
+    n=$((n + 1))
+    sleep "$tick"
+  done
+  _ui_progress_clear "$tty" "$head" "$drawn"
+  if [ "$_UI_PROG_INT" = 1 ]; then
+    n=0
+    while kill -0 "$pid" 2>/dev/null && [ "$n" -lt $((grace * 10)) ]; do sleep 0.1; n=$((n + 1)); done
+    ! kill -0 "$pid" 2>/dev/null || ui_kill_tree "$pid"
+    wait "$pid" || rc=$?  # reap the stopped job; its status is irrelevant here
+    trap - INT
+    [ -z "$saved_trap" ] || eval "$saved_trap"
+    kill -INT $$
+    ui_fail "$title (interrupted)"
+    return 130
+  fi
+  trap - INT
+  [ -z "$saved_trap" ] || eval "$saved_trap"
+  wait "$pid" || rc=$?
+  [ "$rc" -eq 0 ] || ui_fail "$title (exit $rc)"
   return "$rc"
+}
+
+# _ui_progress_clear <tty> <head> <drawn>: wipe the live line(s), cursor at the start.
+_ui_progress_clear() {
+  [ "$1" = 1 ] && [ "$3" = 1 ] || return 0
+  if [ "$2" = 1 ]; then
+    printf '\r\033[K\033[1A\r\033[K' >&2
+  else
+    printf '\r\033[K' >&2
+  fi
 }
 
 # ui_table <tsv-file>: show a tab-separated file as a table.

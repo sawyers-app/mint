@@ -291,15 +291,43 @@ DRV
   [ "$status" -ne 0 ]
 }
 
-@test "gum spinner exit 130 (Ctrl+C read as a key): runner records interrupted and exits 130" {
+@test "gum backend: Ctrl+C mid-app records interrupted and exits 130 (no gum spinner in the way)" {
   _mkdrive
-  A_SLOW=1 XX_UI=gum GUM_STUB_ESC=1 run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" a
+  B_MODE=int XX_UI=gum run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" b
   [ "$status" -eq 130 ]
   [[ "$output" == *"interrupted"* ]]
-  [ "$(state_get a status)" = failed:unknown ]
+  [ "$(state_get b status)" = failed:unknown ]
+  run -1 grep -q 'gum spin' "$STUB_LOG"
   sleep 1
-  run /usr/bin/pgrep -f 'sleep 20'
+  run /usr/bin/pgrep -f 'sleep 30'
   [ "$status" -ne 0 ]
+}
+
+@test "live display: on a terminal an overall line sits above the app's own line" {
+  a::install() { echo "Setting up alpha-thing (1.0) ..."; sleep 0.6; _ok_install a; }
+  export XX_PROGRESS_TTY=1 XX_PROGRESS_TICK=0.05
+  local w frame
+  for w in 40 80 120; do
+    : > "$MARK/a"; rm -f "$MARK/a"
+    XX_PROGRESS_COLS=$w run --separate-stderr run_install a d
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"Installing apps"*"1 of 2"*$'\n'"Alpha 0:0"* ]] || [ "$w" -eq 40 ]
+    [[ "$stderr" == *"Installing apps"* ]]
+    [[ "$stderr" == *$'\033[1A'* ]]
+    while IFS= read -r -d $'\r' frame; do
+      frame="${frame//$'\033[K'/}"; frame="${frame//$'\033[1A'/}"
+      while IFS= read -r l; do
+        [ "$(LC_ALL=C.UTF-8 bash -c 'printf %s "${#1}"' _ "$l")" -le $((w - 1)) ]
+      done <<< "$frame"
+    done <<< "$stderr"
+  done
+}
+
+@test "live display: without a terminal the [n/N] lines are unchanged and no live line is drawn" {
+  run --separate-stderr run_install a d
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"… [1/2] Installing Alpha…"*"… [2/2] Installing Delta…"* ]]
+  [[ "$stderr" != *$'\r'* ]]
 }
 
 @test "configure hook: method_fail class is kept; bare failure is logged" {
