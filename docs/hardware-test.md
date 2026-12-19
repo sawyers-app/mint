@@ -531,6 +531,42 @@ Samsung A16 5G; any other phone counts as untested).
 - [ ] Remove OpenTAK Server (setup, untick). **Expect:** nginx's default page is back on
   port 80 and `~/ots` still exists.
 
+## 19. MeshCore flashing (`amrron meshcore`)
+
+Needs one **ESP32 board** (e.g. Heltec V3) and one **nRF52 board** (e.g. RAK4631 or
+T-Echo), each with a USB data cable. Keep the FT-891 + Digirig plugged in the whole time.
+Install the tools first: `amrron setup --only meshcore-tools`.
+
+- [ ] `amrron meshcore list`. **Expect:** about 110 boards with chip and roles; no room
+  server anywhere.
+- [ ] Offline first: `amrron meshcore download --all`, then turn Wi-Fi off / unplug the
+  network for every step below. **Expect:** "Saved N file(s)", files under
+  `~/.local/state/amrron/meshcore/<version>/`.
+- [ ] ESP32, Companion Bluetooth, wiped first: `amrron meshcore`, search the board, pick
+  "Companion, Bluetooth", answer **y** to "Wipe the board completely first?", confirm.
+  **Expect:** the port offered is the board's, never the Digirig's (`/dev/radio-cat`);
+  "Checking which chip" then erase, then write; the MeshCore phone app finds the board
+  over Bluetooth and pairs with PIN 123456. **Record:** ______
+- [ ] ESP32, Companion USB, then Repeater, non-interactive:
+  `amrron meshcore flash --board "<name>" --role companion-usb` and then `--role repeater`.
+  **Expect:** no questions; for the repeater, `picocom -b 115200 <port>` answers `ver`.
+- [ ] ESP32 wrong board: flash it as a board with a different chip (e.g. "Xiao C3" on a
+  Heltec V3). **Expect:** refused before writing ("has an ESP32-S3 chip, but this firmware
+  is for ESP32-C3"); the board still runs its firmware.
+- [ ] `--port /dev/radio-cat` (or the Digirig's by-id name). **Expect:** refused: "your
+  radio's control (CAT) port"; `amrron test` still keys the radio afterwards.
+- [ ] nRF52, Companion Bluetooth with `--erase`: when told, double-tap RESET. **Expect:**
+  the drive is found, MeshCore's eraser is copied, the board restarts, the drive comes back
+  (double-tap again if it does not), the firmware is copied; the phone app pairs.
+  **Record:** drive name and the Board-ID line shown: ______
+- [ ] nRF52 Repeater without `--erase`. **Expect:** works; `picocom` console answers.
+- [ ] Unplug the network cable and run a flash for a board you did not download
+  individually but which `download --all` saved. **Expect:** no download attempted.
+- [ ] `amrron doctor`. **Expect:** "MeshCore flashing tools are ready; saved firmware is
+  <version>, matching the list".
+- [ ] With ModemManager running (`systemctl status ModemManager`), the ESP32 flash shows the
+  ModemManager warning and still succeeds.
+
 ## Result
 
 | Section | Pass / fail | Notes |
@@ -553,5 +589,6 @@ Samsung A16 5G; any other phone counts as untested).
 | 16 Android | | |
 | 17 AmRRON catalog | | |
 | 18 PGP keys + OpenTAK | | |
+| 19 MeshCore flashing | | |
 
 The spec's success test is passed when sections 1, 3, 4, 5, 7.1 and 7.2 pass on the FT-891 + Digirig.

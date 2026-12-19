@@ -453,6 +453,13 @@ app meshchatx \
   desc="Desktop chat app for Reticulum and LXMF mesh networks." \
   note="A community fork of MeshChat. It converts your old MeshChat data on first run, so the installer copies ~/.reticulum-meshchat to a backup first."
 
+# source: https://packages.ubuntu.com/noble/esptool (and noble/stlink-tools); firmware: https://github.com/meshcore-dev/MeshCore/releases
+app meshcore-tools \
+  name="MeshCore flashing tools" cat=mesh platform=mesh easy=yes \
+  method=apt pkg="esptool stlink-tools" bin=esptool \
+  desc="Puts MeshCore firmware on LoRa boards (ESP32, nRF52, RP2040, STM32) with the amrron meshcore command." \
+  note="Run 'amrron meshcore' and follow the steps. 'amrron meshcore download --all' saves every firmware file for flashing without internet."
+
 # --- Utilities ----------------------------------------------------------------
 
 # source: https://gpsd.io/
@@ -3241,3 +3248,12 @@ pgpony::configure() { _amrron_keys_pgpony; }
 # (flatpak), Thunderbird, GPA, GtkHash, Fail2ban, UFW, LibreOffice, audio tools,
 # ADB, jq, screen, Vim, FileZilla, speedtest-cli, Onboard (apt), Black Mail (bookmark),
 # PFTE (deb): the generic methods do everything; nothing to override.
+
+# === meshcore-tools ===
+# meshcore-tools::doctor: one row for `amrron doctor` (changes nothing): esptool and st-flash
+# are there, and the firmware saved for offline use matches the list (lib/meshcore.sh).
+meshcore-tools::doctor() {
+  # shellcheck source=lib/meshcore.sh
+  source "$XX_REPO_DIR/lib/meshcore.sh" || return 1
+  mc_doctor_row
+}

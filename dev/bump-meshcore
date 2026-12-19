@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# dev/bump-meshcore: rebuild config/meshcore/firmware.tsv (the firmware `amrron meshcore` can
+# flash) from MeshCore's GitHub releases, and print the diff.
+#
+#   dev/bump-meshcore            the newest companion-v<ver> release (repeater-v<ver> must exist too)
+#   dev/bump-meshcore 1.19.0     that version
+#
+# What it reads (GitHub API; GITHUB_TOKEN is used if set): the companion-v<ver> and
+# repeater-v<ver> releases of meshcore-dev/MeshCore (room servers are skipped), the latest
+# release of meshcore-dev/nRF52-Flash-Format (MeshCore's nRF52 eraser), and the web flasher's
+# config.json (meshcore-dev/flasher.meshcore.io), which says which eraser each nRF52 board uses.
+# Pins are GitHub's own sha256 digest of each asset: nothing is downloaded or run. The list
+# points at GitHub's release URLs (never re-hosted). Needs jq.
+#
+# Which file a board gets: ESP32 (has a -merged.bin) -> the merged image, written at 0x0;
+# STM32 (.hex) -> the .hex; a .uf2 with a plain .bin beside it -> RP2040; any other .uf2 -> nRF52.
+# nRF52 .zip (DFU) files are not used: every nRF52 board MeshCore publishes has a .uf2.
+# Exit: 0 ok, 1 a problem (the list is left as it was), 2 bad usage.
+set -Eeuo pipefail
+# shellcheck source=dev/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+OUT="${XX_MC_MANIFEST:-$DEV_ROOT/config/meshcore/firmware.tsv}"
+API="$DEV_GITHUB_API/repos/meshcore-dev"
+VER=""
+for a in "$@"; do
+  case "$a" in
+    -h|--help) sed -n '2,7p' "$0" >&2; exit 2 ;;
+    -*) printf 'Unknown option: %s\n' "$a" >&2; exit 2 ;;
+    *) [ -z "$VER" ] || { printf 'Give one version at most.\n' >&2; exit 2; }; VER="$a" ;;
+  esac
+done
+command -v jq >/dev/null 2>&1 || dev_die "jq is needed (sudo apt install jq)."
+if [ -n "$VER" ] && ! [[ "$VER" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+  printf 'Not a version: %s (expected something like 1.19.0)\n' "$VER" >&2
+  exit 2
+fi
+
+if [ -z "$VER" ]; then
+  VER="$(dev_http_get "$API/MeshCore/releases?per_page=50" \
+    | jq -r '[.[] | select(.draft | not) | select(.prerelease | not) | .tag_name | select(test("^companion-v[0-9.]+$"))][0] // empty')" \
+    || dev_die "Could not list MeshCore's releases."
+  VER="${VER#companion-v}"
+  [ -n "$VER" ] || dev_die "MeshCore has no companion-v<version> release."
+fi
+
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/bump-meshcore.XXXXXX")"
+_bump_cleanup() { rm -rf "$TMP"; _dev_cleanup; }
+trap _bump_cleanup EXIT
+
+# assets <api-url> <tag>: "name<TAB>url<TAB>sha256" for every asset; stops on a missing digest.
+assets() {
+  local json
+  json="$(dev_http_get "$1")" || dev_die "Could not read $1 (does the release $2 exist?)."
+  printf '%s\n' "$json" | jq -e -r '.assets[] | [.name, .browser_download_url, (.digest // "")] | @tsv' \
+    > "$TMP/a" || dev_die "The release $2 has no assets."
+  if awk -F'\t' '$3 !~ /^sha256:[0-9a-f]{64}$/ { print $1; bad = 1 } END { exit !bad }' "$TMP/a" > "$TMP/bad"; then
+    dev_die "These assets of $2 have no sha256 digest from GitHub, so they cannot be pinned: $(tr '\n' ' ' < "$TMP/bad")"
+  fi
+  sed 's/\tsha256:/\t/' "$TMP/a"
+}
+
+{
+  assets "$API/MeshCore/releases/tags/companion-v$VER" "companion-v$VER"
+  assets "$API/MeshCore/releases/tags/repeater-v$VER" "repeater-v$VER"
+} > "$TMP/mc"
+
+# Rows: board role family file url sha (room servers and unknown names skipped).
+awk -F'\t' '
+  {
+    name = $1
+    if (tolower(name) ~ /room/) next
+    if (!match(name, /_(companion_radio_(ble|usb)|[rR]epeater)-v[0-9.]+-[0-9a-f]+(-merged)?\.(bin|uf2|zip|hex)$/)) {
+      print "skip\t" name > "/dev/stderr"; next
+    }
+    prefix = substr(name, 1, RSTART - 1); rest = substr(name, RSTART + 1)
+    if (rest ~ /^companion_radio_ble/) role = "companion-ble"
+    else if (rest ~ /^companion_radio_usb/) role = "companion-usb"
+    else role = "repeater"
+    k = prefix SUBSEP role
+    if (!(k in seen)) { seen[k] = 1; order[++n] = k }
+    if (name ~ /-merged\.bin$/) { merged[k] = name; url_m[k] = $2; sha_m[k] = $3 }
+    else if (name ~ /\.bin$/) { plain[k] = 1 }
+    else if (name ~ /\.hex$/) { hex[k] = name; url_h[k] = $2; sha_h[k] = $3 }
+    else if (name ~ /\.uf2$/) { uf2[k] = name; url_u[k] = $2; sha_u[k] = $3 }
+  }
+  END {
+    for (i = 1; i <= n; i++) {
+      k = order[i]; split(k, p, SUBSEP)
+      board = p[1]; gsub(/_/, " ", board)
+      if (k in merged) print board "\t" p[2] "\tesp32\t" merged[k] "\t" url_m[k] "\t" sha_m[k]
+      else if (k in hex) print board "\t" p[2] "\tstm32\t" hex[k] "\t" url_h[k] "\t" sha_h[k]
+      else if (k in uf2) print board "\t" p[2] "\t" ((k in plain) ? "rp2040" : "nrf52") "\t" uf2[k] "\t" url_u[k] "\t" sha_u[k]
+      else print "nofile\t" p[1] " " p[2] > "/dev/stderr"
+    }
+  }' "$TMP/mc" > "$TMP/rows" 2> "$TMP/skipped"
+[ -s "$TMP/rows" ] || dev_die "No firmware rows came out of the $VER releases."
+if [ -s "$TMP/skipped" ]; then
+  printf 'Not used (name not understood, or no flashable file):\n' >&2
+  sed 's/^/  /' "$TMP/skipped" >&2
+fi
+
+# nRF52 erasers: which one each board's firmware uses (the web flasher's config), and the pinned
+# .uf2 of it from the nRF52-Flash-Format release.
+assets "$API/nRF52-Flash-Format/releases/latest" "nRF52-Flash-Format (latest)" > "$TMP/erasers"
+dev_http_get "$API/flasher.meshcore.io/contents/config.json" \
+  | jq -e '.content | gsub("\\s"; "") | @base64d | fromjson' > "$TMP/flasher.json" \
+  || dev_die "Could not read the web flasher's config.json."
+awk -F'\t' '$3 == "nrf52" { print $4 }' "$TMP/rows" > "$TMP/nrf"
+jq -r --rawfile names "$TMP/nrf" '
+  [.device[]? | select(.erase) | {erase, res: [.firmware[]? | .github?.files? // {} | .[]? | strings]}] as $d
+  | ($names | split("\n") | map(select(length > 0)))[] as $n
+  | ([$d[] | select(any(.res[]; . as $r | $n | test("^(" + $r + ")$"))) | .erase][0] // "") as $e
+  | "\($n)\t\($e)"' "$TMP/flasher.json" > "$TMP/erasemap"
+
+{
+  printf '# MeshCore firmware for the amrron meshcore command. Made by dev/bump-meshcore from GitHub releases: do not edit by hand.\n'
+  printf '# Columns: board, role, chip family, file, release download URL, sha256 (GitHub'"'"'s digest of that file).\n'
+  printf '# version: %s\n' "$VER"
+  awk -F'\t' '
+    FILENAME == ARGV[1] { er[$1] = $2; next }
+    FILENAME == ARGV[2] { if ($1 ~ /\.uf2$/) { url[$1] = $2; sha[$1] = $3 }; next }
+    {
+      print
+      if ($3 == "nrf52" && !($1 in done)) {
+        done[$1] = 1
+        e = er[$4]; sub(/\.zip$/, ".uf2", e)
+        if (e != "" && (e in url)) erase[$1] = $1 "\terase\tnrf52\t" e "\t" url[e] "\t" sha[e]
+        else if (e != "") print "web-flasher-only eraser (" e "): " $1 > "/dev/stderr"
+        else print "no eraser known: " $1 > "/dev/stderr"
+      }
+    }
+    END { for (b in erase) print erase[b] }' "$TMP/erasemap" "$TMP/erasers" "$TMP/rows" 2> "$TMP/noerase" \
+    | LC_ALL=C sort -t "$(printf '\t')" -k1,1f -k2,2
+} > "$TMP/new"
+if [ -s "$TMP/noerase" ]; then
+  printf 'nRF52 boards with no eraser on GitHub (the command tells users to use the web flasher):\n' >&2
+  sed 's/^/  /' "$TMP/noerase" >&2
+fi
+
+# The result must be a list the command accepts.
+XX_MC_MANIFEST="$TMP/new" XX_REPO_DIR="$DEV_ROOT" bash -c '
+  source "$1/lib/core.sh"; source "$1/lib/meshcore.sh"
+  mc_rows > /dev/null' _ "$DEV_ROOT" || dev_die "The new list did not pass the command's own checks; nothing was changed."
+
+if [ -f "$OUT" ] && cmp -s "$OUT" "$TMP/new"; then
+  printf 'MeshCore %s: the list is already up to date.\n' "$VER"
+  exit 0
+fi
+old="$OUT"; [ -f "$old" ] || old=/dev/null
+diff -u "$old" "$TMP/new" || [ $? -eq 1 ] || dev_die "diff failed."
+mkdir -p "$(dirname "$OUT")"
+cp "$TMP/new" "$OUT"
+printf '\nWrote %s (MeshCore %s, %s rows). Next: tests/run.sh unit, then flash one board of each kind (docs/hardware-test.md).\n' \
+  "$OUT" "$VER" "$(grep -vc '^#' "$OUT")"

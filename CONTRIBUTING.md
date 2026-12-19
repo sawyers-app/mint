@@ -126,6 +126,15 @@ Check by hand when the tool prints a note: overrides that pin extra files (VeraC
 and flrig point at `/opt/hamlib-<ver>`: a Hamlib bump must update them too).
 Pre-releases are not offered (GitHub's "latest" skips them): pin those by hand.
 
+MeshCore firmware is not in apps.sh: `config/meshcore/firmware.tsv` lists one file per
+board and role, made by `dev/bump-meshcore [version]` (default: the newest
+`companion-v<ver>` release; `repeater-v<ver>` must exist too). It pins GitHub's own sha256
+digest of each asset (nothing is downloaded), skips room servers, takes the nRF52 eraser
+for each board from the web flasher's `config.json` (pinned from
+meshcore-dev/nRF52-Flash-Format), and prints the diff. Never edit the list by hand: a row
+that is not a meshcore-dev GitHub release download with a 64-hex sha256 makes
+`amrron meshcore` refuse the whole list.
+
 ## Change what Easy Install installs
 
 Easy Install is simply **every app with `easy=yes`**. Edit that one word on the row
@@ -245,7 +254,9 @@ dpkg_interrupted dependency build disk_full unsupported user_skipped unknown`.
 ## Release checklist
 
 1. `tests/run.sh lint && tests/run.sh unit && tests/run.sh integration`.
-2. `dev/check-links` (full) and `dev/bump --all --report`.
+2. `dev/check-links` (full) and `dev/bump --all --report`. `dev/bump-meshcore` (newest
+   MeshCore release; it prints the diff of `config/meshcore/firmware.tsv`), then commit
+   the list.
 3. `docs/hardware-test.md` on a real Mint 22 machine.
 4. If the project moves, update the address in `install.sh` (`_INSTALL_REPO_URL`) and
    the README's install line.
