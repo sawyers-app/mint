@@ -538,15 +538,16 @@ _harden_ask_ssh_rule() {
 }
 
 # harden_security: the one "Security" choice (firewall, Wi-Fi privacy, SSH login protection,
-# Lynis check). Shows what it does once and asks one question. Under --yes (XX_YES=1) or
-# when the answer is no (or there is no keyboard) nothing is turned on.
+# Lynis check). Shows what it does once and asks one question. Under --yes (XX_YES=1), when
+# stdin is not a terminal ([ -t 0 ] false; tests set XX_ASSUME_TTY=1, as lib/upgrade.sh
+# does), or when the answer is no, nothing is turned on.
 harden_security() {
   local item ssh=0
   local -a items=(ufw mac)
   _harden_ssh_installed && ssh=1
   [ "$ssh" = 0 ] || items+=(fail2ban)
   items+=(lynis)
-  if [ "${XX_YES:-}" = 1 ]; then
+  if [ "${XX_YES:-}" = 1 ] || { [ "${XX_ASSUME_TTY:-}" != 1 ] && [ ! -t 0 ]; }; then
     ui_note "Security: the packages are installed, but nothing is turned on. Run '$XX_PREFIX harden' to turn it on."
     return 0
   fi

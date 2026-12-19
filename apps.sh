@@ -706,7 +706,7 @@ app wireshark \
 
 # source: https://cisofy.com/lynis/
 app lynis \
-  name="Lynis" cat=security platform=none easy=yes hidden=yes \
+  name="Lynis" cat=security platform=none easy=no hidden=yes \
   method=apt-repo pkg=lynis bin=lynis \
   key_url="https://packages.cisofy.com/keys/cisofy-software-public.key" \
   key_fpr=84FAA9983B24AEF24D6C87F1FEBB7D1812576482 \
@@ -732,7 +732,7 @@ app fail2ban \
 
 # source: https://packages.ubuntu.com/noble/ufw
 app ufw \
-  name="UFW firewall" cat=security platform=none easy=yes hidden=yes \
+  name="UFW firewall" cat=security platform=none easy=no hidden=yes \
   method=apt pkg=ufw bin=ufw \
   desc="A simple firewall that blocks unwanted connections to your computer." \
   note="Installed only, and not turned on. Choose its rules in Hardening (amrron harden)."

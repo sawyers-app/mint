@@ -472,12 +472,14 @@ _ssh_setup() {
 
 # ---------------------------------------------------------------- the one Security choice
 
-_sec_stub_apply() { harden_apply() { printf '%s\n' "$*" >> "$BATS_TEST_TMPDIR/applied"; }; }
+_sec_stub_apply() { export XX_ASSUME_TTY=1; harden_apply() { printf '%s\n' "$*" >> "$BATS_TEST_TMPDIR/applied"; }; }
 
 @test "security: not in Easy Install; ufw, fail2ban and lynis are hidden helpers" {
   cat_load "$REPO_ROOT/apps.sh"
   [ "$(cat_get security easy)" = no ]
   [ "$(cat_get security method)" = config ]
+  [ "$(cat_get ufw easy)" = no ]
+  [ "$(cat_get lynis easy)" = no ]
   [ "$(cat_get security deps)" = "ufw fail2ban lynis" ]
   ! cat_ids_where easy yes | grep -qx security
   local id
@@ -529,6 +531,15 @@ _sec_stub_apply() { harden_apply() { printf '%s\n' "$*" >> "$BATS_TEST_TMPDIR/ap
   [ ! -e "$BATS_TEST_TMPDIR/applied" ]
 }
 
+@test "security: stdin that is not a terminal never turns anything on (a piped empty line is not a yes)" {
+  _sec_stub_apply
+  unset XX_ASSUME_TTY
+  run harden_security <<< ""
+  [ "$status" -eq 0 ]
+  assert_output --partial "Run '$XX_PREFIX harden' to turn it on."
+  [ ! -e "$BATS_TEST_TMPDIR/applied" ]
+}
+
 @test "security: --yes never turns anything on and prints the hint" {
   _sec_stub_apply
   XX_YES=1 run harden_security <<< "y"
@@ -572,7 +583,7 @@ CAT
   run grep -E '^ufw --force enable$' "$STUB_LOG"
   [ "$status" -eq 1 ]
   [ "$(awk -F'\t' '$1 == "security" { print $4 }' "$XDG_STATE_HOME/amrron/state.tsv")" = ok ]
-  run "$REPO_ROOT/bin/dispatch" setup --only security --reinstall <<< "y"
+  XX_ASSUME_TTY=1 run "$REPO_ROOT/bin/dispatch" setup --only security --reinstall <<< "y"
   [ "$status" -eq 0 ]
   grep -qE '^ufw --force enable$' "$STUB_LOG"
   grep -q 'wifi.cloned-mac-address=stable' "$DROPIN"

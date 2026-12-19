@@ -529,12 +529,14 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
   [ "$(cat_get pfte method)" = deb ]
   [[ "$(cat_get pfte url)" == https://paranoiaworks.com/download/* ]]
   local id
-  for id in signal session simplex adamant thunderbird protonmail tuta nmail blackmail localsend keepassxc veracrypt kleopatra gpa gtkhash pgpony pfte wireshark etcher lynis ufw libreoffice audio adb uad-ng vicinae conky gum jq; do
+  for id in signal session simplex adamant thunderbird protonmail tuta nmail blackmail localsend keepassxc veracrypt kleopatra gpa gtkhash pgpony pfte wireshark etcher libreoffice audio adb uad-ng vicinae conky gum jq; do
     [ "$(cat_get "$id" easy)" = yes ] || { echo "$id should be easy=yes"; false; }
   done
 }
 
-@test "fail2ban and opensnitch are not in Easy Install (only Hardening turns them on)" {
+@test "ufw, lynis, fail2ban and opensnitch are not in Easy Install (only Hardening turns them on)" {
+  [ "$(cat_get ufw easy)" = no ]
+  [ "$(cat_get lynis easy)" = no ]
   [ "$(cat_get fail2ban easy)" = no ]
   [ "$(cat_get opensnitch easy)" = no ]
   [[ "$(cat_get fail2ban note)" == *"switches it off"* ]]
