@@ -280,3 +280,105 @@ old_entry() {
   grep -qx 'Icon=amrron-ragtime' "$APPS_DIR/ragtime.desktop"
   [ -f "$HI/256x256/apps/amrron-ragtime.png" ]
 }
+
+# --- re-review A, B, C: the refresh edits only what is ours -------------------
+
+@test "refresh leaves a user's own Icon= alone (file untouched)" {
+  export XX_REPO_DIR="$REPO_ROOT"
+  state_set ragtime 0.6.0-beta config ok
+  old_entry ragtime
+  : > "$BATS_TEST_TMPDIR/mine.png"
+  printf 'Icon=%s\n' "$BATS_TEST_TMPDIR/mine.png" >> "$APPS_DIR/ragtime.desktop"
+  touch -d '2020-01-01' "$APPS_DIR/ragtime.desktop"
+  before="$(stat -c '%i %Y' "$APPS_DIR/ragtime.desktop")"
+  run -0 apps_menu_refresh
+  [ "$(stat -c '%i %Y' "$APPS_DIR/ragtime.desktop")" = "$before" ]
+  grep -qx "Icon=$BATS_TEST_TMPDIR/mine.png" "$APPS_DIR/ragtime.desktop"
+}
+
+@test "refresh replaces an Icon= path that no longer exists, and a generic icon we wrote" {
+  export XX_REPO_DIR="$REPO_ROOT"
+  state_set ragtime 0.6.0-beta config ok
+  state_set yaac 20261115 config ok
+  old_entry ragtime
+  printf 'Icon=/no/such/icon.png\n' >> "$APPS_DIR/ragtime.desktop"
+  old_entry yaac
+  printf 'Icon=applications-other\n' >> "$APPS_DIR/yaac.desktop"
+  run -0 apps_menu_refresh
+  grep -qx 'Icon=amrron-ragtime' "$APPS_DIR/ragtime.desktop"
+  grep -qx 'Icon=amrron-yaac' "$APPS_DIR/yaac.desktop"
+}
+
+@test "refresh edits only the [Desktop Entry] group: inserts after its header, other groups untouched" {
+  export XX_REPO_DIR="$REPO_ROOT"
+  state_set ragtime 0.6.0-beta config ok
+  mkdir -p "$APPS_DIR"
+  printf '[Desktop Entry]\nType=Application\nName=Ragtime\nExec=/bin/true\n\n[Desktop Action new]\nName=New\nIcon=document-new\nExec=/bin/true --new\n' > "$APPS_DIR/ragtime.desktop"
+  chmod 600 "$APPS_DIR/ragtime.desktop"
+  run -0 apps_menu_refresh
+  [ "$(cat "$APPS_DIR/ragtime.desktop")" = "$(printf '[Desktop Entry]\nIcon=amrron-ragtime\nType=Application\nName=Ragtime\nExec=/bin/true\n\n[Desktop Action new]\nName=New\nIcon=document-new\nExec=/bin/true --new')" ]
+  [ "$(stat -c %a "$APPS_DIR/ragtime.desktop")" = 600 ]
+}
+
+@test "refresh replaces our old Icon= in place, keeping line order" {
+  export XX_REPO_DIR="$REPO_ROOT"
+  state_set ardopcf 1.0.4.1.3 config ok
+  mkdir -p "$APPS_DIR"
+  printf '[Desktop Entry]\nName=ARDOP screen\nIcon=mail-send-receive\nTerminal=true\n' > "$APPS_DIR/ardopcf.desktop"
+  run -0 apps_menu_refresh
+  [ "$(cat "$APPS_DIR/ardopcf.desktop")" = "$(printf '[Desktop Entry]\nName=ARDOP screen\nIcon=amrron-ardopcf\nTerminal=true')" ]
+}
+
+@test "refresh skips a symlinked menu entry and leaves the link and its target alone" {
+  export XX_REPO_DIR="$REPO_ROOT"
+  state_set ragtime 0.6.0-beta config ok
+  mkdir -p "$APPS_DIR"
+  printf '[Desktop Entry]\nName=Ragtime\n' > "$BATS_TEST_TMPDIR/target.desktop"
+  ln -s "$BATS_TEST_TMPDIR/target.desktop" "$APPS_DIR/ragtime.desktop"
+  run -0 apps_menu_refresh
+  [ -L "$APPS_DIR/ragtime.desktop" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/target.desktop")" = "$(printf '[Desktop Entry]\nName=Ragtime')" ]
+}
+
+@test "refresh: when the icon cannot be copied, an existing Icon= is kept" {
+  export XX_REPO_DIR="$REPO_ROOT"
+  state_set ardopcf 1.0.4.1.3 config ok
+  mkdir -p "$APPS_DIR"
+  printf '[Desktop Entry]\nName=ARDOP screen\nIcon=mail-send-receive\n' > "$APPS_DIR/ardopcf.desktop"
+  printf 'x' > "$HOME/.local/share/icons"
+  run -0 apps_menu_refresh
+  grep -qx 'Icon=mail-send-receive' "$APPS_DIR/ardopcf.desktop"
+}
+
+@test "reinstall: when the icon cannot be copied, the entry keeps the icon it had" {
+  demo_repo ragtime.png
+  mkdir -p "$APPS_DIR"
+  printf '[Desktop Entry]\nName=Ragtime\nIcon=amrron-ragtime\n' > "$APPS_DIR/ragtime.desktop"
+  printf 'x' > "$HOME/.local/share/icons"
+  run -0 desktop_app_entry ragtime "Ragtime" "Chat" /bin/true
+  grep -qx 'Icon=amrron-ragtime' "$APPS_DIR/ragtime.desktop"
+}
+
+@test "an icon already installed byte for byte is not copied again and the cache is not rebuilt" {
+  demo_repo ragtime.png
+  mkdir -p "$HI"
+  : > "$HI/icon-theme.cache"
+  app_icon_install ragtime
+  touch -d '2020-01-01' "$HI/256x256/apps/amrron-ragtime.png"
+  : > "$STUB_LOG"
+  app_icon_install ragtime
+  [ "$_M_ICON" = amrron-ragtime ]
+  [ "$(stat -c %Y "$HI/256x256/apps/amrron-ragtime.png")" = "$(date -d '2020-01-01' +%s)" ]
+  ! grep -q gtk-update-icon-cache "$STUB_LOG"
+}
+
+@test "refresh does not rewrite an entry whose Icon= is already right" {
+  export XX_REPO_DIR="$REPO_ROOT"
+  state_set ragtime 0.6.0-beta config ok
+  old_entry ragtime
+  run -0 apps_menu_refresh
+  touch -d '2020-01-01' "$APPS_DIR/ragtime.desktop"
+  before="$(stat -c '%i %Y' "$APPS_DIR/ragtime.desktop")"
+  run -0 apps_menu_refresh
+  [ "$(stat -c '%i %Y' "$APPS_DIR/ragtime.desktop")" = "$before" ]
+}

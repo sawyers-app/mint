@@ -610,12 +610,14 @@ desktop_apps_dir() { printf '%s/applications\n' "$(_m_data_home)"; }
 # $(desktop_apps_dir)/<id>.desktop, Exec quoted. Without an icon file the app's
 # catalog icon is used (app_icon_install).
 desktop_app_entry() {
-  local dir v="${5:-}"
+  local dir old v="${5:-}"
   local -a icon=()
   dir="$(desktop_apps_dir)"
   if [ -z "$v" ]; then
     app_icon_install "$1"
     v="$_M_ICON"
+    # An icon that could not be installed never replaces the one the entry already has.
+    if [ "$_M_ICON_OK" = 0 ] && old="$(desktop_entry_icon "$dir/$1.desktop")" && [ -n "$old" ]; then v="$old"; fi
   fi
   # Icon= takes a plain path (no quoting rules), so only one without a line break.
   if [ -n "$v" ] && [[ "$v" != *$'\n'* ]]; then icon=("Icon=$v"); fi
@@ -664,16 +666,28 @@ _m_icon_cache_refresh() {
     || log_warn "Could not touch ${dir%/*}; new menu icons may show after you log out and in."
 }
 
+# desktop_entry_icon <file>: the Icon= value of the file's [Desktop Entry] group
+# (rc 1 when the file or the line is missing).
+desktop_entry_icon() {
+  [ -f "$1" ] || return 1
+  awk '/^\[/ { g = ($0 == "[Desktop Entry]"); next }
+    g && /^Icon=/ { print substr($0, 6); found = 1; exit }
+    END { exit !found }' "$1"
+}
+
 # app_icon_install <id>: install the app's catalog icon; the Icon= value lands in _M_ICON
-# (empty when the catalog names none). Run it in the current shell. Always rc 0.
+# (empty when the catalog names none) and _M_ICON_OK is 0 when it fell back to the
+# generic icon. Run it in the current shell. Always rc 0. An icon already in place byte
+# for byte is not copied again (and the cache is left alone).
 app_icon_install() {
   local id="$1" v src side dest undo
   _M_ICON=""
+  _M_ICON_OK=0
   v="$(cat_get "$id" icon 2>/dev/null)" || return 0
   case "$v" in
-    "") return 0 ;;
+    "") _M_ICON_OK=1; return 0 ;;
     *.png) ;;
-    *) _M_ICON="$v"; return 0 ;;
+    *) _M_ICON="$v"; _M_ICON_OK=1; return 0 ;;
   esac
   _M_ICON="$_M_ICON_FALLBACK"
   src="$XX_REPO_DIR/assets/icons/$v"
@@ -686,6 +700,11 @@ app_icon_install() {
     return 0
   fi
   dest="$(_m_icon_theme_dir)/${side}x$side/apps/$XX_PREFIX-$id.png"
+  if [ -f "$dest" ] && cmp -s "$src" "$dest"; then
+    _M_ICON="$XX_PREFIX-$id"
+    _M_ICON_OK=1
+    return 0
+  fi
   if ! { mkdir -p "${dest%/*}" && cp -f "$src" "$dest" && chmod 644 "$dest"; } 2>/dev/null; then
     log_warn "Could not copy the menu icon for $id into ${dest%/*}, so its menu entry uses a generic icon. Check free disk space and permissions on ~/.local/share/icons."
     return 0
@@ -694,6 +713,7 @@ app_icon_install() {
   journal_cmd install "$(_m_icon_journal "$id")" "$undo" \
     || log_warn "Could not record the menu icon $dest for undo; '$XX_PREFIX setup --remove $id' still deletes it."
   _M_ICON="$XX_PREFIX-$id"
+  _M_ICON_OK=1
   _m_icon_cache_refresh
 }
 

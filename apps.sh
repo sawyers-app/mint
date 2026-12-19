@@ -1008,29 +1008,67 @@ amrron-forms::remove() {
 # === Menu icons for apps installed earlier ===
 # apps_menu_refresh: `amrron update` (and update --apps) gives the menu entries of apps
 # installed by an earlier version the icon this version names, and adds QtTermTCP's
-# entry, so nothing needs reinstalling. Only entries we wrote (named <id>.desktop, for
-# apps with a catalog icon) are touched. Never fails the update: problems are warnings.
+# entry, so nothing needs reinstalling. Only entries we wrote (<id>.desktop, for apps
+# with a catalog icon) are looked at, and in them only the Icon= line of the
+# [Desktop Entry] group, and only when it is missing, empty, a value we wrote before, or
+# a file that no longer exists: an icon you chose yourself is kept. A symlinked entry is
+# left alone. Never fails the update: problems are warnings.
+declare -gA _APPS_OLD_ICONS=([ardopcf]=mail-send-receive)
+
+# _apps_icon_is_ours <id> <current Icon= value>: 0 when the refresh may replace it.
+_apps_icon_is_ours() {
+  case "$2" in
+    "" | "$XX_PREFIX-$1" | "$_M_ICON_FALLBACK" | "$(cat_get "$1" icon)" | "${_APPS_OLD_ICONS[$1]:-$XX_PREFIX-$1}") return 0 ;;
+    /*) [ ! -e "$2" ] ;;
+    *) return 1 ;;
+  esac
+}
+
+# _apps_entry_set_icon <file> <value>: replace (or add right after the [Desktop Entry]
+# header) that group's Icon= line; the file keeps its mode, every other line stays.
+_apps_entry_set_icon() {
+  local f="$1" has=0 mode
+  ! desktop_entry_icon "$f" >/dev/null || has=1
+  mode="$(stat -c %a "$f")" || return 1
+  # shellcheck disable=SC2016  # awk program, not shell
+  write_atomic --mode "$mode" "$f" env XX_ICON="$2" XX_HAS="$has" awk '
+    /^\[/ { g = ($0 == "[Desktop Entry]"); print
+      if (g && ENVIRON["XX_HAS"] != 1 && !done) { print "Icon=" ENVIRON["XX_ICON"]; done = 1 }
+      next }
+    g && !done && /^Icon=/ { print "Icon=" ENVIRON["XX_ICON"]; done = 1; next }
+    { print }' "$f"
+}
+
 apps_menu_refresh() {
-  local id f v apps changed=0
+  local id f v cur apps changed=0
   apps="$(desktop_apps_dir)"
   for id in $(cat_ids); do
     [ "$(state_get "$id" status 2>/dev/null)" = ok ] || continue
     f="$apps/$id.desktop"
-    if [ "$id" = qttermtcp ] && [ ! -e "$f" ] && [ -x "$(_apps_bin_path QtTermTCP)" ]; then
+    if [ "$id" = qttermtcp ] && [ ! -e "$f" ] && [ ! -L "$f" ] && [ -x "$(_apps_bin_path QtTermTCP)" ]; then
       if _qttermtcp_menu_entry; then changed=1; else log_warn "Could not add QtTermTCP to the app menu. Retry: $XX_PREFIX setup --only qttermtcp"; fi
       continue
     fi
+    if [ -L "$f" ]; then
+      log_info "$f is a link, so its menu icon was not changed."
+      continue
+    fi
     [ -f "$f" ] || continue
+    if [ "$id" != flmsgviewer ] && [ -z "$(cat_get "$id" icon)" ]; then continue; fi
+    cur="$(desktop_entry_icon "$f")" || cur=""
     if [ "$id" = flmsgviewer ]; then
       v="$(_apps_data_dir)/apps/flmsgviewer/app_icon.png"
       [ -f "$v" ] || continue
+      [ -z "$cur" ] || [ "$cur" = "$v" ] || _apps_icon_is_ours "$id" "$cur" || continue
     else
-      [ -n "$(cat_get "$id" icon)" ] || continue
+      _apps_icon_is_ours "$id" "$cur" || continue
       app_icon_install "$id"
       v="$_M_ICON"
+      # An icon that could not be installed never replaces the one the entry has.
+      if [ "$_M_ICON_OK" = 0 ] && [ -n "$cur" ]; then continue; fi
     fi
-    ! grep -qxF "Icon=$v" "$f" || continue
-    if write_atomic "$f" env XX_ICON="$v" awk '!/^Icon=/ { print } END { print "Icon=" ENVIRON["XX_ICON"] }' "$f"; then
+    [ "$cur" != "$v" ] || continue
+    if _apps_entry_set_icon "$f" "$v"; then
       changed=1
     else
       log_warn "Could not set the menu icon in $f. Retry: $XX_PREFIX setup --only $id"
