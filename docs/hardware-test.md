@@ -420,9 +420,9 @@ installer will never fetch it). Install Wine first: `amrron setup --only wine` (
 - [ ] `garim` and `varim` from the menu and `arim` from a terminal in any folder start
   and show your callsign.
 - [ ] Menu icons: after `amrron setup --only <id>` (or Easy Install), open the Cinnamon menu
-  and look at each of the 13 entries that carry an icon. **Expect:** the picture shows (not a
+  and look at each of the 12 entries that carry an icon. **Expect:** the picture shows (not a
   blank or "missing image" square) for: js8call-improved, data2g (network icon), commstat and
-  commstatone (CommStat picture), mercury (Mercury picture), ragtime, freedv (microphone),
+  commstatone (CommStat picture), mercury (Mercury picture), ragtime,
   ardopcf (TNC picture), qttermtcp, yaac, uad-ng (phone), adamant (chat) and tuta (mail).
   `ls ~/.local/share/icons/hicolor/*/apps/amrron-*.png` lists the files for the ones that use
   a project picture, and the same entry as a desktop shortcut shows the same icon.
@@ -557,8 +557,7 @@ Samsung A16 5G; any other phone counts as untested).
   of the window build (Go 1.26.9 toolchain download + private Hamlib link): it cannot run
   under emulation. If it fails, the install still says the modem is in place.
 - [ ] CHIRP (Flatpak) reads a radio over the programming cable (dialout group).
-- [ ] PFTE opens from the menu (AmRRON · Security) and is offered as a desktop shortcut;
-  FreeDV decodes with the radio interface's sound card.
+- [ ] PFTE opens from the menu (AmRRON · Security) and is offered as a desktop shortcut.
 - [ ] CommStat One starts on a first install (welcome marquee, no old traffic).
 
 ## 18. AmRRON PGP keys and OpenTAK Server

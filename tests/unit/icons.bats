@@ -28,7 +28,7 @@ STOCK_ICONS="applications-other network-wireless audio-input-microphone mail-sen
   mail-unread security-high applications-utilities accessories-text-editor gnome-globe mark-location"
 
 # Ids whose menu entry is written by desktop_app_entry and takes its icon from the catalog.
-CATALOG_ICON_IDS="ardopcf commstat commstatone mercury ragtime yaac qttermtcp uad-ng data2g freedv adamant tuta js8call-improved"
+CATALOG_ICON_IDS="ardopcf commstat commstatone mercury ragtime yaac qttermtcp uad-ng data2g adamant tuta js8call-improved"
 
 # _icon_ok <value>: a stock name above, or a square PNG of a hicolor size in assets/icons.
 _icon_ok() {

@@ -72,7 +72,7 @@ _setup_app_label() {
   printf '%s\n' "${l//,/;}"
 }
 
-_setup_is_core() { [ "$(cat_get "$1" core)" = yes ]; }
+_setup_is_core() { [ "$(cat_get "$1" core 2>/dev/null)" = yes ]; }
 
 # _setup_installed <id>: 0 when our state says it is installed.
 _setup_installed() { [ "$(state_get "$1" status 2>/dev/null)" = ok ]; }
@@ -80,12 +80,12 @@ _setup_installed() { [ "$(state_get "$1" status 2>/dev/null)" = ok ]; }
 # _setup_installed_ids: every id recorded as installed.
 _setup_installed_ids() { state_ids ok; }
 
-# _setup_cat_apps <cat>: the non-core apps in a category, catalog order.
+# _setup_cat_apps <cat>: the non-core, non-hidden apps in a category, catalog order.
 _setup_cat_apps() {
   local id
   while IFS= read -r id; do
     [ -n "$id" ] || continue
-    _setup_is_core "$id" || printf '%s\n' "$id"
+    _setup_is_core "$id" || cat_hidden "$id" || printf '%s\n' "$id"
   done < <(cat_ids_where cat "$1")
 }
 
@@ -161,6 +161,14 @@ _setup_core_pending() {
   [ "${#out[@]}" -eq 0 ] || printf '%s\n' "${out[@]}"
 }
 
+# _setup_has_id <id> <ids…>: 0 when <id> is among the ids.
+_setup_has_id() {
+  local want="$1" i
+  shift
+  for i in "$@"; do [ "$i" != "$want" ] || return 0; done
+  return 1
+}
+
 # _setup_run <ids…>: install the pending core apps plus <ids> in one run (core first),
 # then write the apps' settings from your callsign and radio.
 # Returns run_install's code (0 ok, 3 something failed).
@@ -173,11 +181,14 @@ _setup_run() {
     menu_refresh
     return 0
   fi
+  # AmRRON's PGP keys go in on every run that installs anything (they are not a menu
+  # choice). The runner skips them when they are already current.
+  if cat_get amrron-keys name >/dev/null 2>&1 && ! _setup_has_id amrron-keys "${all[@]}"; then all+=(amrron-keys); fi
   if [ "$_SETUP_REINSTALL" = 1 ]; then
     # --reinstall: forget the recorded result so the runner installs them again.
     for id in "$@"; do state_del "$id" || return 1; done
   fi
-  run_install "${all[@]}" || rc=$?
+  RUN_FORCE="$_SETUP_REINSTALL" run_install "${all[@]}" || rc=$?
   # gum may have just been installed: forget cached command paths so the next
   # menu finds it and switches from plain prompts to gum.
   hash -r

@@ -98,7 +98,6 @@ overlay (Conky) is always installed and started with your desktop.
 - Reticulum: Encrypted mesh networking that runs over radio, LoRa, Wi-Fi and the internet.
 - NomadNet: Text-mode messaging and pages over a Reticulum network.
 - MeshChatX: Desktop chat app for Reticulum and LXMF mesh networks.
-- MeshCore flashing tools: Puts MeshCore firmware on LoRa boards (ESP32, nRF52, RP2040, STM32) with the amrron meshcore command.
 
 **Radio programming**
 
@@ -108,6 +107,7 @@ overlay (Conky) is always installed and started with your desktop.
 **Propagation**
 
 - VOACAP (voacapl): HF propagation prediction engine: which bands will be open, and when.
+- PythonProp: Point-and-click window for VOACAP propagation predictions.
 
 **Chat, voice and video**
 
@@ -132,7 +132,6 @@ overlay (Conky) is always installed and started with your desktop.
 - Kleopatra: Manage OpenPGP keys, and encrypt, sign and check files and email.
 - GPA: A simple window for managing your encryption keys (GnuPG).
 - GtkHash: Check a downloaded file's checksum to see that it was not changed or damaged.
-- AmRRON PGP keys: Adds AmRRON's three public keys (AmRRON Actual, GA-SC Eastern Actual, Western Actual) to your keyring, so you can check that signed AmRRON traffic is genuine, even off-grid.
 - PGPony: Simple OpenPGP program for encrypting, signing and checking messages and files.
 - PFTE (Paranoia File and Text Encryption): Encrypt files and text with a password, for sending secure messages over radio.
 - Wireshark: Look at the network traffic on your computer, for troubleshooting and learning.
@@ -141,15 +140,10 @@ overlay (Conky) is always installed and started with your desktop.
 
 **Helpers**
 
-- Hamlib: Rig-control library that lets radio programs talk to your transceiver (rigctl, rigctld).
 - GPS tools: GPS daemon, viewers, u-blox tools and accurate time-keeping from a GPS receiver.
-- jq: Reads and writes JSON files. The installer uses it to merge your radio settings.
 - Audio tools: Volume control window and sound-card tools for choosing which radio interface your programs hear and speak through.
-- ADB (Android tools): Talk to an Android phone over USB, for example to install radio apps or clean it up.
-- Universal Android Debloater: Remove unwanted pre-installed apps from an Android phone, safely and with an undo list.
 - balenaEtcher: Write a Linux or Raspberry Pi image to a USB stick or SD card.
 - LibreOffice: Word processor, spreadsheet and presentations, for logs, forms and nets.
-- gum: Draws the friendly menus and progress bars in this installer.
 
 **Desktop**
 

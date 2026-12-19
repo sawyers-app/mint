@@ -14,7 +14,7 @@ CAT_VALID_CATS="digital winlink packet sdr mesh programming propagation comms em
 CAT_VALID_PLATFORMS="hf-digital hf-data winlink packet mesh messaging email fileshare sdr none"
 CAT_VALID_METHODS="apt deb appimage tarball apt-repo flatpak pipx source bookmark config"
 CAT_REQUIRED_FIELDS="name cat platform easy method desc"
-CAT_OPTIONAL_FIELDS="deps bin i386 core note pkg allow_float build_deps sha256 ver url stow_only menu icon"
+CAT_OPTIONAL_FIELDS="deps bin i386 core note pkg allow_float build_deps sha256 ver url stow_only menu icon hidden"
 # Sections of the AmRRON folder in the app menu (lib/menu.sh). An app's `menu` field picks
 # one; without it the section follows the app's cat.
 CAT_VALID_MENUS="digital winlink packet rig sdr mesh programming propagation maps comms email security utilities"
@@ -144,6 +144,10 @@ cat_name() {
   printf '%s\n' "${n:-$1}"
 }
 
+# cat_hidden <id>: 0 when the app is a helper (hidden=yes): never offered in the menus or
+# listed in the results, but still installed as a dependency or by its own command.
+cat_hidden() { [ "${CAT_DATA["$1|hidden"]:-}" = yes ]; }
+
 # cat_ids_where <field> <value>: ids whose raw field equals value.
 cat_ids_where() {
   local id
@@ -271,7 +275,7 @@ cat_lint() {
     if [ -n "$v" ] && [ "$v" != yes ] && [ "$v" != no ]; then
       _cat_problem "$id: easy '$v' is not valid. Use yes or no."
     fi
-    for f in core i386 allow_float; do
+    for f in core i386 allow_float hidden; do
       v="${CAT_DATA["$id|$f"]:-}"
       if [ -n "$v" ] && [ "$v" != yes ]; then _cat_problem "$id: $f '$v' is not valid. Use $f=yes or leave it out."; fi
     done

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # dev/gen-readme-easy: keep two generated parts of README.md in step with the code.
-#   1. The "what Easy Install installs" list: every app with easy=yes in apps.sh,
-#      grouped by menu group, between these marker lines:
+#   1. The "what Easy Install installs" list: every app with easy=yes in apps.sh
+#      (hidden helpers left out), grouped by menu group, between these marker lines:
 #        <!-- easy-install:start -->   ...   <!-- easy-install:end -->
 #   2. The command table, from the "# summary:" line of each cmd/*.sh and each add-on's
 #      addons/*/cmd/*.sh (lib/addons.sh), between:
@@ -45,7 +45,7 @@ easy_body() {
   for c in $CAT_VALID_CATS; do
     local -a ids=()
     mapfile -t ids < <(for id in $(cat_ids_where cat "$c"); do
-      if [ "$(cat_get "$id" easy)" = yes ]; then printf '%s\n' "$id"; fi
+      if [ "$(cat_get "$id" easy)" = yes ] && ! cat_hidden "$id"; then printf '%s\n' "$id"; fi
     done)
     [ "${#ids[@]}" -gt 0 ] || continue
     printf '\n**%s**\n\n' "$(title_for "$c")"

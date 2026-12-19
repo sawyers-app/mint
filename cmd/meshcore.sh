@@ -186,6 +186,27 @@ _mc_download() {
   ui_ok "Saved $n file(s) under $XX_STATE_DIR/meshcore/. Flashing now works without internet."
 }
 
+# _mc_ensure_tools <family>: ESP32 boards need esptool and STM32 boards st-flash (both come
+# with the hidden "meshcore-tools" app). When one is missing, install it (after a yes when
+# a person is answering). rc 1 = not installed.
+_mc_ensure_tools() {
+  local have=1
+  case "$1" in
+    esp32) command -v esptool >/dev/null 2>&1 || command -v esptool.py >/dev/null 2>&1 || have=0 ;;
+    stm32) command -v st-flash >/dev/null 2>&1 || have=0 ;;
+  esac
+  [ "$have" = 0 ] || return 0
+  ui_note "The MeshCore flashing tools are not installed yet."
+  if [ "$MC_ASK" = 1 ] && ! ui_confirm "Install them now?" --default-yes; then
+    mc_fail "The flashing tools are needed to flash this board, so nothing was changed." "Run: $XX_PREFIX setup --only meshcore-tools"
+    return 1
+  fi
+  if ! run_install meshcore-tools; then
+    mc_fail "The MeshCore flashing tools did not install (see above)." "Run: $XX_PREFIX setup --only meshcore-tools"
+    return 1
+  fi
+}
+
 # _mc_flash <board> <role> <port> <drive> <erase 0|1|ask>
 _mc_flash() {
   local board="$1" role="$2" port="$3" drive="$4" erase="$5" row fam file url sha
@@ -251,6 +272,7 @@ _mc_flash() {
     return 2
   fi
   [ -z "$drive" ] || [ -d "$drive" ] || { mc_fail "The drive folder $drive does not exist." "$(_mc_uf2_tip "$fam")"; return 1; }
+  _mc_ensure_tools "$fam" || return 1
   log_mark_latest
   path="$(mc_fetch "$file" "$url" "$sha")" || return 1
   if [ "$erase" = 1 ] && [ "$fam" = nrf52 ]; then

@@ -2,7 +2,7 @@
 # Tests for Phase 1.1 group G3 (AmRRON parity, catalog): CHIRP Flatpak, PFTE deb, Reticulum
 # AmRRONNet config + rnsd unit, AmRRON PGP key, findvara/getvaralist + nightly refresh,
 # packet and small utility rows, Mercury window + config, CommStat One clean database,
-# FreeDV, AmRRON reference bookmarks and the JS8Call note.
+# AmRRON reference bookmarks and the JS8Call note.
 load '../helpers'
 bats_require_minimum_version 1.5.0
 
@@ -76,7 +76,7 @@ notes() { cat "$XX_NOTES_FILE" 2>/dev/null; }
 
 @test "14: packet terminals and the AX.25 stack are optional apt rows in the packet group" {
   local id
-  for id in ax25 minicom gtkterm putty; do
+  for id in ax25 gtkterm; do
     [ "$(cat_get "$id" method)" = apt ] || { echo "$id method"; false; }
     [ "$(cat_get "$id" cat)" = packet ] || { echo "$id cat"; false; }
     [ "$(cat_get "$id" easy)" = no ] || { echo "$id easy"; false; }
@@ -86,24 +86,18 @@ notes() { cat "$XX_NOTES_FILE" 2>/dev/null; }
 
 @test "23: small utilities are optional apt rows" {
   local id
-  for id in screen vim filezilla speedtest onboard; do
+  for id in screen filezilla; do
     [ "$(cat_get "$id" method)" = apt ] || { echo "$id method"; false; }
     [ "$(cat_get "$id" cat)" = utilities ] || { echo "$id cat"; false; }
     [ "$(cat_get "$id" easy)" = no ] || { echo "$id easy"; false; }
   done
-  [ "$(cat_get speedtest pkg)" = speedtest-cli ]
 }
 
-@test "20: FreeDV is the upstream AppImage, pinned, optional, and installs like any AppImage" {
-  [ "$(cat_get freedv method)" = appimage ]
-  [ "$(cat_get freedv ver)" = 2.4.1 ]
-  [ "$(cat_get freedv url)" = https://github.com/drowe67/freedv-gui/releases/download/v2.4.1/FreeDV-2.4.1-x86_64.AppImage ]
-  [ "$(cat_get freedv sha256)" = 469a9ffeefb700996676f815255837ae25a0134b3409280f16b23bc7ef3d7356 ]
-  [ "$(cat_get freedv easy)" = no ]
-  CAT_DATA["freedv|url"]="https://example.test/Demo-1.0.AppImage"
-  patch_fixture freedv Demo-1.0.AppImage
-  method_install freedv
-  [ -x "$HOME/Applications/FreeDV.AppImage" ]
+@test "removed apps: vim, speedtest, onboard, putty, freedv and minicom are not in the catalog" {
+  local id
+  for id in vim speedtest onboard putty freedv minicom; do
+    ! cat_get "$id" name 2>/dev/null || { echo "$id is still in the catalog"; false; }
+  done
 }
 
 @test "R-1.1f: Bitmessage is not in the catalog (no release in years)" {

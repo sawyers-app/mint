@@ -59,6 +59,12 @@
 #   i386         yes = the app is a 32-bit program, so the installer first
 #                turns on 32-bit (i386) packages.
 #   core         yes = always installed, never optional.
+#   hidden       yes = a helper the user never needs to see. It is left out of the
+#                setup menus (Easy Install lists, category lists) and of the
+#                installed-apps lists, and its "installed" line is left out of the
+#                results at the end of a run. It is still installed when another app
+#                lists it in `deps`, or when a command (amrron android, amrron
+#                meshcore) installs it by id. A failure is always shown.
 #   note         Extra advice shown next to the app.
 #   key_url, key_fpr, sources   apt-repo only: signing key address, its
 #                full 40-character fingerprint, and the .sources text.
@@ -96,7 +102,7 @@ catdesc desktop "Desktop look, clocks and conveniences for your radio station."
 
 # source: https://github.com/Hamlib/Hamlib/releases/tag/4.7.2
 app hamlib \
-  name="Hamlib" cat=utilities platform=none easy=yes \
+  name="Hamlib" cat=utilities platform=none easy=yes hidden=yes \
   method=source ver=4.7.2 bin=rigctl stow_only=bin \
   url="https://github.com/Hamlib/Hamlib/releases/download/{ver}/hamlib-{ver}.tar.gz" \
   sha256=ae1fcf2dbc80ea0786ea8f047b09399c3f7737d1930442f61a031708ed33e88f \
@@ -269,16 +275,6 @@ app ragtime \
   desc="Chat and file-transfer program that runs over Data2G." \
   note="Beta software."
 
-# source: https://github.com/drowe67/freedv-gui/releases/tag/v2.4.1
-app freedv \
-  name="FreeDV" cat=digital platform=hf-digital easy=no \
-  method=appimage ver=2.4.1 \
-  url="https://github.com/drowe67/freedv-gui/releases/download/v{ver}/FreeDV-{ver}-x86_64.AppImage" \
-  sha256=469a9ffeefb700996676f815255837ae25a0134b3409280f16b23bc7ef3d7356 \
-  icon=audio-input-microphone \
-  desc="Digital voice for HF: clear, noise-free speech through your sound card and radio." \
-  note="Pick your radio interface's sound card in FreeDV's Audio settings. For rig control, choose Hamlib 'NET rigctl' at 127.0.0.1:4532 while a mode with rigctld is running."
-
 # --- Winlink and packet ------------------------------------------------------
 
 # source: https://github.com/la5nta/pat/releases/tag/v1.1.0
@@ -371,24 +367,11 @@ app ax25 \
   desc="Linux's own packet-radio tools: kissattach links a TNC (or Dire Wolf) to the system, axcall connects to a packet station." \
   note="For experienced packet users; Dire Wolf and QtTermTCP work without them."
 
-# source: https://packages.ubuntu.com/noble/minicom
-app minicom \
-  name="minicom" cat=packet platform=packet easy=no \
-  method=apt pkg=minicom bin=minicom \
-  desc="Text terminal for a serial port: talk to a hardware TNC, a GPS or a radio's serial menu." \
-  note="Runs in a terminal window. Start it with: minicom -s"
-
 # source: https://packages.ubuntu.com/noble/gtkterm
 app gtkterm \
   name="GtkTerm" cat=packet platform=packet easy=no \
   method=apt pkg=gtkterm bin=gtkterm \
   desc="Simple windowed serial-port terminal, for hardware TNCs and other serial devices."
-
-# source: https://packages.ubuntu.com/noble/putty
-app putty \
-  name="PuTTY" cat=packet platform=packet easy=no \
-  method=apt pkg=putty bin=putty \
-  desc="Terminal for serial ports, SSH and telnet: reach a packet node, a TNC or another computer."
 
 # --- SDR ----------------------------------------------------------------------
 
@@ -432,7 +415,7 @@ app voacapl \
 
 # source: https://github.com/jawatson/pythonprop/releases/tag/v0.30.1
 app pythonprop \
-  name="PythonProp" cat=propagation platform=none easy=no deps="voacapl" \
+  name="PythonProp" cat=propagation platform=none easy=yes deps="voacapl" \
   method=source ver=0.30.1 bin=voacapgui \
   url="https://github.com/jawatson/pythonprop/releases/download/v{ver}/pythonprop-{ver}.tar.gz" \
   sha256=07246da6e0bd05c7ab2caa1d437201d6bcd2046ff1f300a5aed964d691756039 \
@@ -466,7 +449,7 @@ app meshchatx \
 
 # source: https://packages.ubuntu.com/noble/esptool (and noble/stlink-tools); firmware: https://github.com/meshcore-dev/MeshCore/releases
 app meshcore-tools \
-  name="MeshCore flashing tools" cat=mesh platform=mesh easy=yes \
+  name="MeshCore flashing tools" cat=mesh platform=mesh easy=yes hidden=yes \
   method=apt pkg="esptool stlink-tools" bin=esptool \
   desc="Puts MeshCore firmware on LoRa boards (ESP32, nRF52, RP2040, STM32) with the amrron meshcore command." \
   note="Run 'amrron meshcore' and follow the steps. 'amrron meshcore download --all' saves every firmware file for flashing without internet."
@@ -483,7 +466,7 @@ app gps \
 
 # source: https://packages.ubuntu.com/noble/jq
 app jq \
-  name="jq" cat=utilities platform=none easy=yes \
+  name="jq" cat=utilities platform=none easy=yes hidden=yes \
   method=apt pkg=jq bin=jq \
   desc="Reads and writes JSON files. The installer uses it to merge your radio settings." \
   note="Installed automatically so other tools can rely on it."
@@ -496,28 +479,28 @@ app audio \
 
 # source: https://packages.ubuntu.com/noble/adb
 app adb \
-  name="ADB (Android tools)" cat=utilities platform=none easy=yes \
+  name="ADB (Android tools)" cat=utilities platform=none easy=yes hidden=yes \
   method=apt pkg="adb android-sdk-platform-tools-common" bin=adb \
   desc="Talk to an Android phone over USB, for example to install radio apps or clean it up." \
   note="Includes the rules that let a normal user use a phone over USB."
 
 # source: https://packages.ubuntu.com/noble/qrencode
 app qrencode \
-  name="QR code tool" cat=utilities platform=none easy=no \
+  name="QR code tool" cat=utilities platform=none easy=no hidden=yes \
   method=apt pkg=qrencode bin=qrencode \
   desc="Draws QR codes in the terminal. amrron android uses it to show the phone setup code." \
   note="Installed by amrron android when it is needed."
 
 # source: https://packages.ubuntu.com/noble/apksigner
 app apksigner \
-  name="APK signature checker" cat=utilities platform=none easy=no \
+  name="APK signature checker" cat=utilities platform=none easy=no hidden=yes \
   method=apt pkg=apksigner bin=apksigner \
   desc="Checks an Android app's signature. amrron android uses it before installing ATAK from a file." \
   note="Installed by amrron android when it is needed. It brings Java with it."
 
 # source: https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/releases/tag/v1.3.1
 app uad-ng \
-  name="Universal Android Debloater" cat=utilities platform=none easy=yes deps="adb" \
+  name="Universal Android Debloater" cat=utilities platform=none easy=yes deps="adb" hidden=yes \
   method=tarball ver=1.3.1 bin=uad-ng-noselfupdate-linux \
   url="https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/releases/download/v{ver}/uad-ng-noselfupdate-linux.tar.gz" \
   sha256=f4dd84f4bbce870e3be9a6803b8406a3685b0b7c17003de7c2ff885b610404cc \
@@ -547,32 +530,11 @@ app screen \
   method=apt pkg=screen bin=screen \
   desc="Keeps terminal programs running after you close the window or lose an SSH link."
 
-# source: https://packages.ubuntu.com/noble/vim
-app vim \
-  name="Vim" cat=utilities platform=none easy=no \
-  method=apt pkg=vim bin=vim \
-  desc="Powerful text editor that runs in a terminal." \
-  note="For beginners, Linux Mint's own Text Editor (xed) is easier."
-
 # source: https://packages.ubuntu.com/noble/filezilla
 app filezilla \
   name="FileZilla" cat=utilities platform=none easy=no \
   method=apt pkg=filezilla bin=filezilla \
   desc="Copy files to and from other computers and servers (FTP and SFTP)."
-
-# source: https://packages.ubuntu.com/noble/speedtest-cli
-app speedtest \
-  name="speedtest-cli" cat=utilities platform=none easy=no \
-  method=apt pkg=speedtest-cli bin=speedtest-cli \
-  desc="Measures your internet speed from a terminal." \
-  note="Type: speedtest-cli. It uses Ookla's servers, which sometimes refuse this older client; try again later if it does."
-
-# source: https://packages.ubuntu.com/noble/onboard
-app onboard \
-  name="On-screen keyboard (Onboard)" cat=utilities platform=none easy=no \
-  method=apt pkg=onboard bin=onboard \
-  desc="A keyboard on the screen, for touch-screen laptops and tablets in the field." \
-  note="Linux Mint usually has it already; this makes sure it is there. Turn it on in Accessibility settings."
 
 # source: https://www.winehq.org/ (Ubuntu noble packages; winetricks from github.com/Winetricks/winetricks tag 20260125)
 app wine \
@@ -712,7 +674,7 @@ app gtkhash \
 
 # source: https://gitlab.com/amrron/setup-scripts/-/tree/master/Files/pgp-keys
 app amrron-keys \
-  name="AmRRON PGP keys" cat=security platform=none easy=yes \
+  name="AmRRON PGP keys" cat=security platform=none easy=yes hidden=yes \
   method=config \
   desc="Adds AmRRON's three public keys (AmRRON Actual, GA-SC Eastern Actual, Western Actual) to your keyring, so you can check that signed AmRRON traffic is genuine, even off-grid." \
   note="The keys come with this installer (copied from AmRRON's own setup scripts). Each is checked against its full fingerprint before and after it is added. Kleopatra and GPA see them, and PGPony gets them too. The Western Actual key expires on 2027-06-18."
@@ -795,7 +757,7 @@ app vicinae \
 
 # source: https://github.com/rvaiya/keyd/releases/tag/v2.6.0
 app keyd \
-  name="keyd" cat=desktop platform=none easy=no \
+  name="keyd" cat=desktop platform=none easy=no hidden=yes \
   method=source ver=2.6.0 stow_only=bin \
   url="https://github.com/rvaiya/keyd/archive/refs/tags/v{ver}.tar.gz" \
   sha256=697089681915b89d9e98caf93d870dbd4abce768af8a647d54650a6a90744e26 \
@@ -806,7 +768,7 @@ app keyd \
 
 # source: https://github.com/charmbracelet/gum/releases/tag/v2.0.2
 app gum \
-  name="gum" cat=utilities platform=none easy=yes core=yes \
+  name="gum" cat=utilities platform=none easy=yes core=yes hidden=yes \
   method=deb ver=2.0.2 pkg=gum bin=gum \
   url="https://github.com/charmbracelet/gum/releases/download/v{ver}/gum_{ver}_amd64.deb" \
   sha256=9aad8600d9d280d91544439f35db4c9583cc0201bb718ac6afcc0f4989ea945b \
@@ -2480,7 +2442,7 @@ pgpony::configure() { _amrron_keys_pgpony; }
 # Signal, Lynis (apt-repo), Session, SimpleX, LocalSend, PGPony, balenaEtcher, gum
 # (deb), ADAMANT, Tuta, nmail (tarball), KeePassXC, Kleopatra
 # (flatpak), Thunderbird, GPA, GtkHash, Fail2ban, UFW, LibreOffice, audio tools,
-# ADB, jq, screen, Vim, FileZilla, speedtest-cli, Onboard (apt), Black Mail (bookmark),
+# ADB, jq, screen, FileZilla (apt), Black Mail (bookmark),
 # PFTE (deb): the generic methods do everything; nothing to override.
 
 # === meshcore-tools ===

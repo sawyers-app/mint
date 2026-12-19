@@ -111,7 +111,8 @@ _update_stale_ids() {
     # VARA is set up by `amrron vara` from your own zip, not from the catalog.
     case "$id" in vara-hf|vara-fm) continue ;; esac
     if ! want="$(run_app_ver "$id" 2>/dev/null)"; then
-      ui_note "Skipped $id: it is no longer in the catalog." >&2
+      # An app that left the catalog (an old state row) is skipped without a word.
+      log_info "Skipped $id: it is no longer in the catalog."
       continue
     fi
     [ "$want" != float ] || continue

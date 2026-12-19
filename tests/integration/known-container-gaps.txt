@@ -54,11 +54,8 @@ fail2ban | The service is not started in the container (no systemd); only the in
 ufw | The firewall is not turned on in the container (no kernel firewall access); only the install and the installed-check are exercised.
 wine | No display: the 32-bit packages and the pinned winetricks are installed, but no Wine prefix is created or started (that is 'amrron vara').
 pfte | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
-freedv | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
 gtkterm | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
-putty | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
 filezilla | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
-onboard | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
 ax25 | Needs a TNC or Dire Wolf and kernel AX.25 support: only the install and the installed-check are exercised.
 amrron-keys | Imported into the test user's keyring only; nothing is verified with it.
 amrron-library | Bookmarks only: the smoke check proves they are written, not that the pages open.

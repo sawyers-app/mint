@@ -155,10 +155,12 @@ _step_prep() {
   command -v qrencode >/dev/null 2>&1 || missing+="qrencode "
   # jq reads the app lists (Obtainium presets, UAD-NG); stock Linux Mint does not have it.
   command -v jq >/dev/null 2>&1 || missing+="jq "
+  # UAD-NG (the app-removal tool step 8 points to) is a download, not an apt package.
+  [ -e "$HOME/.local/bin/uad-ng" ] || command -v uad-ng >/dev/null 2>&1 || missing+="uad-ng "
   if [ -n "$missing" ]; then
     ui_note "Missing on this computer: $missing"
-    _android_offer_install "Install ADB (Android tools), its USB rules, the QR code tool and jq now?" "The Android tools" \
-      "These are needed and missing: $missing" prep "adb android-sdk-platform-tools-common qrencode jq" adb qrencode jq || return 1
+    _android_offer_install "Install ADB (Android tools), its USB rules, the QR code tool, jq and UAD-NG now?" "The Android tools" \
+      "These are needed and missing: $missing" prep "adb android-sdk-platform-tools-common qrencode jq" adb qrencode jq uad-ng || return 1
   fi
   ui_ok "ADB, the USB rules for phones, and the QR code tool are installed."
   ui_note "You need: the phone charged above half, a USB DATA cable (some cables only charge), and a Wi-Fi network name and password."

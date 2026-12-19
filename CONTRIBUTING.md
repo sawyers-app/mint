@@ -51,6 +51,7 @@ of `apps.sh`.
 | `method` | How it installs (list below). **Required.** |
 | `desc` | One plain-English sentence for beginners. **Required.** |
 | `deps` | Other app ids that must be installed first (space-separated). |
+| `hidden` | `yes` = a helper the user never needs to see: left out of the setup menus and of the installed / current lines of the results (a failure is still shown). It is still installed as a dependency or by the command that needs it. |
 | `bin` | Main program name; used to tell whether it is installed. |
 | `pkg` | apt / pipx / flatpak package name(s). For a `.deb`, the package name dpkg knows it by (set it on every deb row). |
 | `ver` | The pinned version. `{ver}` inside `url` and `build` is replaced by it. Needed for deb, appimage, tarball, source, pipx. Must be letters, digits and `. _ + ~ -` only. |

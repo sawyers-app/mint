@@ -23,6 +23,9 @@ setup() {
   # An empty plugin list unless a test writes one (the real list would download seven APKs).
   export XX_ANDROID_PLUGINS="$BATS_TEST_TMPDIR/plugins.tsv"
   : > "$XX_ANDROID_PLUGINS"
+  # UAD-NG is on this computer unless a test removes it (prep offers to install it).
+  mkdir -p "$HOME/.local/bin"
+  : > "$HOME/.local/bin/uad-ng"
 }
 
 android() { "$REPO_ROOT/bin/dispatch" android "$@"; }
@@ -1562,9 +1565,26 @@ offer_env() {
   offer_env
   export RUN_INSTALL_RC=3
   run -1 _step_prep < <(printf 'y\n')
-  grep -qx 'run_install adb qrencode jq' "$STUB_LOG"
+  grep -qx 'run_install adb qrencode jq uad-ng' "$STUB_LOG"
   [[ "$output" == *"The Android tools did not install (see above)."* ]]
   [[ "$output" == *"sudo apt install adb android-sdk-platform-tools-common qrencode jq   then: amrron android --step prep"* ]]
+}
+
+@test "prep: UAD-NG missing (everything else there) -> offered, and a yes installs it through the catalog" {
+  offer_env
+  export DPKG_STUB_INSTALLED="adb android-sdk-platform-tools-common qrencode"
+  rm -f "$HOME/.local/bin/uad-ng"
+  run -0 _step_prep < <(printf 'y\n')
+  [[ "$output" == *"Missing on this computer: uad-ng"* ]]
+  grep -qx 'run_install adb qrencode jq uad-ng' "$STUB_LOG"
+}
+
+@test "prep: UAD-NG already there -> nothing is offered" {
+  offer_env
+  export DPKG_STUB_INSTALLED="adb android-sdk-platform-tools-common qrencode"
+  run -0 _step_prep < /dev/null
+  [[ "$output" != *"Missing on this computer"* ]]
+  run -1 grep -q '^run_install' "$STUB_LOG"
 }
 
 @test "a8: obtainium install failure is quiet about the adb line and logs adb's answer" {

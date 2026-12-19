@@ -12,8 +12,13 @@
 #   run_summary          print the table for the last run_install.
 #
 # Per-run results (reset by run_install): RUN_ORDER (ids in run order) and
-# RUN_STATUS[id] = installed | failed | skipped | current, with RUN_CLASS[id]
+# RUN_STATUS[id] = installed | failed | skipped | current | present, with RUN_CLASS[id]
 # (failure class) and RUN_DETAIL[id] (a reason that overrides RUNNER_REASON).
+# "present" = a plain apt app whose packages were already on the computer (Linux Mint ships
+# Thunderbird and LibreOffice): apt is not run, the state is recorded ok. RUN_FORCE=1
+# (setup --reinstall) skips that shortcut and installs anyway.
+# Hidden apps (catalog field hidden=yes) are left out of the counts and of the installed /
+# current / present lines; a failed or skipped one is still shown.
 #
 # Notes that jobs print with ui_note are collected (XX_NOTES_FILE) and shown there
 # too. sudo: run_install asks for the password once, keeps it fresh in the
@@ -61,7 +66,7 @@ run_app_ver() {
   fi
 }
 
-# _runner_record <id> <installed|failed|skipped|current> [class] [detail]
+# _runner_record <id> <installed|failed|skipped|current|present> [class] [detail]
 # Updates the in-memory results and (except for current) state.tsv.
 _runner_record() {
   local id="$1" kind="$2" class="${3:-}" detail="${4:-}" ver method status
@@ -74,7 +79,7 @@ _runner_record() {
   RUN_DETAIL[$id]="$detail"
   case "$kind" in
     current) return 0 ;;
-    installed) status=ok ;;
+    installed|present) status=ok ;;
     skipped) status=skipped ;;
     failed) status="failed:$class" ;;
   esac
@@ -185,6 +190,19 @@ _runner_check() {
   ( method_check "$1" ) {_RUNNER_OUT}>&- {_RUNNER_ERR}>&- >> "$XX_LOG_FILE" 2>&1
 }
 
+# _runner_preinstalled <id>: 0 when <id> is a plain apt app (no install, check or configure
+# override of its own) with no ok row in the state whose packages are all installed already.
+_runner_preinstalled() {
+  local id="$1"
+  [ "${RUN_FORCE:-}" != 1 ] || return 1
+  [ "$(cat_get "$id" method 2>/dev/null)" = apt ] || return 1
+  ! cat_has_fn "$id" install || return 1
+  ! cat_has_fn "$id" check || return 1
+  ! cat_has_fn "$id" configure || return 1
+  [ "$(state_get "$id" status 2>/dev/null)" != ok ] || return 1
+  _runner_check "$id"
+}
+
 # _runner_one <id> <n> <N>: handle one app.
 _runner_one() {
   local id="$1" n="$2" total="$3" name ver bad rc=0 brc=0
@@ -200,6 +218,11 @@ _runner_one() {
   ver="$(run_app_ver "$id")" || ver=float
   if state_is_current "$id" "$ver" && _runner_check "$id"; then
     _runner_record "$id" current
+    return 0
+  fi
+  if _runner_preinstalled "$id"; then
+    log_info "$id: its packages are already installed, so apt was not run."
+    _runner_record "$id" present
     return 0
   fi
 
@@ -499,6 +522,14 @@ run_install() {
   return "$rc"
 }
 
+# _runner_quiet <id>: 0 for a hidden app that did not fail or get skipped: it is left out
+# of the counts and the result lines (a failed or skipped helper is still explained).
+_runner_quiet() {
+  cat_hidden "$1" || return 1
+  case "${RUN_STATUS[$1]:-}" in failed|skipped) return 1 ;; esac
+  return 0
+}
+
 # run_summary: counts line, failures first, then installed, skipped, current, then
 # "Things to do next" (the notes the jobs left).
 run_summary() {
@@ -506,12 +537,16 @@ run_summary() {
   # Our own notes here are printed, not collected again.
   local XX_NOTES_FILE=""
   local -a failed=()
-  local -A count=([installed]=0 [failed]=0 [skipped]=0 [current]=0)
+  local -A count=([installed]=0 [failed]=0 [skipped]=0 [current]=0 [present]=0)
   for id in "${RUN_ORDER[@]:-}"; do
     [ -n "$id" ] || continue
+    _runner_quiet "$id" && continue
     count[${RUN_STATUS[$id]}]=$((count[${RUN_STATUS[$id]}] + 1))
   done
   line="${count[installed]} installed · ${count[failed]} failed · ${count[current]} already current"
+  if [ "${count[present]}" -gt 0 ]; then
+    line="$line · ${count[present]} already on this computer"
+  fi
   if [ "${count[skipped]}" -gt 0 ]; then
     line="$line · ${count[skipped]} skipped"
   fi
@@ -524,16 +559,18 @@ run_summary() {
     ui_fail "$(cat_name "$id") — ${RUN_DETAIL[$id]:-${RUNNER_REASON[${RUN_CLASS[$id]}]}}"
     printf '    Retry: %s setup --only %s\n' "$XX_PREFIX" "$id" >&2
   done
-  for kind in installed skipped current; do
+  for kind in installed present skipped current; do
     for id in "${RUN_ORDER[@]:-}"; do
       [ -n "$id" ] || continue
       [ "${RUN_STATUS[$id]:-}" = "$kind" ] || continue
+      ! _runner_quiet "$id" || continue
       case "$kind" in
         installed)
           ui_ok "$(cat_name "$id") — installed"
           note="$(cat_get "$id" note 2>/dev/null)" || note=""
           [ -z "$note" ] || printf '    %s\n' "$note"
           ;;
+        present) ui_ok "$(cat_name "$id") — already on this computer" ;;
         skipped)
           ui_skip "$(cat_name "$id") — skipped — you can run it later"
           printf '    Retry: %s setup --only %s\n' "$XX_PREFIX" "$id"
