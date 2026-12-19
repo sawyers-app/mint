@@ -1858,3 +1858,21 @@ usb_setup() {
   [[ "$output" == *"Which phone are you setting up?"* ]]
   [[ "$output" == *"recovery steps"* ]]
 }
+
+@test "pick phone: --serial naming another phone is not identified over adb, and nothing stays selected" {
+  usb_setup
+  moto_phone
+  run -0 android --step reset --serial OTHER12345 < <(printf '8\n')
+  [[ "$output" != *"Found your phone: "* ]]
+}
+
+@test "pick phone: detection over adb leaves no phone selected (later steps still connect)" {
+  usb_setup
+  moto_phone
+  offer_env
+  AND_SERIAL=""; AND_DIR=""; AND_MODEL=""; AND_BRAND=""; AND_WANT_SERIAL=""
+  _android_pick_model < /dev/null
+  [ -n "$AND_MODEL" ]
+  [ -z "$AND_SERIAL" ]
+  [ -z "$AND_DIR" ]
+}

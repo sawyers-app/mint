@@ -88,17 +88,28 @@ _android_detect_adb_phone() {
     [ "$state" != device ] || serial="${line%%$'\t'*}"
   done <<< "$devs"
   [ "$n" -eq 1 ] && [ -n "$serial" ] || return 1
-  and_use_serial "$serial" >/dev/null 2>&1 || return 1
+  # --serial names the phone to set up: never identify a different one.
+  [ -z "${AND_WANT_SERIAL:-}" ] || [ "$serial" = "$AND_WANT_SERIAL" ] || return 1
+  # Only look: the phone is selected for real later (and_connect), so put the selection back.
+  local old_serial="${AND_SERIAL:-}" old_dir="${AND_DIR:-}"
+  if ! and_use_serial "$serial" >/dev/null 2>&1; then
+    AND_SERIAL="$old_serial"; AND_DIR="$old_dir"
+    return 1
+  fi
   key="$(and_model_detect 2>/dev/null)" || key=""
+  m=""; model=""
+  if [ -z "$key" ]; then
+    m="$(and_getprop ro.product.manufacturer 2>/dev/null)" || m=""
+    model="$(and_getprop ro.product.model 2>/dev/null)" || model=""
+  fi
+  AND_SERIAL="$old_serial"; AND_DIR="$old_dir"
   if [ -n "$key" ]; then
     AND_MODEL="$key"
     ui_ok "Found your phone: $(and_model_field "$key" name)"
     return 0
   fi
-  m="$(and_getprop ro.product.manufacturer 2>/dev/null)" || return 1
   b="$(_android_brand_from_maker "$m")"
   [ -n "$b" ] || return 1
-  model="$(and_getprop ro.product.model 2>/dev/null)" || model=""
   AND_BRAND="$b"
   ui_ok "Found your phone: ${model:-$(_android_brand_name "$b")} ($(_android_brand_name "$b"))"
 }
