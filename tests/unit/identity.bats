@@ -99,7 +99,7 @@ mode_of() { stat -c %a "$1"; }
   XX_CALL="" XX_GRID="" XX_NAME_OP=""
   run id_prompt <<< $'KD7\nkd7abc/p\ncn87\nPat'
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Callsign looks wrong — example: KD7ABC"* ]]
+  [[ "$output" == *"Callsign looks wrong — example: KD7ABC, or leave it blank"* ]]
   XX_CALL="" XX_GRID="" XX_NAME_OP=""
   id_prompt <<< $'KD7\nkd7abc/p\ncn87\nPat' >/dev/null 2>&1
   [ "$XX_CALL" = KD7ABC ]; [ "$XX_GRID" = CN87 ]; [ "$XX_NAME_OP" = Pat ]
@@ -360,4 +360,59 @@ mode_of() { stat -c %a "$1"; }
   run env XX_REPO_DIR="$BATS_TEST_TMPDIR/repo" "$BATS_TEST_TMPDIR/repo/amrron" empty
   [ "$status" -eq 70 ]
   [[ "$output" == *"cmd_main"* ]]
+}
+
+# ---- no callsign yet (NOCALL) and no grid ----
+@test "nocall: id_norm_call turns blank or nocall (any case, spaces) into NOCALL" {
+  run id_norm_call ""; [ "$status" -eq 0 ]; [ "$output" = NOCALL ]
+  run id_norm_call "   "; [ "$status" -eq 0 ]; [ "$output" = NOCALL ]
+  run id_norm_call " nocall "; [ "$status" -eq 0 ]; [ "$output" = NOCALL ]
+  run id_norm_call NoCall; [ "$status" -eq 0 ]; [ "$output" = NOCALL ]
+  run id_norm_call kd7abc/p; [ "$status" -eq 0 ]; [ "$output" = KD7ABC ]
+  run id_norm_call KD7; [ "$status" -ne 0 ]
+}
+@test "nocall: id_norm_grid accepts a blank grid, still checks a typed one" {
+  run id_norm_grid ""; [ "$status" -eq 0 ]; [ -z "$output" ]
+  run id_norm_grid "  "; [ "$status" -eq 0 ]; [ -z "$output" ]
+  run id_norm_grid cn87up; [ "$status" -eq 0 ]; [ "$output" = CN87up ]
+  run id_norm_grid ZZ99; [ "$status" -ne 0 ]
+}
+@test "nocall: id_is_nocall is true for NOCALL and for no callsign at all" {
+  id_is_nocall NOCALL
+  id_is_nocall ""
+  run id_is_nocall KD7ABC; [ "$status" -ne 0 ]
+}
+@test "nocall: id_prompt says blank is fine, and blank answers give NOCALL and no grid" {
+  XX_CALL="" XX_GRID="" XX_NAME_OP=""
+  run id_prompt <<< $'\n\nPat'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Callsign (leave blank if you don't have one yet)"* ]]
+  [[ "$output" == *"Grid square (leave blank if you don't know it"*"amrron grid"* ]]
+  XX_CALL="" XX_GRID="" XX_NAME_OP=""
+  id_prompt <<< $'\n\nPat' >/dev/null 2>&1
+  [ "$XX_CALL" = NOCALL ]; [ -z "$XX_GRID" ]; [ "$XX_NAME_OP" = Pat ]
+}
+@test "nocall: typing nocall in any case gives NOCALL" {
+  XX_CALL="" XX_GRID="" XX_NAME_OP=""
+  id_prompt <<< $' NoCall \ncn87\nPat' >/dev/null 2>&1
+  [ "$XX_CALL" = NOCALL ]; [ "$XX_GRID" = CN87 ]
+}
+@test "nocall: re-running the questions keeps NOCALL and a blank grid when Enter is pressed" {
+  XX_CALL=NOCALL XX_GRID="" XX_NAME_OP=Pat
+  id_prompt <<< $'\n\n\n' >/dev/null 2>&1
+  [ "$XX_CALL" = NOCALL ]; [ -z "$XX_GRID" ]; [ "$XX_NAME_OP" = Pat ]
+}
+@test "nocall: user --edit with blank answers saves NOCALL and a blank grid, and shows the listen-only note" {
+  run "$REPO_ROOT/bin/dispatch" user --edit <<< $'\n\nPat'
+  [ "$status" -eq 0 ]
+  grep -qx 'XX_CALL=NOCALL' "$XX_CONFIG_DIR/user.conf"
+  grep -qx 'XX_GRID=' "$XX_CONFIG_DIR/user.conf"
+  [[ "$output" == *"No callsign set: the radio apps are set up to listen only. Don't transmit until you have a license and have run: amrron user --edit"* ]]
+}
+@test "nocall: user shows NOCALL as no callsign yet" {
+  printf 'XX_CALL=NOCALL\nXX_GRID=\nXX_NAME_OP=Pat\n' > "$XX_CONFIG_DIR/user.conf"
+  run "$REPO_ROOT/bin/dispatch" user
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Callsign: NOCALL (none yet: listen only)"* ]]
+  [[ "$output" == *"Grid: (not set)"* ]]
 }

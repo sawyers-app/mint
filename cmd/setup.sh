@@ -253,9 +253,17 @@ _setup_gps_offer() {
   fi
 }
 
-# _setup_have_identity: user.conf holds a valid callsign (the environment is ignored).
+# _setup_have_identity: user.conf holds a valid callsign or NOCALL (no callsign yet,
+# chosen on purpose); the environment is ignored.
 _setup_have_identity() {
-  ( unset XX_CALL XX_GRID XX_NAME_OP; id_load; id_valid_call "$XX_CALL" >/dev/null )
+  ( unset XX_CALL XX_GRID XX_NAME_OP; id_load; [ "$XX_CALL" = "$XX_NOCALL" ] || id_valid_call "$XX_CALL" >/dev/null )
+}
+
+# _setup_nocall_note: the listen-only note, while there is no callsign.
+_setup_nocall_note() {
+  local c
+  c="$( unset XX_CALL XX_GRID XX_NAME_OP; id_load; printf '%s' "$XX_CALL" )"
+  if [ "$c" = "$XX_NOCALL" ]; then id_nocall_note; fi
 }
 
 # _setup_winlink_password: optional, hidden; Enter skips. Stored with secret_set (the
@@ -301,23 +309,24 @@ _setup_amrronnet() {
 # _setup_identity: first run only (no user.conf): ask for callsign, grid and name.
 _setup_identity() {
   local call grid name="" conf="$XX_CONFIG_DIR/user.conf" existed=0
-  _setup_have_identity && return 0
+  if _setup_have_identity; then _setup_nocall_note; return 0; fi
   [ ! -f "$conf" ] || existed=1
   if [ "${XX_YES:-}" = 1 ]; then
+    # No XX_CALL means no callsign yet (NOCALL); no XX_GRID means no grid yet.
     id_load
-    if ! call="$(id_valid_call "${XX_CALL:-}")" || ! grid="$(id_valid_grid "${XX_GRID:-}")"; then
-      ui_fail "Your callsign and grid square are not set up yet (or XX_CALL / XX_GRID is not valid)."
+    if ! call="$(id_norm_call "${XX_CALL:-}")" || ! grid="$(id_norm_grid "${XX_GRID:-}")"; then
+      ui_fail "XX_CALL or XX_GRID is not valid."
       # shellcheck disable=SC2016  # the backticks are shown to the user, not run
-      printf '    Fix: run `%s user --edit` first or pass identity via `XX_CALL`/`XX_GRID`, for example:\n         XX_CALL=KD7ABC XX_GRID=CN87 %s setup --easy --yes\n' "$XX_PREFIX" "$XX_PREFIX" >&2
+      printf '    Fix: run `%s user --edit` first or pass identity via `XX_CALL`/`XX_GRID` (leave either out if you do not have it yet), for example:\n         XX_CALL=KD7ABC XX_GRID=CN87 %s setup --easy --yes\n' "$XX_PREFIX" "$XX_PREFIX" >&2
       return 1
     fi
     if [ -n "${XX_NAME_OP:-}" ]; then name="$(id_valid_name "$XX_NAME_OP")" || name=""; fi
     XX_CALL="$call"; XX_GRID="$grid"; XX_NAME_OP="$name"
     id_save || return 1
-    ui_ok "Saved your callsign ($call) and grid square ($grid)."
+    _setup_identity_saved
     return 0
   fi
-  ui_note "First, a little about you. Your callsign, your grid square (your spot on the ham-radio map, like CN87) and your name go into every radio app's settings, so you only type them once."
+  ui_note "First, a little about you. Your callsign, your grid square (your spot on the ham-radio map, like CN87) and your name go into every radio app's settings, so you only type them once. No callsign yet, or don't know your grid? Leave them blank and add them later."
   _setup_gps_offer
   id_load
   if ! id_prompt; then
@@ -328,9 +337,18 @@ _setup_identity() {
     return 1
   fi
   id_save || return 1
-  ui_ok "Saved: $XX_CALL, grid $XX_GRID. Change them any time with: $XX_PREFIX user --edit"
-  _setup_winlink_password
+  _setup_identity_saved
+  # A Winlink account needs a callsign.
+  id_is_nocall "$XX_CALL" || _setup_winlink_password
   _setup_amrronnet
+}
+
+# _setup_identity_saved: say what was saved (and the listen-only note without a callsign).
+_setup_identity_saved() {
+  local call="$XX_CALL" grid="${XX_GRID:-not set yet}"
+  if id_is_nocall "$call"; then call="no callsign yet"; fi
+  ui_ok "Saved: $call, grid $grid. Change them any time with: $XX_PREFIX user --edit"
+  if id_is_nocall "$XX_CALL"; then id_nocall_note; fi
 }
 
 # --------------------------------------------------------------- Linux Mint update

@@ -498,12 +498,26 @@ _tpl_table() {
     varim.ini.tmpl varim "$HOME/varim/varim.ini"
 }
 
+# JS8Call answers some calls by itself when its auto-reply is on, which JS8Call 2.3.1
+# turns on at start by default (Configuration.cpp: AutoreplyOnAtStartup, default true).
+# Without a callsign (NOCALL) it is written off, and this marker remembers that we did
+# it, so once a callsign is saved it is put back to JS8Call's default (on) exactly once.
+_tpl_js8_marker() { printf '%s/js8-autoreply-off\n' "$XX_STATE_DIR"; }
+
 _tpl_render_all() {
-  local tmpl app dest st failed=0 done_n=0
+  local tmpl app dest st failed=0 done_n=0 nocall=0
   id_load
-  if [ -z "${XX_CALL:-}" ] || [ -z "${XX_GRID:-}" ]; then
-    log_info "templates: nothing rendered yet, no callsign/grid saved. Run '${XX_PREFIX:-amrron} user' first."
+  # A grid is optional (blank until the operator knows it); a callsign may be NOCALL.
+  if [ -z "${XX_CALL:-}" ]; then
+    log_info "templates: nothing rendered yet, no callsign saved. Run '${XX_PREFIX:-amrron} user' first."
     return 0
+  fi
+  if [ "$XX_CALL" = "${XX_NOCALL:-NOCALL}" ]; then
+    nocall=1; XX_T_JS8_AUTOREPLY=false
+  elif [ -e "$(_tpl_js8_marker)" ]; then
+    XX_T_JS8_AUTOREPLY=true
+  else
+    XX_T_JS8_AUTOREPLY=""
   fi
   _tpl_load_radio
   _tpl_derive || return 1
@@ -527,6 +541,7 @@ _tpl_render_all() {
     if template_render "$(_tpl_dir)/$tmpl" "$dest"; then
       log_info "templates: rendered $dest"
       done_n=$((done_n + 1))
+      if [ "$app" = js8call ]; then _tpl_js8_mark "$nocall" || failed=$((failed + 1)); fi
     else
       log_error "templates: could not update $dest (see the message above)."
       failed=$((failed + 1))
@@ -539,6 +554,22 @@ _tpl_render_all() {
     log_error "$failed app config file(s) could not be updated, $done_n were. Fix the problem named above, then run '${XX_PREFIX:-amrron} user' again."
     return 1
   fi
+}
+
+# _tpl_js8_mark <nocall 0|1>: after JS8Call.ini was written, set or clear the marker.
+_tpl_js8_mark() {
+  local m
+  m="$(_tpl_js8_marker)"
+  if [ "$1" = 1 ]; then
+    [ -e "$m" ] && return 0
+    mkdir -p "$XX_STATE_DIR" && : > "$m" && return 0
+    log_error "Could not write $m. Check free disk space."
+    return 1
+  fi
+  [ -e "$m" ] || return 0
+  rm -f "$m" && return 0
+  log_error "Could not remove $m. Check permissions on $XX_STATE_DIR."
+  return 1
 }
 
 # template_render_all: render every template whose app has state ok. Attempts all of

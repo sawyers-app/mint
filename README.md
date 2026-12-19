@@ -43,7 +43,9 @@ amrron setup --easy
 
 It first asks for your callsign, your grid square (your spot on the ham-radio map,
 like `CN87`) and your name once, and puts them into every app's settings (and, if you
-want, your Winlink password and AmRRONNet details; Enter skips each). Then it
+want, your Winlink password and AmRRONNet details; Enter skips each). No callsign
+yet, or don't know your grid square? Leave them blank: the apps are set up to listen
+only, and you add them later with `amrron user --edit` (or `amrron grid`). Then it
 installs the apps below, one at a time, with a progress line for each. If one
 app fails, the rest still install, and the summary at the end tells you exactly how
 to retry it.

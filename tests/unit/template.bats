@@ -717,3 +717,79 @@ C
   grep -q '<TTYPTT>0</TTYPTT>' "$f"
   grep -q '<RTSPTT>0</RTSPTT>' "$f"
 }
+
+# ---- no callsign yet (NOCALL) and no grid ----
+prep_nocall() {
+  export XX_CALL=NOCALL XX_GRID=""
+  prep_all
+  for a in flmsg flamp arim garim varim; do state_set "$a" 1.0 tarball ok; done
+}
+all_dests() { _tpl_derive >/dev/null 2>&1; _tpl_table | cut -d'|' -f3; }
+
+@test "nocall: every app config renders with NOCALL and a blank grid, each one valid" {
+  prep_nocall
+  run template_render_all
+  [ "$status" -eq 0 ]
+  while IFS= read -r f; do [ -s "$f" ] || { echo "missing $f"; false; }; done < <(all_dests)
+  jq -e '.mycall == "NOCALL" and .locator == ""' "$HOME/.config/pat/config.json"
+  for a in WSJT-X JS8Call; do
+    grep -qx 'MyCall=NOCALL' "$HOME/.config/$a.ini"
+    grep -qx 'MyGrid=' "$HOME/.config/$a.ini"
+  done
+  grep -q '<MYCALL>NOCALL</MYCALL>' "$HOME/.fldigi/fldigi_def.xml"
+  grep -q '<MYLOC></MYLOC>' "$HOME/.fldigi/fldigi_def.xml"
+  grep -qx 'MYCALL NOCALL' "$HOME/.config/direwolf/direwolf.conf"
+  grep -qx 'mycall:NOCALL' "$HOME/.nbems/FLMSG.prefs"
+  grep -qx 'mycall:NOCALL' "$HOME/.nbems/FLAMP/FLAMP.prefs"
+  for a in arim garim varim; do
+    [ "$(grep -c '^mycall=NOCALL$' "$HOME/$a/$a.ini")" -eq 2 ]
+    # ARIM needs a well-formed grid or none at all: the key is left out.
+    run -1 grep -q '^gridsq' "$HOME/$a/$a.ini"
+  done
+}
+
+@test "nocall: JS8Call's auto-reply is off at start without a callsign" {
+  prep_nocall
+  template_render_all
+  grep -qx 'AutoreplyOnAtStartup=false' "$HOME/.config/JS8Call.ini"
+}
+
+@test "nocall: with a real callsign from the start JS8Call's auto-reply is left alone" {
+  prep_all
+  template_render_all
+  run -1 grep -q 'AutoreplyOnAtStartup' "$HOME/.config/JS8Call.ini"
+}
+
+@test "nocall: a callsign and grid saved later replace NOCALL and fill the grid in every app" {
+  prep_nocall
+  template_render_all
+  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87up\nXX_NAME_OP=Pat Smith\n' > "$XX_CONFIG_DIR/user.conf"
+  run template_render_all
+  [ "$status" -eq 0 ]
+  while IFS= read -r f; do
+    run -1 grep -q NOCALL "$f"
+  done < <(all_dests)
+  jq -e '.mycall == "KD7ABC" and .locator == "CN87up"' "$HOME/.config/pat/config.json"
+  grep -qx 'MyGrid=CN87up' "$HOME/.config/WSJT-X.ini"
+  grep -q '<MYLOC>CN87up</MYLOC>' "$HOME/.fldigi/fldigi_def.xml"
+  grep -qx 'MYCALL KD7ABC' "$HOME/.config/direwolf/direwolf.conf"
+  for a in arim garim varim; do grep -qx 'gridsq=CN87up' "$HOME/$a/$a.ini"; done
+  # JS8Call's auto-reply goes back to JS8Call's own default once there is a callsign.
+  grep -qx 'AutoreplyOnAtStartup=true' "$HOME/.config/JS8Call.ini"
+  template_render_all
+  grep -qx 'AutoreplyOnAtStartup=true' "$HOME/.config/JS8Call.ini"
+}
+
+@test "nocall: amrron user --edit and amrron grid re-render the apps with the new values" {
+  prep_nocall
+  template_render_all
+  run "$REPO_ROOT/bin/dispatch" user --edit <<< $'kd7abc\n\n\n'
+  [ "$status" -eq 0 ]
+  grep -qx 'MyCall=KD7ABC' "$HOME/.config/WSJT-X.ini"
+  grep -qx 'MyGrid=' "$HOME/.config/WSJT-X.ini"
+  [[ "$output" != *"No callsign set"* ]]
+  run "$REPO_ROOT/bin/dispatch" grid cn87
+  [ "$status" -eq 0 ]
+  grep -qx 'MyGrid=CN87' "$HOME/.config/JS8Call.ini"
+  grep -qx 'gridsq=CN87' "$HOME/arim/arim.ini"
+}

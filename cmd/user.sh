@@ -21,7 +21,11 @@ cmd_main() {
   case "${1:-}" in
     "")
       id_load
-      printf 'Callsign: %s\n' "${XX_CALL:-(not set)}"
+      if [ "${XX_CALL:-}" = "$XX_NOCALL" ]; then
+        printf 'Callsign: %s (none yet: listen only)\n' "$XX_NOCALL"
+      else
+        printf 'Callsign: %s\n' "${XX_CALL:-(not set)}"
+      fi
       printf 'Grid: %s\n' "${XX_GRID:-(not set)}"
       printf 'Name: %s\n' "${XX_NAME_OP:-(not set)}"
       ;;
@@ -36,6 +40,7 @@ cmd_main() {
       if declare -F template_render_all >/dev/null; then
         template_render_all || return 1
       fi
+      if id_is_nocall "$XX_CALL"; then id_nocall_note; fi
       ;;
     --set-winlink-password)
       secret_set winlink || return 1

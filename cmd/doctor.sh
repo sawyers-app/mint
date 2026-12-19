@@ -397,6 +397,14 @@ _doctor_keys() {
   fi
 }
 
+# No callsign yet (NOCALL): the listen-only note. Informational, never a failure.
+_doctor_identity() {
+  local c
+  # _kv_get returns 1 when nothing is saved yet: setup asks for it, nothing to say here.
+  c="$(_kv_get "$XX_CONFIG_DIR/user.conf" XX_CALL)" || return 0
+  if [ "$c" = "$XX_NOCALL" ]; then id_nocall_note; fi
+}
+
 _doctor_journal() {
   local lines
   lines="$(journal_list)" || return 1
@@ -418,6 +426,7 @@ cmd_main() {
   [ $# -eq 0 ] || { _doctor_usage >&2; return 2; }
   _DOCTOR_BAD=0
   _doctor_system
+  _doctor_identity
   _doctor_apps
   _doctor_vara_tools
   _doctor_keys

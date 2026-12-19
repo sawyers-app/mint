@@ -50,6 +50,9 @@ cmd_main() {
     "")
       id_load
       printf 'Grid: %s\n' "${XX_GRID:-(not set)}"
+      if [ -z "${XX_GRID:-}" ]; then
+        ui_note "Set it with: $XX_PREFIX grid CN87 (your own grid square), or from a GPS: $XX_PREFIX grid --gps"
+      fi
       ;;
     -h|--help) _grid_usage ;;
     --gps)

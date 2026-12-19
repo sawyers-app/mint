@@ -280,3 +280,14 @@ EOF
   run -1 grep -q 'varafm' "$CFG"
   grep -q 'varahf:///' "$CFG"
 }
+
+@test "nocall: aliases warns that Pat must not connect until there is a callsign" {
+  printf 'XX_CALL=NOCALL\nXX_GRID=\nXX_NAME_OP=Pat\n' > "$XDG_CONFIG_HOME/amrron/user.conf"
+  run "$D" pat aliases --modem ardop --band 40m --grid en <<< $'1\n'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No callsign set"* ]]
+  printf 'XX_CALL=KD7ABC\nXX_GRID=EN34ab\n' > "$XDG_CONFIG_HOME/amrron/user.conf"
+  run "$D" pat aliases --modem ardop --band 40m --grid en <<< $'1\n'
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"No callsign set"* ]]
+}

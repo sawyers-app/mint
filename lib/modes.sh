@@ -612,6 +612,52 @@ _mode_verify_started() {
   return 1
 }
 
+# ---- no callsign yet (NOCALL): listen only ----
+# Every mode still starts so the operator can listen. The app configs never transmit by
+# themselves without a callsign (Dire Wolf refuses beacons, digipeating and IGate with
+# NOCALL; JS8Call's auto-reply is written off; Pat's listen list is empty), so the only
+# refusal is Pat set to answer other stations by itself.
+
+# _mode_nocall: rc 0 when no callsign is saved (NOCALL, or none at all).
+_mode_nocall() {
+  local c
+  # _kv_get returns 1 when user.conf or the key is missing: no callsign either.
+  c="$(_kv_get "$XX_CONFIG_DIR/user.conf" XX_CALL)" || c=""
+  id_is_nocall "$c"
+}
+
+# _mode_pat_listens: rc 0 when Pat's config has a non-empty "listen" list (Pat then answers
+# incoming connections, and sends its packet beacon, by itself).
+_mode_pat_listens() {
+  local f="${XDG_CONFIG_HOME:-$HOME/.config}/pat/config.json"
+  [ -f "$f" ] || return 1
+  command -v jq >/dev/null 2>&1 || return 1
+  jq -e '(.listen // []) | length > 0' "$f" >/dev/null 2>&1
+}
+
+# _mode_nocall_gate <mode>: without a callsign, refuse a mode that would transmit by itself.
+_mode_nocall_gate() {
+  _mode_nocall || return 0
+  case " $(mode_units_for "$1" | tr '\n' ' ') " in
+    *" pat "*)
+      if _mode_pat_listens; then
+        ui_fail "No callsign set, and Pat is set to answer other stations by itself (\"listen\" in its settings), which would transmit. Nothing was started."
+        printf '    Fix: empty the "listen" list in %s (Pat web page > Config), or save your callsign with: %s user --edit\n' "${XDG_CONFIG_HOME:-$HOME/.config}/pat/config.json" "$XX_PREFIX" >&2
+        return 1
+      fi ;;
+  esac
+}
+
+# _mode_nocall_notes <mode>: the listen-only note, plus what to leave alone in this mode.
+_mode_nocall_notes() {
+  _mode_nocall || return 0
+  id_nocall_note
+  case "$1" in
+    winlink-*) ui_note "Pat only transmits when you press Connect: leave it until you have your callsign." ;;
+    aprs) ui_note "In YAAC, leave beacons and transmitting off until you have your callsign." ;;
+  esac
+}
+
 # mode_start <mode>: switch to the mode. rc 0 ok, 1 refused/failed.
 mode_start() {
   local m="$1" u a n="" app f
@@ -623,6 +669,7 @@ mode_start() {
     return 1
   fi
   mode_session_ok || return 1
+  _mode_nocall_gate "$m" || return 1
   while IFS= read -r u; do [ -z "$u" ] || new+=("$u"); done < <(mode_units_for "$m")
   mode_check "$m" "${new[@]}" || return 1
   # What is running now comes from the unit files we wrote, not from the mode file.
@@ -683,6 +730,7 @@ mode_start() {
   printf '%s\n' "$m" > "$(_mode_file)" || { ui_fail "Could not record the mode in $(_mode_file)."; return 1; }
   ui_ok "Mode: $m"
   _mode_notes "$m" ui_note
+  _mode_nocall_notes "$m"
   case " ${new[*]} " in
     *" ardop "*)
       _mode_firewall_on || ui_note "ardopcf accepts connections from your local network; turn on the firewall with \`$XX_PREFIX harden\`."

@@ -1,8 +1,9 @@
 {{! Upstream checked: vARIM 1.14 varim.ini (the model file in the author's package: [port] sections, one per VARA modem, plus [arim]); same ini parser as ARIM. }}
 {{! The author's binary package reads varim.ini from the folder it is started in; our launcher starts it in ~/varim. }}
 {{! Only the call and grid are managed: PTT and rigctld settings are left as the user set them. }}
+{{! No grid yet: gridsq is left out (ARIM 2.12 arim(5): gridsq must be a well-formed 4, 6 or 8 character locator; when missing ARIM uses its own default). mycall NOCALL is ARIM's own default. }}
 [port]
 mycall={{XX_CALL}}
-gridsq={{XX_GRID}}
+{{?XX_GRID}}gridsq={{XX_GRID}}
 [arim]
 mycall={{XX_CALL}}

@@ -332,6 +332,9 @@ cmd_main() {
         esac
       done
       log_mark_latest
+      # A saved gateway is for connecting, which transmits: not without a callsign.
+      id_load
+      if id_is_nocall "$XX_CALL"; then id_nocall_note; fi
       _pat_aliases_add "$modem" "$band" "$grid" "$refresh" ;;
     *)
       printf 'Unknown action: %s\n' "$act" >&2
