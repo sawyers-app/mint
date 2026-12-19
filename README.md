@@ -369,6 +369,7 @@ with plugins, maps, KML and forms, and a copy of your station details. The Moto 
 phones get a general plan, a "not tested" notice and one extra question. The phone app,
 texting and emergency calling are never touched. Put the ATAK-CIV APK, plugins, KML, map
 sources and forms in the `Android/` folder, or pass `--files`.
+With the phone plugged in by USB, the steps that need to know the phone's brand find it themselves and skip the question.
 
 ## MeshCore boards
 

@@ -531,6 +531,7 @@ Samsung A16 5G; any other phone counts as untested).
   android.intent.action.MAIN -c android.intent.category.HOME` (and the same with
   `-a android.intent.action.SET_WALLPAPER`): one `package/class` line each, which is what
   the debloat step reads to keep the home screen and the wallpaper pickers.
+- [ ] Steps 2 and 4: with the phone plugged in by USB, the brand is found and the question is skipped.
 - [ ] The QR step: maximise the terminal first; the whole code (67 columns, 33 lines) fits
   and the next-steps lines show under it.
 - [ ] After debloat and a reboot, with and without a SIM: the emergency-calling screen opens

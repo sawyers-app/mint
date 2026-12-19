@@ -125,6 +125,53 @@ and_devices() {
   printf '%s\n' "$out" | tr -d '\r' | awk 'NR > 1 && NF >= 2 && $1 !~ /^\*/ { print $1 "\t" $2 }'
 }
 
+# _and_sysfs: the sysfs root (XX_SYSFS_DIR in tests).
+_and_sysfs() { printf '%s\n' "${XX_SYSFS_DIR:-/sys}"; }
+
+# _and_has_interfaces <usb device dir>: 0 when it has at least one readable interface class.
+_and_has_interfaces() {
+  local ifc
+  for ifc in "$1":*/bInterfaceClass; do
+    [ -r "$ifc" ] && return 0
+  done
+  return 1
+}
+
+# and_usb_brand: print samsung, moto or pixel when exactly one USB device from that maker
+# is plugged in (found by its vendor ID, so USB debugging need not be on yet). Devices whose
+# interfaces are all storage, keyboard/mouse or hub are not phones. rc 1: none, more than
+# one (even of the same brand), or the USB list could not be read.
+and_usb_brand() {
+  local root dev vid brand found="" count=0 ifc cls phone
+  root="$(_and_sysfs)/bus/usb/devices"
+  [ -d "$root" ] || return 1
+  for dev in "$root"/*; do
+    [ -r "$dev/idVendor" ] || continue
+    vid=""
+    IFS= read -r vid < "$dev/idVendor" || true # allow-fail: a missing last newline still fills vid
+    case "${vid,,}" in
+      04e8) brand=samsung ;;
+      22b8) brand=moto ;;
+      18d1) brand=pixel ;;
+      *) continue ;;
+    esac
+    phone=0
+    for ifc in "$dev":*/bInterfaceClass; do
+      [ -r "$ifc" ] || continue
+      cls=""
+      IFS= read -r cls < "$ifc" || true # allow-fail: a missing last newline still fills cls
+      case "$cls" in 08|03|09) ;; *) phone=1 ;; esac
+    done
+    # A device that lists no interface at all is counted: it cannot be shown to be a disk.
+    if [ "$phone" = 0 ] && ! _and_has_interfaces "$dev"; then phone=1; fi
+    [ "$phone" = 1 ] || continue
+    count=$((count + 1))
+    found="$brand"
+  done
+  [ "$count" -eq 1 ] || return 1
+  printf '%s\n' "$found"
+}
+
 # and_connect [serial]: wait (up to XX_ANDROID_WAIT seconds, default 300) for exactly one
 # authorized phone, or the named one. Sets AND_SERIAL and AND_DIR.
 and_connect() {

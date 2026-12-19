@@ -1738,3 +1738,123 @@ no_bigfiles() { bash -c 'trap "" XFSZ; ulimit -f 100; exec "$@"' no_bigfiles "$@
   grep -q 'Grid square: *not set' "$card"
   run -1 grep -q 'winlink.org' "$card"
 }
+
+# --- phone brand from the USB maker ID ------------------------------------------------
+
+# usb_dev <name> <vendor id> <interface class>...: a fake sysfs USB device with one interface per class.
+usb_dev() {
+  local n="$1" vid="$2" d i=0
+  shift 2
+  d="$XX_SYSFS_DIR/bus/usb/devices/$n"
+  mkdir -p "$d"
+  printf '%s\n' "$vid" > "$d/idVendor"
+  for c in "$@"; do
+    mkdir -p "$d:1.$i"
+    printf '%s\n' "$c" > "$d:1.$i/bInterfaceClass"
+    i=$((i + 1))
+  done
+}
+
+usb_setup() {
+  export XX_SYSFS_DIR="$BATS_TEST_TMPDIR/sys"
+  mkdir -p "$XX_SYSFS_DIR/bus/usb/devices"
+  load_libs
+  source "$REPO_ROOT/lib/android.sh"
+}
+
+@test "usb brand: one Samsung, Motorola or Pixel phone is named by its vendor ID" {
+  usb_setup
+  usb_dev 1-1 04e8 06
+  run -0 and_usb_brand
+  [ "$output" = samsung ]
+  rm -r "$XX_SYSFS_DIR/bus/usb/devices"/*
+  usb_dev 1-1 22b8 ff
+  run -0 and_usb_brand
+  [ "$output" = moto ]
+  rm -r "$XX_SYSFS_DIR/bus/usb/devices"/*
+  usb_dev 1-1 18D1 06
+  run -0 and_usb_brand
+  [ "$output" = pixel ]
+}
+
+@test "usb brand: a Samsung disk (only storage, keyboard or hub interfaces) is not a phone" {
+  usb_setup
+  usb_dev 1-1 04e8 08
+  run -1 and_usb_brand
+  usb_dev 1-2 04e8 03 09
+  run -1 and_usb_brand
+  usb_dev 1-3 04e8 08 06
+  run -0 and_usb_brand
+  [ "$output" = samsung ]
+}
+
+@test "usb brand: two phones, none, another maker or no USB list give no answer" {
+  usb_setup
+  run -1 and_usb_brand
+  usb_dev 1-1 8087 e0
+  run -1 and_usb_brand
+  usb_dev 1-2 04e8 06
+  usb_dev 1-3 04e8 06
+  run -1 and_usb_brand
+  rm -r "$XX_SYSFS_DIR/bus"
+  run -1 and_usb_brand
+}
+
+@test "pick phone: a USB Samsung and yes sets the brand and skips the picker" {
+  usb_setup
+  : > "$P/devices"
+  usb_dev 1-1 04e8 06
+  run -0 android --step reset < <(printf 'y\n')
+  [[ "$output" == *"Found a Samsung phone on USB. Is that the phone you are setting up?"* ]]
+  [[ "$output" != *"Which phone are you setting up?"* ]]
+  [[ "$output" == *"Volume Up"* ]]
+}
+
+@test "pick phone: a USB Samsung and no shows the picker" {
+  usb_setup
+  : > "$P/devices"
+  usb_dev 1-1 04e8 06
+  run -0 android --step reset < <(printf 'n\n7\n')
+  [[ "$output" == *"Found a Samsung phone on USB"* ]]
+  [[ "$output" == *"Which phone are you setting up?"* ]]
+  [[ "$output" == *"Fastboot"* ]]
+}
+
+@test "pick phone: an authorized tested phone is found without any question" {
+  usb_setup
+  moto_phone
+  usb_dev 1-1 22b8 06
+  run -0 android --step reset < /dev/null
+  [[ "$output" == *"Found your phone: "* ]]
+  [[ "$output" != *"Which phone are you setting up?"* ]]
+  [[ "$output" != *"on USB"* ]]
+  [[ "$output" == *"Motorola:"* ]]
+}
+
+@test "pick phone: an authorized phone that is not a tested model is named with its brand" {
+  usb_setup
+  printf '%s\n' 'ro.product.model=Pixel 9' 'ro.product.manufacturer=Google' > "$P/props"
+  run -0 android --step reset < /dev/null
+  [[ "$output" == *"Found your phone: Pixel 9 (Google Pixel)"* ]]
+  [[ "$output" != *"Which phone are you setting up?"* ]]
+  [[ "$output" == *"Fastboot"* ]]
+}
+
+@test "pick phone: --model skips every kind of detection" {
+  usb_setup
+  usb_dev 1-1 04e8 06
+  : > "$STUB_LOG"
+  run -0 android --step reset --model moto-g-power-2026 < /dev/null
+  [[ "$output" != *"Found"* ]]
+  [[ "$output" != *"Tip:"* ]]
+  run -1 grep -q 'adb' "$STUB_LOG"
+}
+
+@test "pick phone: nothing found shows the tip and the picker" {
+  usb_setup
+  : > "$P/devices"
+  run -0 android --step reset < <(printf '8\n')
+  [[ "$output" == *"Tip: plug the phone in by USB first and this question is skipped."* ]]
+  [[ "$output" == *"Which phone are you setting up?"* ]]
+  [[ "$output" == *"recovery steps"* ]]
+}

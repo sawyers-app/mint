@@ -25,7 +25,8 @@ Usage: ${XX_PREFIX} android [options]
   --serial <serial>        which phone, when more than one is plugged in
   --model <key>            which walkthrough to show (reset and USB debugging steps) for a
                            tested phone: $(and_model_rows | cut -f1 | tr '\n' ' ')
-                           (debloat detects the phone itself; any Android phone works)
+                           (a phone plugged in by USB is found by itself and the question is skipped;
+                           debloat detects the phone itself; any Android phone works)
   --files <folder>         folder with the ATAK-CIV APK, "ATAK Plugins", KML, "Map Sources",
                            "ATAK Forms" and obtainium-presets.json (default: $(_android_default_files))
   --presets <file>         the Obtainium preset list to import (an Obtainium export)
@@ -60,14 +61,63 @@ _android_phone_brand() {
   b="$(_android_brand)" || b=unknown
   if [ "$b" = unknown ] && [ -n "${AND_SERIAL:-}" ]; then
     m="$(and_getprop ro.product.manufacturer)" || m=""
-    case "${m,,}" in samsung) b=samsung ;; motorola) b=moto ;; google) b=pixel ;; esac
+    b="$(_android_brand_from_maker "$m")"; b="${b:-unknown}"
   fi
   printf '%s\n' "$b"
 }
 
-# _android_pick_model: ask which phone (for the walkthrough text); sets AND_MODEL or leaves it empty.
+# _android_brand_from_maker <ro.product.manufacturer value>: samsung | moto | pixel, or nothing.
+_android_brand_from_maker() {
+  case "${1,,}" in samsung) echo samsung ;; motorola) echo moto ;; google) echo pixel ;; esac
+}
+
+# _android_brand_name <brand>: the brand as shown to the user.
+_android_brand_name() {
+  case "$1" in samsung) echo Samsung ;; moto) echo Motorola ;; pixel) echo "Google Pixel" ;; *) echo phone ;; esac
+}
+
+# _android_detect_adb_phone: when exactly one phone is connected and authorized, find out
+# what it is. Sets AND_MODEL or AND_BRAND and says so; rc 1 (quietly) when it cannot.
+_android_detect_adb_phone() {
+  local devs line serial="" state n=0 key m model b
+  devs="$(and_devices 2>/dev/null)" || return 1
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    n=$((n + 1))
+    state="${line#*$'\t'}"
+    [ "$state" != device ] || serial="${line%%$'\t'*}"
+  done <<< "$devs"
+  [ "$n" -eq 1 ] && [ -n "$serial" ] || return 1
+  and_use_serial "$serial" >/dev/null 2>&1 || return 1
+  key="$(and_model_detect 2>/dev/null)" || key=""
+  if [ -n "$key" ]; then
+    AND_MODEL="$key"
+    ui_ok "Found your phone: $(and_model_field "$key" name)"
+    return 0
+  fi
+  m="$(and_getprop ro.product.manufacturer 2>/dev/null)" || return 1
+  b="$(_android_brand_from_maker "$m")"
+  [ -n "$b" ] || return 1
+  model="$(and_getprop ro.product.model 2>/dev/null)" || model=""
+  AND_BRAND="$b"
+  ui_ok "Found your phone: ${model:-$(_android_brand_name "$b")} ($(_android_brand_name "$b"))"
+}
+
+# _android_pick_model: find out which phone (for the walkthrough text) from the connected
+# phone or its USB maker ID, else ask; sets AND_MODEL or AND_BRAND.
 _android_pick_model() {
   [ -z "${AND_MODEL:-}" ] || return 0
+  [ -z "${AND_BRAND:-}" ] || return 0
+  _android_detect_adb_phone && return 0
+  local ub
+  if ub="$(and_usb_brand)"; then
+    if ui_confirm "Found a $(_android_brand_name "$ub") phone on USB. Is that the phone you are setting up?" --default-yes; then
+      AND_BRAND="$ub"
+      return 0
+    fi
+  else
+    ui_note "Tip: plug the phone in by USB first and this question is skipped."
+  fi
   local -a keys=() names=()
   local key name pick i
   while IFS=$'\t' read -r key _ _ _ name; do keys+=("$key"); names+=("$name"); done < <(and_model_rows)
