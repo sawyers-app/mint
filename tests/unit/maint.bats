@@ -384,7 +384,7 @@ make_origin() { # a bare repo with v0.1.0 and v0.2.0 (+ ignorable tags), cloned 
   local w="$BATS_TEST_TMPDIR/work" g="git -c user.name=t -c user.email=t@t.invalid -c init.defaultBranch=main"
   ORIGIN="$BATS_TEST_TMPDIR/origin.git"
   mkdir -p "$w"
-  cp -R "$REPO_ROOT/bin" "$REPO_ROOT/lib" "$REPO_ROOT/cmd" "$w/"
+  cp -R "$REPO_ROOT/bin" "$REPO_ROOT/lib" "$REPO_ROOT/cmd" "$REPO_ROOT/config" "$w/"
   : > "$w/apps.sh"
   printf '0.1.0\n' > "$w/VERSION"
   $g -C "$w" init -q
@@ -628,4 +628,165 @@ C
   template_render_all() { return 1; }
   run -0 cmd_main --apps
   [[ "$output" == *"amrron user --edit"* ]]
+}
+
+# ---------------------------------------------------------------- weekly update notice
+
+notice_env() { # a desktop session: systemd user manager, session bus, notify-send stub
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"; mkdir -p "$XDG_RUNTIME_DIR"
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\nprintf "notify-send %%s\\n" "$*" >> "%s"\n' "$STUB_LOG" > "$BATS_TEST_TMPDIR/bin/notify-send"
+  chmod +x "$BATS_TEST_TMPDIR/bin/notify-send"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+}
+UNITDIR() { printf '%s/systemd/user\n' "$XDG_CONFIG_HOME"; }
+
+@test "notice: a newer release is written to update-available and shown on the desktop once; nothing else changes" {
+  make_origin; notice_env
+  run -0 dispatch update --check --notify-only
+  [ -z "$output" ]
+  [ "$(cat "$XX_STATE_DIR/update-available")" = v0.2.0 ]
+  [ "$(grep -c '^notify-send' "$STUB_LOG")" -eq 1 ]
+  grep -q '^notify-send .*amrron v0.2.0 is available — run: amrron update' "$STUB_LOG"
+  run -0 dispatch update --check --notify-only
+  [ "$(grep -c '^notify-send' "$STUB_LOG")" -eq 1 ]
+  [ "$(git -C "$XX_REPO_DIR" describe --tags --exact-match)" = v0.1.0 ]
+  [ ! -e "$XX_STATE_DIR/prev_tag" ]
+  [ ! -e "$XX_LOG_DIR/latest.log" ]
+}
+
+@test "notice: a release newer than the one already shown is shown again" {
+  make_origin; notice_env
+  run -0 dispatch update --check --notify-only
+  local w="$BATS_TEST_TMPDIR/work" g="git -c user.name=t -c user.email=t@t.invalid"
+  printf '0.2.1\n' > "$w/VERSION"; $g -C "$w" commit -q -am three; $g -C "$w" tag v0.2.1
+  $g -C "$w" push -q "$ORIGIN" v0.2.1
+  run -0 dispatch update --check --notify-only
+  [ "$(cat "$XX_STATE_DIR/update-available")" = v0.2.1 ]
+  [ "$(grep -c '^notify-send' "$STUB_LOG")" -eq 2 ]
+}
+
+@test "notice: with no desktop session it only writes the file (and tries the desktop notice next time)" {
+  make_origin; notice_env
+  unset DBUS_SESSION_BUS_ADDRESS
+  run -0 dispatch update --check --notify-only
+  [ "$(cat "$XX_STATE_DIR/update-available")" = v0.2.0 ]
+  run -1 grep -q '^notify-send' "$STUB_LOG"
+  [ ! -e "$XX_STATE_DIR/update-notified" ]
+}
+
+@test "notice: up to date clears update-available" {
+  make_origin; notice_env
+  git -C "$XX_REPO_DIR" checkout -q v0.2.0
+  printf 'v0.2.0\n' > "$XX_STATE_DIR/update-available"
+  run -0 dispatch update --check --notify-only
+  [ ! -e "$XX_STATE_DIR/update-available" ]
+  run -1 grep -q '^notify-send' "$STUB_LOG"
+}
+
+@test "notice: a failed download is silent, exits 0 and is logged" {
+  make_origin; notice_env
+  unset XX_UPDATE_TEST_FILE_REMOTE
+  run -0 dispatch update --check --notify-only
+  [ -z "$output" ]
+  [ ! -e "$XX_STATE_DIR/update-available" ]
+  run -1 grep -q '^notify-send' "$STUB_LOG"
+  grep -rq 'Weekly update check: could not download the list of versions' "$XX_LOG_DIR"
+}
+
+@test "notice: --notify on writes and switches on the weekly timer (journaled); off switches it off and removes it" {
+  make_origin; notice_env
+  run -0 dispatch update --notify on
+  grep -qx 'OnCalendar=weekly' "$(UNITDIR)/amrron-update-check.timer"
+  grep -qx 'Persistent=true' "$(UNITDIR)/amrron-update-check.timer"
+  grep -qx 'RandomizedDelaySec=6h' "$(UNITDIR)/amrron-update-check.timer"
+  grep -q "^ExecStart=.*bin/dispatch\"\? update --check --notify-only$" "$(UNITDIR)/amrron-update-check.service"
+  grep -q 'systemctl --user enable --now amrron-update-check.timer' "$STUB_LOG"
+  journal_list update | grep -q 'amrron-update-check.timer'
+  printf 'v0.2.0\n' > "$XX_STATE_DIR/update-available"
+  run -0 dispatch update --notify off
+  [ ! -e "$(UNITDIR)/amrron-update-check.timer" ]
+  [ ! -e "$(UNITDIR)/amrron-update-check.service" ]
+  grep -q 'systemctl --user disable --now amrron-update-check.timer' "$STUB_LOG"
+  [ -z "$(journal_list update)" ]
+  [ ! -e "$XX_STATE_DIR/update-available" ]
+  # off stays off: the check does nothing and an update does not switch it back on
+  run -0 dispatch update --check --notify-only
+  [ ! -e "$XX_STATE_DIR/update-available" ]
+  run -0 dispatch update --post v0.1.0
+  [ ! -e "$(UNITDIR)/amrron-update-check.timer" ]
+  run -2 dispatch update --notify maybe
+}
+
+@test "notice: off without a desktop session still removes the timer for good" {
+  make_origin; notice_env
+  run -0 dispatch update --notify on
+  export SYSTEMCTL_STUB_SYSRUN_RC=1
+  run -0 dispatch update --notify off
+  [ ! -e "$(UNITDIR)/amrron-update-check.timer" ]
+  [ ! -e "$(UNITDIR)/timers.target.wants/amrron-update-check.timer" ]
+  [ -z "$(journal_list update)" ]
+}
+
+@test "notice: an update switches the weekly check on for existing users and clears the waiting notice" {
+  make_origin; notice_env
+  printf 'v0.2.0\n' > "$XX_STATE_DIR/update-available"
+  run -0 dispatch update
+  [ "$(git -C "$XX_REPO_DIR" describe --tags --exact-match)" = v0.2.0 ]
+  [ ! -e "$XX_STATE_DIR/update-available" ]
+  [ -f "$(UNITDIR)/amrron-update-check.timer" ]
+}
+
+@test "notice: any interactive command prints one line about the waiting update" {
+  make_origin
+  printf 'v0.2.0\n' > "$XX_STATE_DIR/update-available"
+  export XX_TEST_TTY=1
+  run dispatch log --path
+  [[ "$output" == *"amrron v0.2.0 is available. Run: amrron update"* ]]
+  [ "$(grep -c 'is available' <<< "$output")" -eq 1 ]
+}
+
+@test "notice: no line without a terminal, under --yes, for update or doctor, or when notices are off" {
+  make_origin
+  printf 'v0.2.0\n' > "$XX_STATE_DIR/update-available"
+  run dispatch log --path
+  [[ "$output" != *"is available"* ]]
+  export XX_TEST_TTY=1
+  run dispatch log --path --yes
+  [[ "$output" != *"is available"* ]]
+  run dispatch update --bogus
+  [[ "$output" != *"is available"* ]]
+  run dispatch doctor --bogus
+  [[ "$output" != *"is available"* ]]
+  printf 'UPDATE_NOTIFY=off\n' > "$XX_CONFIG_DIR/update.conf"
+  run dispatch log --path
+  [[ "$output" != *"is available"* ]]
+  # a broken file never prints junk
+  rm -f "$XX_CONFIG_DIR/update.conf"
+  printf 'v0.2.0; rm -rf ~\n' > "$XX_STATE_DIR/update-available"
+  run dispatch log --path
+  [[ "$output" != *"is available"* ]]
+  # the test switch does nothing outside bats
+  printf 'v0.2.0\n' > "$XX_STATE_DIR/update-available"
+  run env -u BATS_TEST_FILENAME "$XX_REPO_DIR/bin/dispatch" log --path
+  [[ "$output" != *"is available"* ]]
+}
+
+@test "notice: doctor says whether the weekly check is on and whether an update is waiting" {
+  source "$REPO_ROOT/lib/updatecheck.sh"
+  load_cmd doctor
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"; mkdir -p "$XDG_RUNTIME_DIR"
+  run _doctor_update_notice
+  [[ "$output" == *"weekly update check is off"* ]]
+  [[ "$output" == *"$XX_PREFIX update --notify on"* ]]
+  mkdir -p "$(UNITDIR)"; : > "$(UNITDIR)/amrron-update-check.timer"
+  export SYSTEMCTL_STUB_ENABLED="amrron-update-check.timer"
+  run _doctor_update_notice
+  [[ "$output" == *"weekly update check is on"* ]]
+  [[ "$output" != *"is available"* ]]
+  printf 'v0.2.0\n' > "$XX_STATE_DIR/update-available"
+  run _doctor_update_notice
+  [[ "$output" == *"v0.2.0 is available"* ]]
+  [[ "$output" == *"$XX_PREFIX update"* ]]
 }

@@ -22,8 +22,8 @@ _journal_check() {
 
 _journal_check_scope() {
   case "${1:-}" in
-    radio|harden|install|vara|gps|hyper) return 0 ;;
-    *) log_error "Journal: unknown scope '${1:-}'. Use radio, harden, install, vara, gps, or hyper."; return 2 ;;
+    radio|harden|install|vara|gps|hyper|update) return 0 ;;
+    *) log_error "Journal: unknown scope '${1:-}'. Use radio, harden, install, vara, gps, hyper, or update."; return 2 ;;
   esac
 }
 

@@ -189,6 +189,7 @@ _setup_run() {
   hash -r
   _setup_render
   menu_refresh
+  uc_ensure
   _setup_desktop_offer
   return "$rc"
 }

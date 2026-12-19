@@ -1,0 +1,11 @@
+{{! The weekly update notice: downloads only the list of versions (https) and writes or clears }}
+{{! ~/.local/state/amrron/update-available. Nothing is installed or changed. Started by }}
+{{! amrron-update-check.timer; written by 'amrron setup', 'amrron update' and 'amrron update --notify on'. }}
+[Unit]
+Description=amrron: weekly check for a newer release
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart="{{XX_UPDATE_DISPATCH}}" update --check --notify-only

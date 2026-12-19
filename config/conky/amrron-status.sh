@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Status fields for the on-desktop Conky panel.
-# Usage: amrron-status.sh <call|grid|mode|rig|radio|ip|battery|amcon|nextnet|netwhen|temp|wifi>
+# Usage: amrron-status.sh <call|grid|mode|rig|radio|ip|battery|amcon|nextnet|netwhen|temp|wifi|update>
 # Fast and offline: only reads small local files, never needs sudo or a network.
 # (The AmCON level is fetched by amrron-amcon-fetch.sh from a systemd --user timer;
 # this only reads its cache file.)
@@ -237,7 +237,12 @@ case "$field" in
     [[ "$q" =~ ^[0-9]+$ ]] || q=0
     q=$(( q * 100 / 70 )); [ "$q" -le 100 ] || q=100
     printf '%s %s%%\n' "$(plain 20 "$ssid")" "$q" ;;
+  update)
+    # The weekly update check's file (lib/updatecheck.sh): one release tag, else nothing.
+    t=""
+    if [ -f "$XX_STATE_DIR/update-available" ]; then IFS= read -r t < "$XX_STATE_DIR/update-available" || t="${t:-}"; fi
+    if [[ "$t" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then printf '%s: %s update\n' "$t" "${name:-amrron}"; fi ;;
   *)
-    printf 'Usage: amrron-status.sh call|grid|mode|rig|radio|ip|battery|amcon|nextnet|netwhen|temp|wifi\n' >&2
+    printf 'Usage: amrron-status.sh call|grid|mode|rig|radio|ip|battery|amcon|nextnet|netwhen|temp|wifi|update\n' >&2
     exit 2 ;;
 esac

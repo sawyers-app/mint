@@ -191,7 +191,7 @@ You only need `amrron setup` to start. Run `amrron help` any time for this list.
 | `amrron restore` | Put settings back from a file made by backup |
 | `amrron setup` | Install radio apps: a guided menu, Easy Install, or apps by name |
 | `amrron test` | Check the radio: computer control, keying (only with your OK) and sound level |
-| `amrron update` | Update the installer and your apps (--check, --rollback) |
+| `amrron update` | Update the installer and your apps (--check, --rollback, --notify) |
 | `amrron user` | Show or change your callsign, grid and name |
 | `amrron vara` | Guided VARA HF/FM setup under Wine from a zip you downloaded |
 <!-- commands:end -->
@@ -362,6 +362,21 @@ with plugins, maps, KML and forms, and a copy of your station details. The Moto 
 phones get a general plan, a "not tested" notice and one extra question. The phone app,
 texting and emergency calling are never touched. Put the ATAK-CIV APK, plugins, KML, map
 sources and forms in the `Android/` folder, or pass `--files`.
+
+## Updating
+
+- **You are told when there is a new version.** Once a week a background check
+  downloads only the list of versions (nothing is installed or changed). When a newer
+  one is out you get a desktop notice (once per version), an **Update** line on the
+  Conky panel, and one line before other `amrron` commands. `amrron doctor` shows it too.
+- **To update:** `amrron update`. It switches to the new version, upgrades the apps
+  whose versions changed, and can be undone with `amrron update --rollback`.
+- **Your settings are kept.** Your callsign, grid, radio and rig address come from
+  `amrron user --edit` and `amrron radio`, and are written into the apps again after an
+  update. Every other app setting you changed is kept, and so are your Conky rows,
+  nets and saved passwords.
+- `amrron update --check` checks right now. `amrron update --notify off` turns the
+  weekly check off (`--notify on` turns it back on).
 
 ## Getting help
 

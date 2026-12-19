@@ -368,6 +368,10 @@ installer will never fetch it). Install Wine first: `amrron setup --only wine` (
 - [ ] Unplug the radio and run it again. **Expect:** a red line "Radio device /dev/radio-cat
   is missing" with a Fix line; exit 1; plug back in, green again.
 - [ ] `amrron update --check` **Expect:** says whether a newer version exists.
+- [ ] `systemctl --user list-timers` shows amrron-update-check. With an older release checked
+  out, `systemctl --user start amrron-update-check.service`: a desktop notice appears once,
+  the Conky panel shows an **Update** row, and `amrron log --path` (in a terminal) prints the
+  "is available" line. `amrron update --notify off` removes the timer.
 - [ ] `amrron radio --undo` then `amrron doctor --journal`.  **Expect:** the radio's
   udev rule and group changes are gone from the journal list.
 - **Record:** anything you would change about the wording of any message.

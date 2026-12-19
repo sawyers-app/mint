@@ -188,3 +188,17 @@ setup() {
   run conky::configure
   [ "$status" -ne 0 ]
 }
+
+@test "notice: the panel shows an Update row only while update-available holds a release" {
+  run -0 conky::configure
+  grep -q "if_existing $XX_STATE_DIR/update-available" "$CONF"
+  grep -q 'amrron-status.sh. update' "$CONF"
+  run -0 env XX_STATE_DIR="$XX_STATE_DIR" XX_CONFIG_DIR="$XX_CONFIG_DIR" "$ST" update
+  [ -z "$output" ]
+  printf 'v0.2.0\n' > "$XX_STATE_DIR/update-available"
+  run -0 env XX_STATE_DIR="$XX_STATE_DIR" XX_CONFIG_DIR="$XX_CONFIG_DIR" "$ST" update
+  [ "$output" = "v0.2.0: amrron update" ]
+  printf '${exec rm -rf ~}\n' > "$XX_STATE_DIR/update-available"
+  run -0 env XX_STATE_DIR="$XX_STATE_DIR" XX_CONFIG_DIR="$XX_CONFIG_DIR" "$ST" update
+  [ -z "$output" ]
+}

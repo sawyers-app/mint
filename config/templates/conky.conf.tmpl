@@ -1,6 +1,7 @@
 {{! Conky 1.19+ (Lua syntax). Rendered by conky::configure in apps.sh to ~/.config/conky/<name>.conf.}}
 {{! The panel rows are NOT edited here: they come from ~/.config/<name>/conky-sections.}}
 {{! {{CONKY_L1}}..{{CONKY_L16}} are filled from that file; empty slots drop their line.}}
+{{! {{CONKY_UPDATE}} is the weekly update check's row, shown only while a newer release is waiting.}}
 {{! color1 is the project accent (XX_ACCENT in lib/ui.sh), passed in as CONKY_ACCENT; the title is CONKY_TITLE.}}
 conky.config = {
   alignment = 'top_right',
@@ -51,4 +52,5 @@ ${color2}${hr 1}${color}
 {{?CONKY_L14}}{{CONKY_L14}}
 {{?CONKY_L15}}{{CONKY_L15}}
 {{?CONKY_L16}}{{CONKY_L16}}
+{{?CONKY_UPDATE}}{{CONKY_UPDATE}}
 ]]

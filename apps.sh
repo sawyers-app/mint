@@ -1759,6 +1759,15 @@ conky::configure() {
     n=$((n + 1))
     printf -v "CONKY_L$n" '%s' "\${color1}$label\${color}\${alignr}$body"
   done < "$sections"
+  # The weekly update check's row, below your rows: shown only while a release is waiting
+  # (lib/updatecheck.sh writes the file). Not in conky-sections, so existing panels get it.
+  # shellcheck disable=SC2034  # read by template_render (indirect expansion)
+  CONKY_UPDATE=""
+  # shellcheck disable=SC2034
+  case "$XX_STATE_DIR" in
+    *[!A-Za-z0-9_./-]*) log_warn "Conky: no Update row, because the folder $XX_STATE_DIR has a character Conky cannot handle." ;;
+    *) CONKY_UPDATE="\${if_existing $XX_STATE_DIR/update-available}\${color1}Update\${color}\${alignr}\${execi 300 $qstatus update}\${endif}" ;;
+  esac
   template_render "$(_tpl_dir)/conky.conf.tmpl" "$conf" \
     || { method_fail unknown "Could not write the Conky config $conf. Read the message above, then run 'amrron setup --only conky' again."; return 1; }
   { mkdir -p "$(dirname "$auto")" \

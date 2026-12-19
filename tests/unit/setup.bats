@@ -1323,3 +1323,14 @@ F
   [[ "$output" == *"2 updates are waiting for Linux Mint; installing on an up-to-date system avoids confusing failures"* ]]
   [[ "$output" != *"A fresh Linux Mint"* ]]
 }
+
+@test "notice: setup switches on the weekly update check (unless it was turned off)" {
+  have_user
+  installed conky gum
+  run -0 amrron setup --only js8call --yes
+  [ -f "$XDG_CONFIG_HOME/systemd/user/amrron-update-check.timer" ]
+  rm -f "$XDG_CONFIG_HOME/systemd/user/amrron-update-check."*
+  printf 'UPDATE_NOTIFY=off\n' > "$CONF/update.conf"
+  run -0 amrron setup --only wsjtx --yes
+  [ ! -e "$XDG_CONFIG_HOME/systemd/user/amrron-update-check.timer" ]
+}

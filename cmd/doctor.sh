@@ -105,6 +105,7 @@ _doctor_system() {
     esac
   done
   _doctor_updates
+  _doctor_update_notice
   _doctor_time
 }
 
@@ -161,6 +162,22 @@ _doctor_updates() {
   [ "$n" != 1 ] || s=""
   # shellcheck disable=SC2016  # the backticks are shown to the user, not run
   _doctor_info "$(printf '%s system update%s waiting — run `%s setup --upgrade` or use Update Manager' "$n" "$s" "$XX_PREFIX")"
+}
+
+# _doctor_update_notice: is the weekly update check on, and is a newer release waiting?
+# Information only (lib/updatecheck.sh; skipped when it is not loaded).
+_doctor_update_notice() {
+  local tag timer
+  declare -F uc_enabled >/dev/null || return 0
+  timer="$(_uc_unit_dir)/$_UC_TIMER"
+  if uc_enabled && [ -e "$timer" ] && { ! _uc_session_ok || systemctl --user is-enabled "$_UC_TIMER" >/dev/null 2>&1; }; then
+    _doctor_info "The weekly update check is on (turn it off with: $XX_PREFIX update --notify off)"
+  else
+    _doctor_info "The weekly update check is off — turn it on with: $XX_PREFIX update --notify on"
+  fi
+  if tag="$(uc_pending 2>/dev/null)"; then
+    _doctor_info "$XX_PREFIX $tag is available — run: $XX_PREFIX update (your settings are kept)"
+  fi
 }
 
 # _doctor_vara <hf|fm> <status>: VARA rows come from `amrron vara`, not the catalog.

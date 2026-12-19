@@ -1,14 +1,20 @@
 # shellcheck shell=bash
-# summary: Update the installer and your apps (--check, --rollback)
+# summary: Update the installer and your apps (--check, --rollback, --notify)
 # Sourced by bin/dispatch; defines cmd_main.
 
 _update_usage() {
   cat <<U
-Usage: ${XX_PREFIX} update [--check | --rollback | --apps]
+Usage: ${XX_PREFIX} update [--check | --rollback | --apps | --notify on|off]
   (no options)   switch to the newest released version, then upgrade your apps
   --check        say whether a newer version exists; change nothing
   --rollback     go back to the version you had before the last update
   --apps         only upgrade your installed apps (no installer version change)
+  --notify on|off  the weekly check for a new version (on by default): a desktop notice,
+                 a line on the Conky panel and before other commands. It only downloads
+                 the list of versions; updating is always your choice.
+Your callsign, grid, radio and rig address come from '${XX_PREFIX} user --edit' and
+'${XX_PREFIX} radio', and are written into the apps again after an update; every other
+app setting you changed is kept.
 U
 }
 
@@ -176,6 +182,13 @@ _update_post() { # <prev|"">
   if [ -n "${1:-}" ]; then
     now="$(_update_current)" || now="?"
     ui_ok "Updated from $(_update_short "$1") to $(_update_short "$now")"
+    uc_clear
+  fi
+  # The weekly update notice: switched on here too, so existing installs get it.
+  uc_ensure
+  # The Conky panel's config is rewritten so it has this version's rows (the Update row).
+  if [ "$(state_get conky status 2>/dev/null)" = ok ] && declare -F conky::configure >/dev/null; then
+    conky::configure || ui_note "The Conky panel could not be refreshed (see: $XX_PREFIX log). Retry: $XX_PREFIX setup --only conky"
   fi
   _update_apps || rc=$?
   # New versions may bring new settings files: write them from your callsign and radio.
@@ -208,8 +221,72 @@ _update_rollback() {
   printf 'Your installed apps were not changed. Run: %s setup   to line them up with this version.\n' "$XX_PREFIX"
 }
 
+# _update_notify_only: the weekly timer's run. Quiet: a failure is logged, never shown,
+# and never an error. Writes or clears update-available; the run log stays as it is.
+_update_notify_only() {
+  local newest cur
+  uc_enabled || return 0
+  if ! _update_git rev-parse --git-dir >/dev/null 2>&1; then
+    log_info "Weekly update check: this copy was not installed with git; nothing to check."
+    return 0
+  fi
+  if ! _update_fetch 2>/dev/null; then
+    log_info "Weekly update check: could not download the list of versions (offline?); it tries again next week."
+    return 0
+  fi
+  newest="$(_update_newest)"
+  cur="$(_update_current 2>/dev/null)" || return 0
+  if [ -z "$newest" ] || _update_up_to_date "$cur" "$newest" 2>/dev/null; then
+    uc_clear
+    return 0
+  fi
+  if ! [[ "$cur" =~ $_update_tag_re ]] && ! _update_git merge-base --is-ancestor HEAD "refs/tags/$newest"; then
+    uc_clear  # a development copy: 'update' would leave it alone
+    return 0
+  fi
+  log_info "Weekly update check: $newest is available."
+  uc_set "$newest" || return 0
+  uc_notify "$newest"
+  return 0
+}
+
+# _update_notify_set <on|off>
+_update_notify_set() {
+  case "${1:-}" in
+    on)
+      _kv_write "$XX_CONFIG_DIR/update.conf" UPDATE_NOTIFY=on || return 1
+      if ! uc_on; then
+        printf 'Could not write the weekly check'"'"'s timer files (see: %s log). Check free disk space, then run: %s update --notify on
+' "$XX_PREFIX" "$XX_PREFIX" >&2
+        return 1
+      fi
+      ui_ok "The weekly update check is on. Turn it off with: $XX_PREFIX update --notify off" ;;
+    off)
+      _kv_write "$XX_CONFIG_DIR/update.conf" UPDATE_NOTIFY=off || return 1
+      if ! uc_off; then
+        printf 'The weekly check is turned off, but its timer could not be fully removed (see: %s log). Run: %s update --notify off   again.
+' "$XX_PREFIX" "$XX_PREFIX" >&2
+        return 1
+      fi
+      ui_ok "The weekly update check is off. To check by hand: $XX_PREFIX update --check" ;;
+    *)
+      printf 'Use: %s update --notify on   or   %s update --notify off
+' "$XX_PREFIX" "$XX_PREFIX" >&2
+      return 2 ;;
+  esac
+}
+
 cmd_main() {
   local mode="" newest cur oldprev
+  if [ "${1:-}" = --check ] && [ "${2:-}" = --notify-only ] && [ $# -eq 2 ]; then
+    _update_notify_only
+    return 0
+  fi
+  if [ "${1:-}" = --notify ]; then
+    if [ $# -ne 2 ]; then _update_notify_set ""; return; fi
+    _update_notify_set "$2"
+    return
+  fi
   case "${1:-}" in
     "") ;;
     --check) mode=check ;;
@@ -250,6 +327,7 @@ cmd_main() {
   fi
   cur="$(_update_current)" || { log_error "Could not tell which version is installed. Run 'git -C $XX_REPO_DIR status'."; return 1; }
   if _update_up_to_date "$cur" "$newest"; then
+    uc_clear
     ui_ok "You already have the newest version ($(_update_short "$cur"))."
     return 0
   fi
