@@ -15,15 +15,16 @@ done
 
 _usage() {
   local f name desc w=0
-  for f in "$XX_REPO_DIR"/cmd/*.sh; do
-    [ -e "$f" ] || continue
+  local -a files=()
+  # Core commands and the add-ons' (lib/addons.sh), by name.
+  mapfile -t files < <(xx_cmd_files "$XX_REPO_DIR")
+  for f in ${files[@]+"${files[@]}"}; do
     name="${f##*/}"; name="${name%.sh}"
     [ "${#name}" -le "$w" ] || w="${#name}"
   done
   {
     printf 'Usage: %s <command> [options]\n\nCommands:\n' "$XX_PREFIX"
-    for f in "$XX_REPO_DIR"/cmd/*.sh; do
-      [ -e "$f" ] || continue
+    for f in ${files[@]+"${files[@]}"}; do
       name="${f##*/}"; name="${name%.sh}"
       desc="$(sed -n '/^# summary: */{s///p;q;}' "$f")"
       printf '  %s %-*s  %s\n' "$XX_PREFIX" "$w" "$name" "$desc"
@@ -45,6 +46,9 @@ _dispatch_version() {
   printf '%s\n' "$XX_VERSION"
 }
 
+# A command name defined twice (an add-on and the core, or two add-ons) is refused outright.
+xx_cmd_check "$XX_REPO_DIR" || exit 70
+
 _base="${0##*/}"
 if [ "$_base" != dispatch ] && [ "$_base" != "$XX_PREFIX" ]; then
   printf 'This launcher is named "%s", but the command is "%s <command>". Reinstall or update %s.\n\n' "$_base" "$XX_PREFIX" "$XX_NAME" >&2
@@ -55,7 +59,7 @@ if [ $# -eq 0 ]; then _usage; exit 0; fi
 # help and --version answer before anything touches the user's folders.
 case "$1" in
   help|-h|--help)
-    if [ "$1" = help ] && [ $# -ge 2 ] && [[ "$2" =~ ^[a-z0-9][a-z0-9_-]*$ ]] && [ -f "$XX_REPO_DIR/cmd/$2.sh" ]; then
+    if [ "$1" = help ] && [ $# -ge 2 ] && [[ "$2" =~ ^[a-z0-9][a-z0-9_-]*$ ]] && xx_cmd_file "$XX_REPO_DIR" "$2" >/dev/null; then
       set -- "$2" --help
     else
       _usage; exit 0
@@ -69,7 +73,7 @@ if [[ "$_cmd" == -* ]]; then
   _usage >&2
   exit 2
 fi
-if [[ ! "$_cmd" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || [ ! -f "$XX_REPO_DIR/cmd/$_cmd.sh" ]; then
+if [[ ! "$_cmd" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || ! _cmd_file="$(xx_cmd_file "$XX_REPO_DIR" "$_cmd")"; then
   printf 'Unknown command: %s\n\n' "$_cmd" >&2
   _usage >&2
   exit 2
@@ -77,9 +81,9 @@ fi
 
 unset -f cmd_main
 # shellcheck source=/dev/null
-source "$XX_REPO_DIR/cmd/$_cmd.sh"
+source "$_cmd_file"
 if ! declare -F cmd_main >/dev/null; then
-  printf 'Internal error: cmd/%s.sh does not define cmd_main. Reinstall or update %s.\n' "$_cmd" "$XX_NAME" >&2
+  printf 'Internal error: %s does not define cmd_main. Reinstall or update %s.\n' "${_cmd_file#"$XX_REPO_DIR"/}" "$XX_NAME" >&2
   exit 70
 fi
 # <cmd> --help also answers before any folder is touched.

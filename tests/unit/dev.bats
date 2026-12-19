@@ -316,10 +316,10 @@ new_app_input() { # id name cat platform easy method desc source ver url pkg bin
   run -0 "$REPO_ROOT/dev/gen-readme-easy" --check
 }
 
-@test "gen-readme-easy: the command table lists every cmd/*.sh with its summary" {
+@test "gen-readme-easy: the command table lists every cmd/*.sh and add-on command with its summary" {
   grep -q '^<!-- commands:start -->$' "$REPO_ROOT/README.md"
   local f name
-  for f in "$REPO_ROOT"/cmd/*.sh; do
+  for f in "$REPO_ROOT"/cmd/*.sh "$REPO_ROOT"/addons/*/cmd/*.sh; do [ -f "$f" ] || continue;
     name="$(basename "$f" .sh)"
     grep -q "^| \`amrron $name\` | " "$REPO_ROOT/README.md"
   done

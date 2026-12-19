@@ -507,33 +507,6 @@ _evil() {  # _evil <name> <tar args...>: build an archive with our manifest plus
   [ -f "$d/removed.tsv" ]
 }
 
-# ots_home: a small ~/ots as OpenTAK Server leaves it.
-ots_home() {
-  mkdir -p "$HOME/ots/ca/certs/opentakserver" "$HOME/ots/logs" "$HOME/ots/mediamtx/recordings/cam1"
-  (umask 077; printf 'OTS_CA_PASSWORD: x\n' > "$HOME/ots/config.yml")
-  printf 'CA KEY\n' > "$HOME/ots/ca/ca-do-not-share.key"
-  printf 'CERT\n' > "$HOME/ots/ca/certs/opentakserver/opentakserver.pem"
-  printf 'log\n' > "$HOME/ots/logs/opentakserver.log.2026-12-17"
-  printf 'video\n' > "$HOME/ots/mediamtx/recordings/cam1/a.mp4"
-  printf 'ELF\n' > "$HOME/ots/mediamtx/mediamtx"
-  printf 'rtsp: yes\n' > "$HOME/ots/mediamtx/mediamtx.yml"
-}
-
-@test "final B-m3: ~/ots goes in only with --with-secrets (no logs, recordings or MediaMTX program); the database is named as left out" {
-  ots_home
-  run -0 backup_create "$OUT" 0 0
-  assert_output --partial "OpenTAK Server"
-  assert_output --partial "pg_dump ots"
-  run -1 grep -q '^ots/' <(members "$OUT")
-  local out2="$BATS_TEST_TMPDIR/s.tar.gz"
-  run -0 backup_create "$out2" 1 0
-  assert_output --partial "pg_dump ots"
-  members "$out2" | grep -qx 'ots/config.yml'
-  members "$out2" | grep -qx 'ots/ca/ca-do-not-share.key'
-  members "$out2" | grep -qx 'ots/mediamtx/mediamtx.yml'
-  run -1 grep -q '^ots/logs/\|^ots/mediamtx/recordings/\|^ots/mediamtx/mediamtx$' <(members "$out2")
-}
-
 @test "final B-m5: a leftover secrets.conf temp file never goes into a backup" {
   (umask 077; printf 'winlink=hunter2\n' > "$XX_CONFIG_DIR/secrets.conf.Ab12Cd")
   run -0 backup_create "$OUT" 0 0
@@ -543,17 +516,4 @@ ots_home() {
   members "$out2" | grep -q '/secrets\.conf$'
   run -1 grep -q 'secrets\.conf\.' <(members "$out2")
   _bk_is_secret "${XX_CONFIG_DIR#"$HOME"/}/secrets.conf.Ab12Cd"
-}
-
-@test "final B-m9: restoring a backup with secrets on a computer with OpenTAK Server says its passwords now come from the backup" {
-  ots_home
-  local out2="$BATS_TEST_TMPDIR/s.tar.gz"
-  run -0 backup_create "$out2" 1 0
-  printf '1.8.4\n' > "$XX_STATE_DIR/opentakserver.done"
-  run -0 backup_restore "$out2" 1
-  assert_output --partial "OpenTAK Server"
-  assert_output --partial "backed-up computer"
-  assert_output --partial "setup --reinstall --only opentakserver"
-  [ "$(stat -c %a "$HOME/ots/config.yml")" = 600 ]
-  [ "$(stat -c %a "$HOME/ots")" = 700 ]
 }

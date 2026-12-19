@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Regenerate requirements/*.txt (hash-locked) from requirements/*.in.
+# Regenerate requirements/*.txt (hash-locked) from requirements/*.in, and the same in each
+# add-on (addons/*/requirements/).
 # Run it inside the test container (Linux Mint 22 / Python 3.12 / x86_64) so the
 # locks match what users get. From the repo root (needs the internet; the image is
 # the one tests/run.sh builds):
@@ -10,7 +11,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 venv="$(mktemp -d)/v"
 python3 -m venv "$venv"
 "$venv/bin/pip" install --quiet pip-tools
-for name in commstat commstatone opentakserver opentakserver-build; do
+for req in requirements/*.in addons/*/requirements/*.in; do
+  [ -f "$req" ] || continue
   "$venv/bin/pip-compile" --quiet --generate-hashes --allow-unsafe --strip-extras \
-    --output-file "requirements/$name.txt" "requirements/$name.in"
+    --output-file "${req%.in}.txt" "$req"
 done

@@ -3,7 +3,8 @@
 #   1. The "what Easy Install installs" list: every app with easy=yes in apps.sh,
 #      grouped by menu group, between these marker lines:
 #        <!-- easy-install:start -->   ...   <!-- easy-install:end -->
-#   2. The command table, from the "# summary:" line of each cmd/*.sh, between:
+#   2. The command table, from the "# summary:" line of each cmd/*.sh and each add-on's
+#      addons/*/cmd/*.sh (lib/addons.sh), between:
 #        <!-- commands:start -->   ...   <!-- commands:end -->
 #      (optional: skipped when README.md has no such markers)
 #
@@ -23,6 +24,7 @@ if ! { grep -qxF '<!-- easy-install:start -->' "$README" && grep -qxF '<!-- easy
   dev_die "$README needs the two marker lines <!-- easy-install:start --> and <!-- easy-install:end --> around the Easy Install list."
 fi
 cat_load "$DEV_CATALOG"
+xx_cmd_check "$DEV_ROOT" || exit 1
 
 title_for() {
   case "$1" in
@@ -56,15 +58,15 @@ easy_body() {
 
 commands_body() {
   local f name desc
-  printf '%s\n\n' '<!-- Generated from the "# summary:" lines in cmd/*.sh by dev/gen-readme-easy. Do not edit between these markers. -->'
+  printf '%s\n\n' '<!-- Generated from the "# summary:" lines in cmd/*.sh and addons/*/cmd/*.sh by dev/gen-readme-easy. Do not edit between these markers. -->'
   printf '| Command | What it does |\n|---|---|\n'
-  for f in "$DEV_ROOT"/cmd/*.sh; do
+  while IFS= read -r f; do
     name="${f##*/}"; name="${name%.sh}"
     desc="$(sed -n 's/^# summary: *//p' "$f" | head -n 1)"
     desc="$(printf '%s' "${desc:0:1}" | tr '[:lower:]' '[:upper:]')${desc:1}"
     # shellcheck disable=SC2016  # the backticks are Markdown, not a command
     printf '| `%s %s` | %s |\n' "$XX_PREFIX" "$name" "$desc"
-  done
+  done < <(xx_cmd_files "$DEV_ROOT")
 }
 
 # splice <name> <body-function> <in> <out>: replace what is between the markers.

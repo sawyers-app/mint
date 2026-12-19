@@ -26,9 +26,13 @@ setup_file() {
   export XX_CALL=KD7ABC XX_GRID=CN87up
 }
 
-# gap_ids: ids in known-container-gaps.txt (first field before " | ").
+# gap_ids: ids in known-container-gaps.txt and the add-ons' (first field before " | ").
 gap_ids() {
-  sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' -e 's/[[:space:]]*|.*$//' "$REPO_ROOT/tests/integration/known-container-gaps.txt"
+  local f
+  for f in "$REPO_ROOT/tests/integration/known-container-gaps.txt" "$REPO_ROOT"/addons/*/tests/known-container-gaps.txt; do
+    [ -f "$f" ] || continue
+    sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' -e 's/[[:space:]]*|.*$//' "$f"
+  done
 }
 
 # failed_ids: ids whose last install attempt failed (state.tsv column 4 = failed:<class>).

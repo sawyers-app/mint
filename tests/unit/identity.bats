@@ -179,7 +179,7 @@ mode_of() { stat -c %a "$1"; }
 @test "amrron help / --version create no folders" {
   fresh="$BATS_TEST_TMPDIR/fresh"
   local -a invocations=("help" "-h" "--help" "--version" "help update" "radio --help")
-  for f in "$REPO_ROOT"/cmd/*.sh; do n="${f##*/}"; invocations+=("${n%.sh} --help" "${n%.sh} -h" "help ${n%.sh}"); done
+  for f in "$REPO_ROOT"/cmd/*.sh "$REPO_ROOT"/addons/*/cmd/*.sh; do [ -f "$f" ] || continue; n="${f##*/}"; invocations+=("${n%.sh} --help" "${n%.sh} -h" "help ${n%.sh}"); done
   for a in "${invocations[@]}"; do
     # shellcheck disable=SC2086  # $a is "word word" on purpose
     run env HOME="$fresh/h" XDG_CONFIG_HOME="$fresh/c" XDG_DATA_HOME="$fresh/d" \
@@ -206,7 +206,7 @@ mode_of() { stat -c %a "$1"; }
 @test "usage columns line up on the longest command name" {
   run "$BATS_TEST_TMPDIR/bin/amrron" help
   longest=0
-  for f in "$REPO_ROOT"/cmd/*.sh; do n="${f##*/}"; n="${n%.sh}"; [ "${#n}" -le "$longest" ] || longest="${#n}"; done
+  for f in "$REPO_ROOT"/cmd/*.sh "$REPO_ROOT"/addons/*/cmd/*.sh; do [ -f "$f" ] || continue; n="${f##*/}"; n="${n%.sh}"; [ "${#n}" -le "$longest" ] || longest="${#n}"; done
   # every summary starts at the same column: prefix + longest name + 2 spaces
   seen=0
   while IFS= read -r l; do
@@ -217,13 +217,13 @@ mode_of() { stat -c %a "$1"; }
   done <<< "$output"
   [ "$seen" -ge 1 ]
 }
-@test "every cmd/*.sh has a '# summary:' comment on line 2" {
-  for f in "$REPO_ROOT"/cmd/*.sh; do
+@test "every cmd/*.sh (and add-on command) has a '# summary:' comment on line 2" {
+  for f in "$REPO_ROOT"/cmd/*.sh "$REPO_ROOT"/addons/*/cmd/*.sh; do [ -f "$f" ] || continue;
     [[ "$(sed -n 2p "$f")" == "# summary: "?* ]] || { echo "no summary on line 2 of $f"; return 1; }
   done
 }
 @test "every cmd summary starts with a capital letter" {
-  for f in "$REPO_ROOT"/cmd/*.sh; do
+  for f in "$REPO_ROOT"/cmd/*.sh "$REPO_ROOT"/addons/*/cmd/*.sh; do [ -f "$f" ] || continue;
     [[ "$(sed -n 2p "$f")" == "# summary: "[A-Z]* ]] || { echo "summary of $f starts lower-case"; return 1; }
   done
 }

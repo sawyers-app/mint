@@ -7,6 +7,8 @@
 _xx_catalog_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/brand.sh
 [ -n "${XX_NAME:-}" ] || source "$_xx_catalog_dir/brand.sh"
+# shellcheck source=lib/addons.sh
+declare -F addon_dirs >/dev/null || source "$_xx_catalog_dir/addons.sh"
 
 CAT_VALID_CATS="digital winlink packet sdr mesh programming propagation comms email security utilities desktop"
 CAT_VALID_PLATFORMS="hf-digital hf-data winlink packet mesh messaging email fileshare sdr none"
@@ -36,10 +38,11 @@ cat_reset() {
   CAT_SEEN=()
 }
 
-# cat_load [file]: reset, then source the catalog file.
-# Default: ${XX_CATALOG:-$XX_REPO_DIR/apps.sh}.
+# cat_load [file]: reset, then source the catalog file, then the catalog.sh of each add-on
+# in the addons/ folder next to it (lib/addons.sh). Default: ${XX_CATALOG:-$XX_REPO_DIR/apps.sh}.
 cat_load() {
-  local file="${1:-${XX_CATALOG:-}}"
+  local file="${1:-${XX_CATALOG:-}}" _cat_addon
+  local -a _cat_addons=()
   if [ -z "$file" ]; then
     if [ -z "${XX_REPO_DIR:-}" ]; then
       printf 'Error: cannot find the app catalog because neither XX_CATALOG nor XX_REPO_DIR is set. Set XX_CATALOG to the apps.sh path, or run the installer normally.\n' >&2
@@ -53,7 +56,13 @@ cat_load() {
   fi
   cat_reset
   # shellcheck source=/dev/null
-  source "$file"
+  source "$file" || return
+  mapfile -t _cat_addons < <(addon_dirs "$(dirname "$file")")
+  for _cat_addon in ${_cat_addons[@]+"${_cat_addons[@]}"}; do
+    [ -f "$_cat_addon/catalog.sh" ] || continue
+    # shellcheck source=/dev/null
+    source "$_cat_addon/catalog.sh" || return
+  done
 }
 
 # app <id> field=value ...: register one app. Unknown fields and duplicate
@@ -149,6 +158,15 @@ cat_ids_where() {
 # cat_has_fn <id> <hook>: 0 if <id>::<hook> is a defined function.
 cat_has_fn() {
   declare -F "$1::$2" >/dev/null
+}
+
+# cat_ids_with_fn <hook>: the ids (catalog order) that define <id>::<hook>, one per line.
+cat_ids_with_fn() {
+  local id
+  for id in ${CAT_ORDER[@]+"${CAT_ORDER[@]}"}; do
+    if declare -F "$id::$1" >/dev/null; then printf '%s\n' "$id"; fi
+  done
+  return 0
 }
 
 # cat_resolve <ids...>: ids plus their deps, deps first. Fails on an unknown

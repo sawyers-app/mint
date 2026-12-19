@@ -10,13 +10,12 @@
 # Secrets go in only with --with-secrets: the password store (secrets.conf, and Pat's
 # copy of the Winlink password, blanked otherwise), the VARA licence keys (VARA.ini,
 # VARAFM.ini), Reticulum's config and identities (private keys and the network
-# passphrase), QtTermTCP's settings (~/.config/G8BPQ: they can hold host passwords) and
-# OpenTAK Server's ~/ots (its passwords and the CA's private key; not its logs, video
-# recordings or the MediaMTX program). ~/.gnupg (PGP private keys) needs --with-gpg.
-# Never included at all: SSH private keys, logs, a leftover temporary copy of secrets.conf,
-# OpenTAK Server's PostgreSQL database (the user is told to pg_dump it). System files (udev
-# rules, time sync) are not backed up: they are journaled changes, and '$XX_PREFIX radio'
-# writes them again from the saved settings. Also in: the Android phone records
+# passphrase) and QtTermTCP's settings (~/.config/G8BPQ: they can hold host passwords).
+# ~/.gnupg (PGP private keys) needs --with-gpg. A catalog app adds its own files and notes
+# with an <id>::backup hook (_bk_hook below). Never included at all: SSH private keys,
+# logs, a leftover temporary copy of secrets.conf. System files (udev rules, time sync)
+# are not backed up: they are journaled changes, and '$XX_PREFIX radio' writes them
+# again from the saved settings. Also in: the Android phone records
 # ($XX_STATE_DIR/android: what '$XX_PREFIX android' switched off and kept, and each phone's
 # starting state), so '$XX_PREFIX android --restore --all' works after a rebuild.
 #
@@ -29,6 +28,43 @@
 # xx_paths_init and log_init.
 
 _bk_manifest_name() { printf '%s-backup.txt\n' "$XX_NAME"; }
+
+# _bk_hook <query> [args]: ask every catalog app with an <id>::backup hook, in catalog
+# order, and print their answers (a hook that fails is logged). Queries:
+#   secret-items          absolute paths taken only with --with-secrets (one per line)
+#   secret-note           its part of the "This backup holds secrets: ..." list
+#   left-out-note         its part of the "Left out: ..." list (backups without secrets)
+#   created <secrets>     its own notes after a backup
+#   restored-private <names>            make its restored files private
+#   restored <secrets yes|no> <names>   its own notes after a restore
+# _bk_hook_any <query> <rel>: rc 0 when any app answers 0. Queries:
+#   is-secret <rel>       that file (relative to $HOME) holds passwords or keys
+#   skip <rel>            that file is left out of every backup
+_bk_hook() {
+  local id
+  for id in $(cat_ids_with_fn backup); do
+    "$id::backup" "$@" || log_warn "$id: its backup step '$1' failed (see the lines above in the log)."
+  done
+  return 0
+}
+_bk_hook_any() {
+  local id
+  for id in ${CAT_ORDER[@]+"${CAT_ORDER[@]}"}; do
+    if declare -F "$id::backup" >/dev/null && "$id::backup" "$@"; then return 0; fi
+  done
+  return 1
+}
+
+# _bk_list <part>...: "a, b, and c".
+_bk_list() {
+  local out="" i
+  for ((i = 1; i <= $#; i++)); do
+    if [ "$i" -eq 1 ]; then out="${!i}"
+    elif [ "$i" -eq $# ]; then out="$out, and ${!i}"
+    else out="$out, ${!i}"; fi
+  done
+  printf '%s' "$out"
+}
 
 # _bk_items <secrets:0|1> <gpg:0|1>: absolute paths (files or folders) a backup takes,
 # one per line. A '*' in the last part is a pattern. This list is also restore's
@@ -60,8 +96,8 @@ _bk_items() {
       "$vara/VARA FM/VARAFM.ini" \
       "$HOME/.reticulum/config" \
       "$HOME/.reticulum/storage/*identity*" \
-      "$cfg/G8BPQ" \
-      "$HOME/ots"
+      "$cfg/G8BPQ"
+    _bk_hook secret-items
   fi
   [ "${2:-0}" = 0 ] || printf '%s\n' "$HOME/.gnupg"
 }
@@ -73,9 +109,9 @@ _bk_is_secret() {
   local g8rel="${XDG_CONFIG_HOME:-$HOME/.config}/G8BPQ"
   g8rel="${g8rel#"$HOME"/}"
   case "$1" in
-    "$cfgrel"/secrets.conf*|"$patrel"|*/VARA.ini|*/VARAFM.ini|.reticulum/*|.gnupg/*|"$g8rel"/*|ots/*) return 0 ;;
+    "$cfgrel"/secrets.conf*|"$patrel"|*/VARA.ini|*/VARAFM.ini|.reticulum/*|.gnupg/*|"$g8rel"/*) return 0 ;;
   esac
-  return 1
+  _bk_hook_any is-secret "$1"
 }
 
 # _bk_allowed <member>: 0 if a backup made by this version could hold that path.
@@ -99,10 +135,8 @@ _bk_stage_file() {
   case "$rel" in
     /*) log_info "backup: skipped $f (not inside the home folder)"; return 0 ;;
     trace.txt*|*/trace.txt*|*.log) return 0 ;;  # debug traces and logs: large and useless later
-    # OpenTAK Server: its logs, video recordings and the MediaMTX program (installed again
-    # by setup) stay out; its settings and certificates go in (--with-secrets only).
-    ots/logs/*|ots/mediamtx/recordings/*|ots/mediamtx/mediamtx) return 0 ;;
   esac
+  ! _bk_hook_any skip "$rel" || return 0
   case "$f" in
     # A leftover temporary copy of the password store (an interrupted save): never.
     "$XX_CONFIG_DIR"/secrets.conf?*) return 0 ;;
@@ -184,6 +218,7 @@ _bk_expand() {
 
 _bk_create_in() {
   local stage="$1" out="$2" secrets="$3" gpg="$4" item path f n yn_s=no yn_g=no
+  local -a parts=()
   while IFS= read -r item; do
     while IFS= read -r path; do
       if [ -f "$path" ] && [ ! -L "$path" ]; then
@@ -211,13 +246,13 @@ _bk_create_in() {
   [ "$_BK_PRIVATE" = 0 ] || ui_note "Only you can read this file."
   ui_note "Keep a copy on a USB stick or another computer; restore it with: $XX_PREFIX restore \"$out\""
   if [ "$secrets" = 1 ]; then
-    ui_note "This backup holds secrets: your saved passwords (Winlink), the VARA licence key, Reticulum's identity and network passphrase, QtTermTCP's host logins, and OpenTAK Server's settings and certificate authority (~/ots, with its passwords and the CA's private key). Anyone who gets the file can use them: keep it somewhere safe."
+    mapfile -t parts < <(_bk_hook secret-note)
+    ui_note "This backup holds secrets: $(_bk_list "your saved passwords (Winlink)" "the VARA licence key" "Reticulum's identity and network passphrase" "QtTermTCP's host logins" ${parts[@]+"${parts[@]}"}). Anyone who gets the file can use them: keep it somewhere safe."
   else
-    ui_note "Left out: your saved passwords (Winlink), the VARA licence key (VARA.ini/VARAFM.ini), Reticulum's identity and network passphrase (~/.reticulum), QtTermTCP's settings with its host passwords (~/.config/G8BPQ), and OpenTAK Server's settings and certificates (~/ots). To include them: $XX_PREFIX backup --with-secrets"
+    mapfile -t parts < <(_bk_hook left-out-note)
+    ui_note "Left out: $(_bk_list "your saved passwords (Winlink)" "the VARA licence key (VARA.ini/VARAFM.ini)" "Reticulum's identity and network passphrase (~/.reticulum)" "QtTermTCP's settings with its host passwords (~/.config/G8BPQ)" ${parts[@]+"${parts[@]}"}). To include them: $XX_PREFIX backup --with-secrets"
   fi
-  if [ -d "$HOME/ots" ]; then
-    ui_note "Left out: OpenTAK Server's database (its users and enrolled devices) is never in this backup. Save it separately with: sudo -u postgres pg_dump ots > ots-database.sql   (its video recordings in ~/ots/mediamtx/recordings are not saved either)."
-  fi
+  _bk_hook created "$secrets"
   if [ "$gpg" = 1 ]; then
     ui_note "This backup holds your PGP PRIVATE keys (~/.gnupg). Anyone who gets the file can sign and read messages as you: keep it offline and safe."
   else
@@ -456,9 +491,7 @@ backup_restore() {
   if printf '%s\n' "$names" | grep -q '^\.gnupg/'; then
     chmod -R go-rwx "$HOME/.gnupg" || log_warn "Could not make ~/.gnupg private. Run: chmod -R go-rwx ~/.gnupg"
   fi
-  if printf '%s\n' "$names" | grep -q '^ots/'; then
-    chmod -R go-rwx "$HOME/ots" || log_warn "Could not make ~/ots private. Run: chmod -R go-rwx ~/ots"
-  fi
+  _bk_hook restored-private "$names"
   # Login keys last (after the privacy pass, so a failure here cannot skip it), and only
   # with a person's own yes: --yes never adds them.
   if [ "$nk" -gt 0 ]; then
@@ -481,12 +514,7 @@ backup_restore() {
     ui_note "Your files from before the restore are saved in $pre (to go back: $XX_PREFIX restore \"$pre\")."
     ui_note "Safety copies are kept in $(dirname "$pre"); delete old ones when you no longer need them."
   fi
-  if [ "$secrets" = yes ] && [ -s "$XX_STATE_DIR/opentakserver.done" ]; then
-    ui_note "OpenTAK Server: the passwords '$XX_PREFIX opentak password' shows now match the backed-up computer's. The web login's password lives in this computer's database: if the one shown does not work, use the one you had here, or change it on the web page."
-    if printf '%s\n' "$names" | grep -q '^ots/'; then
-      ui_note "OpenTAK Server: its settings and certificates (~/ots) came from the backup too. Run '$XX_PREFIX setup --reinstall --only opentakserver' so its database and RabbitMQ use the restored passwords."
-    fi
-  fi
+  _bk_hook restored "$secrets" "$names"
   if [ "$secrets" != yes ]; then
     if ! secret_get winlink >/dev/null 2>&1; then
       ui_note "Passwords were not in this backup. Enter your Winlink password again with: $XX_PREFIX user --set-winlink-password"

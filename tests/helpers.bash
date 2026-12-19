@@ -1,5 +1,6 @@
 # Shared bats helpers. Load from a test with: load '../helpers'
-REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+# From this file's own place, so add-on tests (addons/<name>/tests) find it the same way.
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export REPO_ROOT
 
 load "$REPO_ROOT/tests/lib/bats-support/load"

@@ -39,7 +39,8 @@ PART_A_IDS="hamlib fldigi flrig flmsg flamp flwrap amrron-forms flmsgviewer js8c
 @test "every app has a '# source:' comment on the line right above its app call" {
   local id prev bad=""
   for id in $(cat_ids); do
-    prev="$(grep -B1 "^app $id " "$APPS" | head -n 1)"
+    # In apps.sh or an add-on's catalog.sh.
+    prev="$(cat "$APPS" "$REPO_ROOT"/addons/*/catalog.sh 2>/dev/null | grep -B1 "^app $id " | head -n 1)"
     case "$prev" in
       "# source: http"*) ;;
       *) bad="$bad $id" ;;
@@ -262,13 +263,15 @@ patch_fixture() {
   [[ "$(cat_get chirp note)" == *dialout* ]]
 }
 
-@test "known-container-gaps.txt lists each app once, as '<id> | <reason>'" {
-  local f="$REPO_ROOT/tests/integration/known-container-gaps.txt" ids line
-  ids="$(grep -v '^#' "$f" | grep -v '^[[:space:]]*$' | cut -d'|' -f1 | tr -d ' ')"
+@test "known-container-gaps.txt (and each add-on's) lists each app once, as '<id> | <reason>'" {
+  local -a f=("$REPO_ROOT/tests/integration/known-container-gaps.txt")
+  local ids line g
+  for g in "$REPO_ROOT"/addons/*/tests/known-container-gaps.txt; do [ ! -f "$g" ] || f+=("$g"); done
+  ids="$(cat "${f[@]}" | grep -v '^#' | grep -v '^[[:space:]]*$' | cut -d'|' -f1 | tr -d ' ')"
   [ -z "$(printf '%s\n' "$ids" | sort | uniq -d)" ]
   while IFS= read -r line; do
     [[ "$line" =~ ^[a-z0-9-]+\ \|\ .+ ]] || { echo "bad line: $line"; false; }
-  done < <(grep -v '^#' "$f" | grep -v '^[[:space:]]*$')
+  done < <(cat "${f[@]}" | grep -v '^#' | grep -v '^[[:space:]]*$')
   for id in $ids; do cat_get "$id" name >/dev/null; done
 }
 
