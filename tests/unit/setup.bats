@@ -796,6 +796,78 @@ CAT
   [[ "$output" != *"Winlink password"* ]]
 }
 
+# (f) AmRRONNet beside the Winlink password: the real 'amrron user --set-amrronnet' flow
+# (reticulum_set_amrronnet from apps.sh). XX_STDIN_TTY=1 stands in for a keyboard.
+# The values here are made up (never AmRRONNet's real ones).
+amrronnet_flow() {
+  { sed -n '/^reticulum_set_amrronnet() {/,/^}/p' "$REPO_ROOT/apps.sh"
+    printf '_rns_cfg() { echo "%s/no-reticulum/config"; }\n' "$BATS_TEST_TMPDIR"
+  } >> "$XX_CATALOG"
+}
+
+@test "(f): first run at a keyboard offers AmRRONNet after the Winlink password; values are saved, never shown" {
+  installed conky gum
+  amrronnet_flow
+  XX_STDIN_TTY=1 run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nFakeNetXYZ\nFakePassWordXYZ1\nq\n')"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Winlink password"*"AmRRONNet network name"* ]]
+  [[ "$output" == *"Saved the AmRRONNet network name and passphrase."* ]]
+  grep -qx 'amrronnet_name=FakeNetXYZ' "$CONF/secrets.conf"
+  grep -qx 'amrronnet_pass=FakePassWordXYZ1' "$CONF/secrets.conf"
+  [[ "$output" != *FakeNetXYZ* ]]
+  [[ "$output" != *FakePassWordXYZ1* ]]
+  run grep -rqE 'FakeNetXYZ|FakePassWordXYZ1' "$XDG_STATE_HOME/amrron"
+  [ "$status" -ne 0 ]
+}
+
+@test "(f): Enter skips AmRRONNet and says how to add it later" {
+  installed conky gum
+  amrronnet_flow
+  XX_STDIN_TTY=1 run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\n\nq\n')"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"AmRRONNet network name"* ]]
+  [[ "$output" == *"amrron user --set-amrronnet"* ]]
+  run grep -q '^amrronnet_' "$CONF/secrets.conf"
+  [ "$status" -ne 0 ]
+}
+
+@test "(f): without a keyboard (piped input) AmRRONNet is not asked; a note says how to add it" {
+  installed conky gum
+  amrronnet_flow
+  run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"AmRRONNet network name"* ]]
+  [[ "$output" == *"amrron user --set-amrronnet"* ]]
+  run grep -q '^amrronnet_' "$CONF/secrets.conf"
+  [ "$status" -ne 0 ]
+}
+
+@test "(f): --yes never asks for AmRRONNet" {
+  installed conky gum
+  amrronnet_flow
+  XX_STDIN_TTY=1 XX_CALL=KD7ABC XX_GRID=CN87 run amrron setup --only wsjtx --yes < /dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"AmRRONNet network name"* ]]
+}
+
+@test "(f): AmRRONNet already stored: not asked again" {
+  installed conky gum
+  amrronnet_flow
+  mkdir -p "$CONF"
+  printf 'amrronnet_name=FakeNetXYZ\namrronnet_pass=FakePassWordXYZ1\n' > "$CONF/secrets.conf"
+  chmod 600 "$CONF/secrets.conf"
+  XX_STDIN_TTY=1 run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"AmRRONNet network name"* ]]
+}
+
+@test "(f): no AmRRONNet flow in the app list (old apps.sh): nothing is asked, setup goes on" {
+  installed conky gum
+  XX_STDIN_TTY=1 run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"AmRRONNet"* ]]
+}
+
 @test "C2: a removal that is refused shows why, the fix, and the method's notes" {
   have_user
   installed conky gum wsjtx

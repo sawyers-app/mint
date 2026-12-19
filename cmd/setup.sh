@@ -277,6 +277,26 @@ _setup_winlink_password() {
   ui_ok "Saved your Winlink password."
 }
 
+# _setup_amrronnet: optional, after the Winlink password. Runs the same hidden-input
+# flow as '$XX_PREFIX user --set-amrronnet' (reticulum_set_amrronnet, apps.sh); Enter
+# skips. Never under --yes, and only at a keyboard: piped answers are not secrets to
+# guess at. XX_STDIN_TTY=1 stands in for a keyboard in tests.
+_setup_amrronnet() {
+  [ "${XX_YES:-}" != 1 ] || return 0
+  declare -F reticulum_set_amrronnet >/dev/null || return 0
+  if secret_get amrronnet_name >/dev/null 2>&1 && secret_get amrronnet_pass >/dev/null 2>&1; then return 0; fi
+  local later="Join AmRRONNet (AmRRON's Reticulum hub) any time with: $XX_PREFIX user --set-amrronnet"
+  if [ "${XX_STDIN_TTY:-}" != 1 ] && [ ! -t 0 ]; then
+    ui_note "$later"
+    return 0
+  fi
+  ui_note "Optional: if AmRRON gave you the AmRRONNet network name and passphrase, type them now (press Enter to skip)."
+  reticulum_set_amrronnet || return 0
+  if ! { secret_get amrronnet_name >/dev/null 2>&1 && secret_get amrronnet_pass >/dev/null 2>&1; }; then
+    ui_note "$later"
+  fi
+}
+
 # _setup_identity: first run only (no user.conf): ask for callsign, grid and name.
 _setup_identity() {
   local call grid name="" conf="$XX_CONFIG_DIR/user.conf" existed=0
@@ -309,6 +329,7 @@ _setup_identity() {
   id_save || return 1
   ui_ok "Saved: $XX_CALL, grid $XX_GRID. Change them any time with: $XX_PREFIX user --edit"
   _setup_winlink_password
+  _setup_amrronnet
 }
 
 # --------------------------------------------------------------- Linux Mint update
