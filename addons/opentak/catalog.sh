@@ -276,6 +276,7 @@ _ots_yml_set() {
     method_fail unsupported "$cfg has no '$1' line, so it does not look like OpenTAK Server's settings file. Move it aside, then retry (OpenTAK Server makes a new one)."
     return 1
   fi
+  # shellcheck disable=SC2016  # awk program (run through write_atomic), not a shell string
   if ! XX_T_K="$1" XX_T_V="$2" write_atomic --mode 600 "$cfg" \
       awk 'index($0, ENVIRON["XX_T_K"] ": ") == 1 { print ENVIRON["XX_T_K"] ": " ENVIRON["XX_T_V"]; next } { print }' "$cfg"; then
     method_fail disk_full "Could not update $cfg. Check free disk space and retry."
