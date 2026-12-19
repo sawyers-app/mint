@@ -1,6 +1,6 @@
 # OpenTAK Server (PyPI opentakserver), exactly this version, and everything it needs.
-# The locked, hash-checked list is requirements/opentakserver.txt; regenerate with dev/lock-requirements.
+# The locked, hash-checked list is opentakserver.txt in this folder; regenerate with dev/lock-requirements.
 # Four of its libraries (Flask-APScheduler, Flask-Principal, simplekml, unishox2-py3) only
 # exist as source code, so they are built on your computer with the tools pinned in
-# requirements/opentakserver-build.txt.
+# opentakserver-build.txt (this folder).
 opentakserver==1.8.4

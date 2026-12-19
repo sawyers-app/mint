@@ -14,6 +14,7 @@ how to change what Easy Install includes, and the rules every change must follow
 | `bin/dispatch` | The single launcher (`~/.local/bin/amrron` points here). |
 | `install.sh` | The one-line bootstrap. |
 | `config/`, `radios/` | App config templates, udev rules, systemd units, radio and interface profiles. |
+| `addons/<name>/` | Optional parts kept in this checkout (today: `opentak`, OpenTAK Server): `catalog.sh` (its rows and overrides, loaded after `apps.sh`), `cmd/`, `templates/`, `requirements/`, `tests/`. Only the add-ons listed in `XX_ADDONS` (`lib/addons.sh`) load; see that file for the hooks. |
 | `dev/` | Maintainer tools (below). Not installed for users. |
 | `tests/` | `unit/` (bats), `integration/` (real installs in a container), `stubs/` (fake `sudo`, `apt-get`, `curl`...), `fixtures/`. |
 | `docs/hardware-test.md` | The by-hand checklist for real radio hardware. |
@@ -234,7 +235,7 @@ tests/run.sh integration         # end to end: `amrron setup --easy --yes` for r
 
 Code rules checked by lint/tests: `set -Eeuo pipefail` in every entry point; no
 `|| true` without `# allow-fail: <reason>`; no swallowed errors in `lib/`, `apps.sh`,
-`bin/`, `cmd/`, `dev/`; every user-facing error is plain English and says how to fix
+`bin/`, `cmd/`, `dev/`, `addons/`; every user-facing error is plain English and says how to fix
 or retry it; failure classes are exactly `network download checksum apt_lock
 dpkg_interrupted dependency build disk_full unsupported user_skipped unknown`.
 

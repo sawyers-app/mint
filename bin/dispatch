@@ -46,6 +46,9 @@ _dispatch_version() {
   printf '%s\n' "$XX_VERSION"
 }
 
+# A command name defined twice (an add-on and the core, or two add-ons) is refused outright.
+xx_cmd_check "$XX_REPO_DIR" || exit 70
+
 _base="${0##*/}"
 if [ "$_base" != dispatch ] && [ "$_base" != "$XX_PREFIX" ]; then
   printf 'This launcher is named "%s", but the command is "%s <command>". Reinstall or update %s.\n\n' "$_base" "$XX_PREFIX" "$XX_NAME" >&2

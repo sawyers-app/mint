@@ -24,6 +24,7 @@ if ! { grep -qxF '<!-- easy-install:start -->' "$README" && grep -qxF '<!-- easy
   dev_die "$README needs the two marker lines <!-- easy-install:start --> and <!-- easy-install:end --> around the Easy Install list."
 fi
 cat_load "$DEV_CATALOG"
+xx_cmd_check "$DEV_ROOT" || exit 1
 
 title_for() {
   case "$1" in

@@ -1,5 +1,5 @@
 # Build tools for the four OpenTAK Server libraries that only exist as source code.
-# Installed (hash-checked) before requirements/opentakserver.txt, which is then built
+# Installed (hash-checked) before opentakserver.txt (this folder), which is then built
 # without downloading any other build tools.
 setuptools
 wheel

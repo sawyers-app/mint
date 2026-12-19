@@ -80,11 +80,12 @@ EOF
   [[ "$output" == *"Left out: your saved passwords (Winlink), the VARA licence key (VARA.ini/VARAFM.ini), Reticulum's identity and network passphrase (~/.reticulum), and QtTermTCP's settings with its host passwords (~/.config/G8BPQ). To include them"* ]]
 }
 
-@test "an add-on folder brings its catalog rows (after apps.sh) and its commands; others are ignored" {
+@test "a listed add-on brings its catalog rows (after apps.sh) and its commands" {
   core_copy
   demo_addon "$CORE"
-  mkdir -p "$CORE/addons/empty" "$CORE/addons/notes"
-  printf 'just notes\n' > "$CORE/addons/notes/README.md"
+  # This version's list names the add-ons it ships; the copy ships 'demo'.
+  sed -i 's/^XX_ADDONS=(.*)$/XX_ADDONS=(demo)/' "$CORE/lib/addons.sh"
+  XX_ADDONS=(demo)
   run addon_dirs "$CORE"
   [ "$output" = "$CORE/addons/demo" ]
   cat_load "$CORE/apps.sh"
@@ -103,12 +104,53 @@ EOF
   [[ "$output" == *"demo ran hello"* ]]
   run -0 xx_cmd_file "$CORE" demo
   [ "$output" = "$CORE/addons/demo/cmd/demo.sh" ]
-  # A core command of the same name wins.
-  cp "$CORE/addons/demo/cmd/demo.sh" "$CORE/addons/demo/cmd/doctor.sh"
-  run -0 xx_cmd_file "$CORE" doctor
-  [ "$output" = "$CORE/cmd/doctor.sh" ]
-  [ "$(xx_cmd_files "$CORE" | grep -c '/doctor\.sh$')" -eq 1 ]
   run -1 xx_cmd_file "$CORE" nonesuch
+}
+
+@test "a folder in addons/ that is not in XX_ADDONS is ignored (logged): no rows, no commands" {
+  core_copy
+  demo_addon "$CORE"
+  [ "${XX_ADDONS[*]}" = opentak ]
+  run -0 addon_dirs "$CORE"
+  [ -z "$output" ]
+  grep -q "Ignored $CORE/addons/demo: it is not one of the add-ons this version ships" "$XX_LOG_FILE"
+  cat_load "$CORE/apps.sh"
+  run -1 cat_get demoapp name
+  [ -z "${DEMO_DIR:-}" ]
+  run -1 xx_cmd_file "$CORE" demo
+  run -0 env XX_REPO_DIR="$CORE" "$CORE/bin/dispatch"
+  [[ "$output" != *"amrron demo"* ]]
+  run -2 env XX_REPO_DIR="$CORE" "$CORE/bin/dispatch" demo hello
+  [[ "$output" == *"Unknown command: demo"* ]]
+  # A stray folder may even reuse a shipped command name: it is never looked at.
+  cp "$CORE/addons/demo/cmd/demo.sh" "$CORE/addons/demo/cmd/doctor.sh"
+  run -0 xx_cmd_check "$CORE"
+}
+
+@test "a command name defined twice (add-on and core, or two add-ons) is refused" {
+  core_copy
+  demo_addon "$CORE"
+  mkdir -p "$CORE/addons/other/cmd"
+  cp "$CORE/addons/demo/cmd/demo.sh" "$CORE/addons/other/cmd/demo.sh"
+  sed -i 's/^XX_ADDONS=(.*)$/XX_ADDONS=(demo other)/' "$CORE/lib/addons.sh"
+  XX_ADDONS=(demo other)
+  run --separate-stderr xx_cmd_check "$CORE"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"defined twice: demo ($CORE/addons/demo/cmd/demo.sh and $CORE/addons/other/cmd/demo.sh)"* ]]
+  for a in "" "demo hello" "help" "doctor"; do
+    # shellcheck disable=SC2086  # $a is "word word" on purpose
+    run --separate-stderr env XX_REPO_DIR="$CORE" "$CORE/bin/dispatch" $a
+    [ "$status" -eq 70 ] || { echo "amrron $a: status $status"; return 1; }
+    [[ "$stderr" == *"defined twice"* ]]
+  done
+  # With the core: an add-on's doctor.sh.
+  rm -rf "$CORE/addons/other"
+  cp "$CORE/addons/demo/cmd/demo.sh" "$CORE/addons/demo/cmd/doctor.sh"
+  XX_ADDONS=(demo)
+  run --separate-stderr xx_cmd_check "$CORE"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"doctor ($CORE/cmd/doctor.sh and $CORE/addons/demo/cmd/doctor.sh)"* ]]
+  run -70 env XX_REPO_DIR="$CORE" "$CORE/bin/dispatch" doctor
 }
 
 @test "with the OpenTAK add-on, 'amrron' lists the same commands in the same order as before the move" {
