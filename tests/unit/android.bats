@@ -1340,3 +1340,88 @@ local_plugin() {
   [[ "$output" == *"Aurora Store"* ]]
   [[ "$output" == *"AmRRON"* ]]
 }
+
+# --- cleanup area 8: shared install offer, one adb install, one restore path ------------
+
+# offer_env: the libraries and cmd/android.sh sourced in-process, with run_install stubbed
+# (RUN_INSTALL_RC decides its answer; its arguments go to the stub log).
+offer_env() {
+  load_libs
+  source "$REPO_ROOT/cmd/android.sh"
+  xx_paths_init
+  log_init
+  run_install() { printf 'run_install %s\n' "$*" >> "$STUB_LOG"; return "${RUN_INSTALL_RC:-0}"; }
+}
+
+@test "a8: _android_offer_install yes -> installs the catalog ids; rc 0" {
+  offer_env
+  run -0 _android_offer_install "Install the thing?" "The thing" "Needed: thing" prep "pkg-a pkg-b" id-a id-b < <(printf 'y\n')
+  grep -qx 'run_install id-a id-b' "$STUB_LOG"
+  [[ "$output" != *"Fix:"* ]]
+}
+
+@test "a8: _android_offer_install yes but the install fails -> '<name> did not install' and the apt fix" {
+  offer_env
+  export RUN_INSTALL_RC=3
+  run -1 _android_offer_install "Install the thing?" "The thing" "Needed: thing" prep "pkg-a pkg-b" id-a < <(printf 'y\n')
+  [[ "$output" == *"The thing did not install (see above)."* ]]
+  [[ "$output" == *"Fix: Run: sudo apt install pkg-a pkg-b   then: amrron android --step prep"* ]]
+}
+
+@test "a8: _android_offer_install declined -> the refusal, the apt fix, nothing installed" {
+  offer_env
+  run -1 _android_offer_install "Install the thing?" "The thing" "Needed: thing" atak "apksigner" apksigner < <(printf 'n\n')
+  [[ "$output" == *"Needed: thing"* ]]
+  [[ "$output" == *"Fix: Run: sudo apt install apksigner   then: amrron android --step atak"* ]]
+  run -1 grep -q '^run_install' "$STUB_LOG"
+}
+
+@test "a8: prep with something missing, accepted, install fails -> the Android tools fix" {
+  export DPKG_STUB_INSTALLED="adb qrencode"
+  offer_env
+  export RUN_INSTALL_RC=3
+  run -1 _step_prep < <(printf 'y\n')
+  grep -qx 'run_install adb qrencode' "$STUB_LOG"
+  [[ "$output" == *"The Android tools did not install (see above)."* ]]
+  [[ "$output" == *"sudo apt install adb android-sdk-platform-tools-common qrencode   then: amrron android --step prep"* ]]
+}
+
+@test "a8: obtainium install failure is quiet about the adb line and logs adb's answer" {
+  moto_phone
+  export ADB_STUB_INSTALL_FAIL=1
+  run -1 android --step obtainium --files "$FILES" < /dev/null
+  [[ "$output" == *"Obtainium did not install on the phone."* ]]
+  [[ "$output" != *"did not install: "* ]]
+  grep -q 'install -r .*obtainium-1.7.6-arm64-v8a.apk (exit ' "$XDG_STATE_HOME"/amrron/logs/*.log
+}
+
+@test "a8: restore <pkg> switched off by hand (not recorded) -> pm enable, never install-existing" {
+  moto_phone
+  ready
+  printf 'com.huub.tiger\n' >> "$P/disabled"
+  run -0 android --restore com.huub.tiger
+  grep -q 'pm enable --user 0 com.huub.tiger' "$STUB_LOG"
+  run -1 grep -q 'install-existing' "$STUB_LOG"
+  run -1 grep -qx com.huub.tiger "$P/disabled"
+  grep -qx com.huub.tiger "$ST/keep.txt"
+}
+
+@test "a8: restore <pkg> already on and not recorded -> nothing sent to the phone, kept by name" {
+  moto_phone
+  ready
+  run -0 android --restore com.huub.tiger
+  run -1 grep -q 'pm enable' "$STUB_LOG"
+  run -1 grep -q 'install-existing' "$STUB_LOG"
+  grep -qx com.huub.tiger "$ST/keep.txt"
+}
+
+@test "a8: restore <pkg> recorded but gone from the phone -> pm enable fails, the row stays, exit 1" {
+  moto_phone
+  ready
+  run -0 android --step debloat < <(printf 'y\n')
+  grep -vx com.huub.tiger "$P/packages" > "$P/p2"; mv "$P/p2" "$P/packages"
+  run -1 android --restore com.huub.tiger
+  [[ "$output" == *"Could not restore com.huub.tiger"* ]]
+  run -1 grep -q 'install-existing' "$STUB_LOG"
+  grep -qP '^com\.huub\.tiger\t' "$ST/removed.tsv"
+}
