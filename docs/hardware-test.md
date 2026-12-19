@@ -494,6 +494,30 @@ Samsung A16 5G; any other phone counts as untested).
   FreeDV decodes with the radio interface's sound card.
 - [ ] CommStat One starts on a first install (welcome marquee, no old traffic).
 
+## 18. AmRRON PGP keys and OpenTAK Server
+
+- [ ] `gpg --list-keys 746B4CCADD91BC56B13CBEEC3BE272DAF3511842` (and the other two) lists
+  AmRRON's keys. Kleopatra (Flatpak) lists all three, with no "gpg-agent is older"
+  warning. PGPony's key list shows the three after installing PGPony.
+- [ ] `amrron setup --only opentakserver`, reboot. **Expect:**
+  `sudo systemctl status opentakserver eud_handler_ssl cot_parser mediamtx` all running
+  (MediaMTX crashed only under emulation); `eud_handler` is absent until `plain on`.
+  https://localhost loads; `amrron opentak password` logs in.
+- [ ] An Android phone with ATAK enrolls on port 8089 with a web-created user and shows its
+  position on the web map; iTAK too if possible.
+- [ ] `ss -ltn`: 1883 and 5672 on 127.0.0.1 only. Note whether noble's `epmd.socket` is
+  active (information only).
+- [ ] From a phone on the LAN: `mosquitto_sub -h <ip> -p 8883 --insecure -t '#'` with no
+  user is refused; Meshtastic or MQTT clients with an OpenTAK web user still log in on 8883.
+- [ ] `curl -sk -o /dev/null -w '%{http_code}' -X POST https://<ip>/api/rabbitmq/auth`
+  returns 403.
+- [ ] `amrron opentak plain on`, then `plain off`. **Expect:** afterwards
+  `ss -ltn | grep -E ':8080|:8088'` is empty (Pat's 127.0.0.1:8080 aside).
+- [ ] With ufw on and `amrron opentak firewall`: a phone still connects; `sudo ufw status`
+  shows 6 LAN rules (9 with plain on); `amrron doctor` shows the OpenTAK firewall line OK.
+- [ ] Remove OpenTAK Server (setup, untick). **Expect:** nginx's default page is back on
+  port 80 and `~/ots` still exists.
+
 ## Result
 
 | Section | Pass / fail | Notes |
@@ -515,5 +539,6 @@ Samsung A16 5G; any other phone counts as untested).
 | 15 Backup + SSH | | |
 | 16 Android | | |
 | 17 AmRRON catalog | | |
+| 18 PGP keys + OpenTAK | | |
 
 The spec's success test is passed when sections 1, 3, 4, 5, 7.1 and 7.2 pass on the FT-891 + Digirig.

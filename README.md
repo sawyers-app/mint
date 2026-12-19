@@ -127,7 +127,7 @@ overlay (Conky) is always installed and started with your desktop.
 - Kleopatra: Manage OpenPGP keys, and encrypt, sign and check files and email.
 - GPA: A simple window for managing your encryption keys (GnuPG).
 - GtkHash: Check a downloaded file's checksum to see that it was not changed or damaged.
-- AmRRON PGP key: Adds AmRRON Actual's public key to your keyring, so you can check that signed AmRRON traffic is genuine, even off-grid.
+- AmRRON PGP keys: Adds AmRRON's three public keys (AmRRON Actual, GA-SC Eastern Actual, Western Actual) to your keyring, so you can check that signed AmRRON traffic is genuine, even off-grid.
 - PGPony: Simple OpenPGP program for encrypting, signing and checking messages and files.
 - PFTE (Paranoia File and Text Encryption): Encrypt files and text with a password, for sending secure messages over radio.
 - Wireshark: Look at the network traffic on your computer, for troubleshooting and learning.
@@ -185,6 +185,7 @@ You only need `amrron setup` to start. Run `amrron help` any time for this list.
 | `amrron keys` | Optional keyboard setting: Caps Lock as a Hyper key (off unless you turn it on) |
 | `amrron log` | Show the log of your last install or update |
 | `amrron mode` | Switch the radio mode (Winlink, JS8Call, FT8, Tri-Mode, APRS...) and start what it needs |
+| `amrron opentak` | OpenTAK Server: show its login, open its firewall ports, plain ports on/off |
 | `amrron pat` | Pat Winlink helpers: add nearby gateways to Pat's connect list, open Pat to your network |
 | `amrron radio` | Set up your radio and interface (USB names, groups, app settings) |
 | `amrron restore` | Put settings back from a file made by backup |
@@ -319,6 +320,30 @@ tools stops gpsd from grabbing every USB serial port, so it leaves your radio al
 - **Key-only SSH.** If an SSH server is installed, `amrron harden` offers "key-only SSH
   login". It refuses until your key is set up, checks the new setting before using it,
   and `amrron harden --undo` turns passwords back on.
+- **AmRRON PGP keys.** AmRRON's three public keys ship with this installer, are checked
+  against their full fingerprints, and go into your keyring (Kleopatra, GPA) and into
+  PGPony when it is installed. The Western Actual key expires on 2027-06-18;
+  `amrron doctor` warns 90 days before.
+
+## OpenTAK Server
+
+Optional: `amrron setup --only opentakserver` sets up your own TAK server for ATAK
+(Android) and iTAK (iPhone/iPad). Phones on your network share positions, chat, photos
+and video with no internet needed.
+- **Log in.** The web page is https://<this computer's address> (accept the certificate
+  warning). `amrron opentak password` shows the login (`administrator`) and the random
+  password made at install, plus the random certificate password. Add a user per person.
+- **Phones.** In ATAK add a server: this computer's address, port 8089, SSL, "Enroll for
+  Client Certificate" with that person's user name and password.
+- **Old TAK apps** that cannot use certificates: `amrron opentak plain on` opens plain
+  ports 8088 and 8080, unencrypted and without login (it asks first);
+  `amrron opentak plain off` closes them. Pat also uses 8080 on this computer, so the two
+  clash while plain is on.
+- **Firewall.** Without the firewall the server is open to every network you join. Turn
+  it on with `amrron harden`, then `amrron opentak firewall` (local network only, IPv4).
+  `amrron doctor` checks this.
+- Removing it keeps `~/ots` (settings, certificates) and its database; the closing note
+  says how to delete them.
 
 ## Android phone
 

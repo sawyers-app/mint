@@ -248,4 +248,6 @@ dpkg_interrupted dependency build disk_full unsupported user_skipped unknown`.
 3. `docs/hardware-test.md` on a real Mint 22 machine.
 4. If the project moves, update the address in `install.sh` (`_INSTALL_REPO_URL`) and
    the README's install line.
-5. Tag `vX.Y.Z`: `install.sh` and `amrron update` use the newest such tag.
+5. AmRRON's PGP keys (`config/pgp-keys/`, fingerprints in apps.sh): when AmRRON renews
+   one (Western Actual expires 2027-06-18), replace the file and its pinned fingerprint.
+6. Tag `vX.Y.Z`: `install.sh` and `amrron update` use the newest such tag.
