@@ -32,3 +32,17 @@ setup() {
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
+
+@test "load_libs reads a one-line list too, and fails (loading nothing) on a name that is not a lib" {
+  local fake="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$fake/bin"
+  ln -s "$REPO_ROOT/lib" "$fake/lib"
+  printf '%s\n' 'for _lib in brand core; do source x; done' 'for f in a b; do' '  echo "$f"' 'done' > "$fake/bin/dispatch"
+  REPO_ROOT="$fake" load_libs
+  declare -F xx_paths_init
+  run -1 declare -F cat_load
+  printf '%s\n' 'for _lib in brand nosuch \' '            core; do' 'done' > "$fake/bin/dispatch"
+  REPO_ROOT="$fake" run load_libs
+  assert_failure
+  assert_output "load_libs: 'nosuch' in bin/dispatch's library list is not a file lib/nosuch.sh"
+}
