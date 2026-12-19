@@ -467,3 +467,12 @@ CAT
   [[ "$output" != *"STALE"* ]]
   [[ "$output" == *"✗ Hamlib"* ]]
 }
+
+@test "live display (M10): one app has no overall line" {
+  export XX_PROGRESS_TTY=1 XX_PROGRESS_TICK=0.05 XX_PROGRESS_COLS=80
+  a::install() { sleep 0.3; _ok_install a; }
+  run --separate-stderr run_install a
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Alpha 0:0"* ]]
+  [[ "$stderr" != *"Installing apps"* ]]
+}

@@ -560,3 +560,11 @@ ots_home() {
   [ "$(stat -c %a "$HOME/ots/config.yml")" = 600 ]
   [ "$(stat -c %a "$HOME/ots")" = 700 ]
 }
+
+@test "backup/restore: the long steps show they are working" {
+  run backup_create "$OUT" 0 0
+  [ "$status" -eq 0 ]
+  assert_output --partial "… Packing the backup"
+  run backup_restore "$OUT" 1
+  assert_output --partial "… Restoring your files"
+}

@@ -433,6 +433,7 @@ dispatch() { "$XX_REPO_DIR/bin/dispatch" "$@"; }
 @test "update: the NEW code runs the post-update step (re-exec)" {
   make_origin
   run -0 dispatch update
+  [[ "$output" == *"… Checking for new versions"* ]]
   [[ "$output" == *"Updated"* ]]
   [[ "$output" == *"v0.1.0"* ]] && [[ "$output" == *"v0.2.0"* ]]
 }

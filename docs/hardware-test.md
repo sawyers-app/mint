@@ -48,12 +48,13 @@ your callsign) for every transmitting step, with the power at the lowest setting
   "Updating Linux Mint 0:42  - checking for updates", then a bar with a percent:
   "… [####------]   40%  downloading file 85 of 212", then "… installed 96 of 212 — now:
   setting up libfoo" (a later pass says "pass 2 of 3:"), then "Linux Mint is up to date."
-  Resize the terminal narrow (40 columns): the line still fits on one row.; `amrron log` shows `mintupdate-cli upgrade
+  Resize the terminal narrow (40 columns): the line still fits on one row. `amrron log` shows `mintupdate-cli upgrade
   --refresh-cache --yes --keep-configuration` (often twice: when Mint's updater has an
   update itself, it installs only that first) and the packages it installed; Update
   Manager afterwards shows no waiting updates. If some remain, setup says "N updates are
   still waiting — finish them in Update Manager" and carries on.
-- [ ] Optional: press Ctrl+C during the update.  **Expect:** "The update was stopped
+- [ ] Optional: press Ctrl+C during the update.  **Expect:** "Stopping after the current
+  package… (this can take a minute)" (apt is never cut off mid-package), then "The update was stopped
   part-way. Don't turn the computer off; run `amrron setup --upgrade` (it will offer to
   repair the package system)." and exit; running that command offers the repair if needed.
 - [ ] If a kernel update came in.  **Expect:** "Linux Mint needs a restart to finish

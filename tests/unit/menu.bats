@@ -231,6 +231,8 @@ _block() { tr -d '\n' < "$MENU" | grep -o "<Menu>[[:space:]]*<Name>$1</Name>.*" 
 # --- wiring into amrron setup ----------------------------------------------------------
 
 _load_setup() {
+  source "$REPO_ROOT/lib/preflight.sh"
+  source "$REPO_ROOT/lib/runner.sh"   # setup --remove holds sudo (run_sudo_hold), as bin/dispatch loads it
   source "$REPO_ROOT/lib/identity.sh"
   source "$REPO_ROOT/lib/template.sh"
   source "$REPO_ROOT/lib/updatecheck.sh"

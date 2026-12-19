@@ -1438,3 +1438,53 @@ F
   [ "$status" -eq 0 ]
   [[ "$output" == *"Using version v26.12.18.2."* ]]
 }
+
+# ---------------------------------------------------------------- fix round 1
+
+@test "upgrade fix (I1): Ctrl+C lets apt finish what it is doing; its output still reaches the log" {
+  have_user
+  installed conky gum
+  export TMPDIR="$BATS_TEST_TMPDIR/tmp"
+  mkdir -p "$TMPDIR" "$BATS_TEST_TMPDIR/bin"
+  # apt-like: Ctrl+C reaches the whole group; apt finishes the package, still writing, then exits by itself
+  cat > "$BATS_TEST_TMPDIR/bin/mintupdate-cli" <<'F'
+#!/bin/bash
+printf 'mintupdate-cli %s\n' "$*" >> "$STUB_LOG"
+[ "${1:-}" != list ] || { printf '%-15s %-45s %s\n' package pkg9 1.1; exit 0; }
+[ "${1:-}" = upgrade ] || exit 0
+trap 'echo "stub got INT" >> "$STUB_LOG"' INT
+echo 'Setting up pkg1 (1) ...'
+kill -INT 0
+for i in 1 2 3 4 5 6 7 8; do echo "late line $i"; sleep 0.2; done
+echo "stub finished on its own" >> "$STUB_LOG"
+exit 0
+F
+  chmod +x "$BATS_TEST_TMPDIR/bin/mintupdate-cli"
+  # updates still waiting after this pass: a second pass must not start after Ctrl+C
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run timeout 60 setsid -w "$REPO_ROOT/bin/dispatch" setup --upgrade --yes
+  [ "$status" -eq 130 ]
+  [ "$(grep -c '^mintupdate-cli upgrade' "$STUB_LOG")" -eq 1 ]
+  [[ "$output" == *"Stopping after the current package… (this can take a minute)"* ]]
+  [[ "$output" == *"The update was stopped part-way"* ]]
+  grep -qx 'stub got INT' "$STUB_LOG"
+  grep -qx 'stub finished on its own' "$STUB_LOG"
+  grep -qx 'late line 8' "$XDG_STATE_HOME/amrron/logs/latest.log"
+}
+
+@test "restart fix (M4): Ctrl+C during the installs still says to restart" {
+  have_user
+  installed conky gum
+  : > "$XX_REBOOT_REQUIRED_FILE"
+  printf '%s\n' 'wsjtx::install() { kill -INT $$; sleep 5; }' >> "$XX_CATALOG"
+  run timeout 60 setsid -w "$REPO_ROOT/bin/dispatch" setup --only wsjtx --yes --upgrade
+  [ "$status" -eq 130 ]
+  [[ "$output" == *"$REBOOT_LATER"* ]]
+}
+
+@test "remove fix (M1): the password is asked before the live line starts" {
+  have_user
+  installed conky gum wsjtx
+  run amrron setup --remove wsjtx --yes
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^sudo -v' "$STUB_LOG")" -ge 2 ]
+}

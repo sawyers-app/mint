@@ -349,55 +349,102 @@ _ui_cols() {
   printf '%s\n' "$c"
 }
 
-# ui_progress [--head <pct> <title> <detail>] [--label <text>] [--grace <secs>]
-#             <title> <state-fn> <state-arg> <cmd…>
+# ui_progress [--head <pct> <title> <detail>] [--label <text>] [--grace <secs>|wait]
+#             [--stopping <text>] [--quiet] <title> <state-fn> <state-arg> <cmd…>
 # Run cmd (program or shell function) as a background job and show how far it has got
-# until it exits; return its exit code (a ✗ "<title> (exit N)" line follows a failure).
+# until it exits; return its exit code (a ✗ "<title> (exit N)" line follows a failure,
+# unless --quiet: for callers that report their own failures).
 # Every tick (XX_PROGRESS_TICK, 0.5 s) `<state-fn> <state-arg>` prints
 # "<pct><TAB><detail>" (pct empty = no total known: an activity mark instead of a bar).
-# On a terminal (stderr; XX_PROGRESS_TTY=1/0 overrides) a line "<label> <elapsed> …"
-# is redrawn in place, fitted to the width, below the --head line if given (e.g. the
-# overall "Installing apps" bar), and both are cleared at the end. Otherwise the title
-# is printed once ("… <title>"), then a plain line every XX_PROGRESS_EVERY seconds (30)
+# On a terminal (stderr is one and TERM is not "dumb"; XX_PROGRESS_TTY=1/0 overrides
+# both) a line "<label> <elapsed> …" is redrawn in place, fitted to the width,
+# below the --head line if given (e.g. the overall "Installing apps" bar), and both are
+# cleared at the end (also when TERM or HUP ends the shell). Otherwise the title is
+# printed once ("… <title>"), then a plain line every XX_PROGRESS_EVERY seconds (30)
 # when the state has changed. The caller sends the job's output somewhere (the log):
 # only this function draws. Gum is not used (it has no progress bar): the same look
-# with either backend. The runner's saved terminal fds are closed in the job.
+# with either backend. The job has no keyboard: its stdin is /dev/null (bash gives a
+# background job that), as in the runner's jobs. The runner's saved terminal fds are
+# closed in it. Inside another ui_progress job (an install step that downloads, …)
+# nothing is drawn: cmd just runs.
 # Ctrl+C: the job (which gets the terminal's SIGINT too) is given --grace seconds
-# (XX_PROGRESS_GRACE, default 5) to stop, then stopped with ui_kill_tree; then the
-# caller's INT trap runs (or the default) and 130 is returned.
+# (XX_PROGRESS_GRACE, default 5) to stop, then stopped with ui_kill_tree; with
+# "--grace wait" it is never stopped (apt must finish the package it is on): the
+# --stopping text is shown and the job is waited for. Then the caller's INT trap runs
+# (or the default) and 130 is returned. A caller that ignores Ctrl+C (trap '' INT)
+# keeps ignoring it, in the job too.
 _UI_PROG_INT=0
+_UI_PROG_TTY=0 _UI_PROG_HEAD=0 _UI_PROG_DRAWN=0
 _ui_progress_on_int() { trap '' INT; _UI_PROG_INT=1; }
+_ui_progress_on_sig() { # <signal> <saved trap>: wipe the live line, then die of the signal as before
+  _ui_progress_clear "$_UI_PROG_TTY" "$_UI_PROG_HEAD" "$_UI_PROG_DRAWN"
+  trap - "$1"
+  [ -z "$2" ] || eval "$2"
+  kill -s "$1" $$
+}
+# _ui_progress_job <ignore:0|1> <cmd…>: the job's own subshell: Ctrl+C at its default
+# (unless the caller ignores it) and marked, so a ui_progress inside draws nothing.
+_ui_progress_job() {
+  [ "$1" = 1 ] || trap - INT QUIT
+  export _UI_PROGRESS_ACTIVE=1 _UI_PROGRESS_STOP="$2"
+  shift 2
+  "$@"
+}
+
+# ui_stop_requested: inside a ui_progress job, 0 once Ctrl+C was pressed: a job that may
+# not be cut off (the Linux Mint update) checks it between its steps and stops there.
+ui_stop_requested() { [ -n "${_UI_PROGRESS_STOP:-}" ] && [ -e "$_UI_PROGRESS_STOP" ]; }
+
 ui_progress() {
-  local hpct="" htitle="" hdetail="" head=0 label="" grace="${XX_PROGRESS_GRACE:-5}"
+  local hpct="" htitle="" hdetail="" head=0 label="" grace="${XX_PROGRESS_GRACE:-5}" stopping="" quiet=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --head) hpct="$2"; htitle="$3"; hdetail="$4"; head=1; shift 4 ;;
       --label) label="$2"; shift 2 ;;
       --grace) grace="$2"; shift 2 ;;
+      --stopping) stopping="$2"; shift 2 ;;
+      --quiet) quiet=1; shift ;;
       *) break ;;
     esac
   done
   local title="$1" sfn="$2" sarg="$3" rc=0 pid tty=0 start="$SECONDS" tick="${XX_PROGRESS_TICK:-0.5}"
-  local every="${XX_PROGRESS_EVERY:-30}" st pct detail el n=0 cols drawn=0 frame hl
-  local shown="" last="$SECONDS" marks='-\|/' saved_trap
+  local every="${XX_PROGRESS_EVERY:-30}" st pct detail el n=0 cols frame hl ignore=0
+  local shown="" last="$SECONDS" marks='-\|/' saved_trap saved_term saved_hup stopf
   shift 3
+  if [ -n "${_UI_PROGRESS_ACTIVE:-}" ]; then
+    "$@" || rc=$?
+    return "$rc"
+  fi
   [ -n "$label" ] || label="$title"
   case "$every" in ''|*[!0-9]*) every=30 ;; esac
-  case "$grace" in ''|*[!0-9]*) grace=5 ;; esac
-  if [ "${XX_PROGRESS_TTY:-}" = 1 ] || { [ "${XX_PROGRESS_TTY:-}" != 0 ] && [ -t 2 ]; }; then tty=1; fi
+  case "$grace" in wait) ;; ''|*[!0-9]*) grace=5 ;; esac
+  if [ "${XX_PROGRESS_TTY:-}" = 1 ] || { [ "${XX_PROGRESS_TTY:-}" != 0 ] && [ -t 2 ] && [ "${TERM:-}" != dumb ]; }; then
+    tty=1
+  fi
   [ "$tty" = 1 ] || printf '… %s\n' "$title" >&2
   _ui_sgr 2
+  # Made on Ctrl+C, for ui_stop_requested in the job.
+  stopf="${TMPDIR:-/tmp}/${XX_PREFIX:-xx}-stop.$$.$RANDOM"
+  saved_trap="$(trap -p INT)"
+  [ "$saved_trap" != "trap -- '' SIGINT" ] || ignore=1
   # A function or subshell job keeps SIGINT (only simple async commands ignore it), so
-  # Ctrl+C on the terminal reaches it just as it would a foreground command.
+  # Ctrl+C on the terminal reaches it just as it would a foreground command; a caller's
+  # trap '' INT is inherited instead.
   if [ -n "${_RUNNER_OUT:-}" ] && [ -n "${_RUNNER_ERR:-}" ]; then
-    ( trap - INT QUIT; "$@" ) {_RUNNER_OUT}>&- {_RUNNER_ERR}>&- &
+    ( _ui_progress_job "$ignore" "$stopf" "$@" ) {_RUNNER_OUT}>&- {_RUNNER_ERR}>&- &
   else
-    ( trap - INT QUIT; "$@" ) &
+    ( _ui_progress_job "$ignore" "$stopf" "$@" ) &
   fi
   pid=$!
-  saved_trap="$(trap -p INT)"
-  _UI_PROG_INT=0
-  trap _ui_progress_on_int INT
+  _UI_PROG_INT=0 _UI_PROG_TTY="$tty" _UI_PROG_HEAD="$head" _UI_PROG_DRAWN=0
+  [ "$ignore" = 1 ] || trap _ui_progress_on_int INT
+  if [ "$tty" = 1 ]; then
+    saved_term="$(trap -p TERM)"; saved_hup="$(trap -p HUP)"
+    # shellcheck disable=SC2064  # the saved traps are fixed now, on purpose
+    trap "_ui_progress_on_sig TERM $(printf '%q' "$saved_term")" TERM
+    # shellcheck disable=SC2064
+    trap "_ui_progress_on_sig HUP $(printf '%q' "$saved_hup")" HUP
+  fi
   while [ "$_UI_PROG_INT" = 0 ] && kill -0 "$pid" 2>/dev/null; do
     st="$("$sfn" "$sarg" 2>/dev/null)" || st=""
     pct=""; detail="$st"
@@ -410,12 +457,12 @@ ui_progress() {
       if [ "$head" = 1 ]; then
         hl="$(ui_progress_line "$cols" "$htitle" "" "$hpct" "$hdetail")"
         [ -z "$_ui_pre" ] || [ -z "$hpct" ] || [[ "$hl" != *"  ["*"]"* ]] || hl="$(_ui_color_bar "$hl")"
-        [ "$drawn" = 0 ] || printf '\033[1A' >&2
+        [ "$_UI_PROG_DRAWN" = 0 ] || printf '\033[1A' >&2
         printf '\r%s\033[K\n%s\033[K' "$hl" "$frame" >&2
       else
         printf '\r%s\033[K' "$frame" >&2
       fi
-      drawn=1
+      _UI_PROG_DRAWN=1
     elif [ -n "$st" ] && [ "$st" != "$shown" ] && [ $((SECONDS - last)) -ge "$every" ]; then
       if [ -n "$pct" ]; then
         printf '  %s  %3d%%  %s\n' "$el" "$pct" "$detail" >&2
@@ -427,22 +474,37 @@ ui_progress() {
     n=$((n + 1))
     sleep "$tick"
   done
-  _ui_progress_clear "$tty" "$head" "$drawn"
+  _ui_progress_clear "$tty" "$head" "$_UI_PROG_DRAWN"
+  _UI_PROG_DRAWN=0
+  if [ "$tty" = 1 ]; then
+    trap - TERM HUP
+    [ -z "$saved_term" ] || eval "$saved_term"
+    [ -z "$saved_hup" ] || eval "$saved_hup"
+  fi
   if [ "$_UI_PROG_INT" = 1 ]; then
-    n=0
-    while kill -0 "$pid" 2>/dev/null && [ "$n" -lt $((grace * 10)) ]; do sleep 0.1; n=$((n + 1)); done
-    ! kill -0 "$pid" 2>/dev/null || ui_kill_tree "$pid"
-    wait "$pid" || rc=$?  # reap the stopped job; its status is irrelevant here
+    : > "$stopf" || log_warn "Could not write $stopf; the job may go on to its next step."
+    if [ "$grace" = wait ]; then
+      [ -z "$stopping" ] || printf '%s\n' "$stopping" >&2
+      while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+    else
+      n=0
+      while kill -0 "$pid" 2>/dev/null && [ "$n" -lt $((grace * 10)) ]; do sleep 0.1; n=$((n + 1)); done
+      ! kill -0 "$pid" 2>/dev/null || ui_kill_tree "$pid"
+    fi
+    wait "$pid" || rc=$?  # reap the job; after Ctrl+C its status is irrelevant here
+    rm -f "$stopf" || log_warn "Could not delete $stopf."
     trap - INT
     [ -z "$saved_trap" ] || eval "$saved_trap"
     kill -INT $$
     ui_fail "$title (interrupted)"
     return 130
   fi
-  trap - INT
-  [ -z "$saved_trap" ] || eval "$saved_trap"
+  if [ "$ignore" = 0 ]; then
+    trap - INT
+    [ -z "$saved_trap" ] || eval "$saved_trap"
+  fi
   wait "$pid" || rc=$?
-  [ "$rc" -eq 0 ] || ui_fail "$title (exit $rc)"
+  [ "$rc" -eq 0 ] || [ "$quiet" = 1 ] || ui_fail "$title (exit $rc)"
   return "$rc"
 }
 

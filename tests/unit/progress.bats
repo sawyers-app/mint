@@ -163,9 +163,14 @@ state() { upgrade_progress_state "$P"; }
 
 @test "state: apt's dlstatus lines give the download percent" {
   feed '@pass 1 3' '212 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.' \
-    'dlstatus:3:7.0296:Retrieving file 3 of 210' 'Get:3 http://x pkg3'
+    'dlstatus:3:7.0296:Retrieving file 3 of 210'
   run -0 state
   [ "$output" = $'7\tdownloading file 3 of 210' ]
+  # apt downloads in parallel: its "file N" lags (seen in a real run), the Get: count does not
+  feed 'Get:3 http://x pkg3' 'Get:4 http://x pkg4' 'dlstatus:5:32.0:Retrieving file 5 of 210' \
+    'Get:96 http://x pkg96'
+  run -0 state
+  [ "$output" = $'32\tdownloading 96 of 212 packages' ]
 }
 
 @test "state: apt's pmstatus lines give the install percent and what it is doing now" {
@@ -454,7 +459,7 @@ start_app() { OFF="$(wc -c < "$XX_LOG_FILE")"; }
   [ "$output" = $'\tcompiling: 4 files done · g++ -DHAVE_CONFIG_H -I. -O2 -c -o flmsg.o flmsg.cxx' ]
   logline '  CXXLD    rigctl'
   run -0 app_state
-  [ "$output" = $'\tlinking · CXXLD rigctl' ]
+  [ "$output" = $'\tcompiling: 4 files done · CXXLD rigctl' ]
   logline 'libtool: install: /usr/bin/install -c rigctl /stage/bin/rigctl'
   run -0 app_state
   [ "$output" = $'\tinstalling files · libtool: install: /usr/bin/install -c rigctl /stage/bin/rigctl' ]
@@ -470,7 +475,7 @@ start_app() { OFF="$(wc -c < "$XX_LOG_FILE")"; }
   [ "$output" = $'45\tcompiling: 2 files done · [ 45%] Building CXX object CMakeFiles/js8.dir/b.cpp.o' ]
   logline '[ 99%] Linking CXX executable js8call'
   run -0 app_state
-  [ "$output" = $'99\tlinking · [ 99%] Linking CXX executable js8call' ]
+  [ "$output" = $'99\tcompiling: 2 files done · [ 99%] Linking CXX executable js8call' ]
 }
 
 @test "app: pipx and Flathub say what they are doing; anything else shows the last line" {
@@ -489,4 +494,136 @@ start_app() { OFF="$(wc -c < "$XX_LOG_FILE")"; }
   start_app
   run -0 app_state
   [ "$output" = $'\tworking' ]
+}
+
+# ---------------------------------------------------------------- fix round 1
+
+@test "app (M5): after a fresh download the next step shows, not a stale 'downloading'" {
+  start_app
+  logline '12:00:00 [INFO] Downloading https://example.test/flmsg-4.0.24.tar.gz'
+  run -0 app_state
+  [ "$output" = $'\tDownloading https://example.test/flmsg-4.0.24.tar.gz' ]   # no .part yet
+  logline '12:00:05 [CMD] tar -xf /c/flmsg-4.0.24.tar.gz -C /c/src.extract'
+  run -0 app_state
+  [ "$output" = $'\trunning: tar -xf /c/flmsg-4.0.24.tar.gz -C /c/src.extract' ]
+}
+
+@test "app (M6): make -j link lines do not flip the label; V=1 libtool lines count once; paths with install are not installing" {
+  start_app
+  logline 'checking for gcc... gcc' "make[1]: Entering directory '/b/src/install-helpers'" '  CC       a.lo' '  CCLD     liba.la' '  CC       b.lo'
+  run -0 app_state
+  [ "$output" = $'\tcompiling: 2 files done · CC b.lo' ]
+  logline '  CCLD     libb.la'
+  run -0 app_state
+  [ "$output" = $'\tcompiling: 2 files done · CCLD libb.la' ]
+  start_app
+  logline '/bin/bash ../libtool --tag=CC --mode=compile gcc -O2 -c -o rig.lo rig.c' \
+    'libtool: compile: gcc -O2 -c rig.c -fPIC -DPIC -o .libs/rig.o' \
+    'libtool: compile: gcc -O2 -c rig.c -o rig.o >/dev/null 2>&1' \
+    'gcc -O2 -c -o tune.o tune.c'
+  run -0 app_state
+  [[ "$output" == $'\tcompiling: 2 files done · '* ]]
+  logline 'Making install in src'
+  run -0 app_state
+  [[ "$output" == $'\tinstalling files · Making install in src' ]]
+}
+
+@test "app (M8): a long build keeps its count past the read cap, read a bit at a time" {
+  export _RUNNER_DIR="$P"
+  start_app
+  local i
+  for i in $(seq 1 50); do logline "  CC       f$i.lo"; done
+  run -0 app_state
+  [ "$output" = $'\tcompiling: 50 files done · CC f50.lo' ]
+  # 400 kB of compiler warnings: more than the 256 kB read cap
+  awk 'BEGIN { for (i = 0; i < 4000; i++) printf "warning: something long %0100d\n", i }' >> "$XX_LOG_FILE"
+  run -0 app_state
+  for i in $(seq 51 60); do logline "  CC       f$i.lo"; done
+  run -0 app_state
+  [ "$output" = $'\tcompiling: 60 files done · CC f60.lo' ]
+}
+
+@test "driver (M3): a caller that ignores Ctrl+C keeps ignoring it" {
+  cat > "$P/ign.sh" <<'S'
+source "$REPO_ROOT/lib/brand.sh"; source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/ui.sh"
+trap '' INT
+job() { kill -INT 0; sleep 0.5; echo "job survived"; }
+quiet() { :; }
+ui_progress "Busy" quiet "" job
+echo "rc=$?"
+S
+  XX_PROGRESS_TTY=0 XX_PROGRESS_TICK=0.05 run timeout 20 setsid -w bash "$P/ign.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"job survived"*"rc=0"* ]]
+}
+
+@test "driver (I1): --grace wait never stops the job; it says so and waits for it" {
+  cat > "$P/wait.sh" <<'S'
+source "$REPO_ROOT/lib/brand.sh"; source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/ui.sh"
+trap 'echo "caller trap ran"; exit 130' INT
+job() { trap 'echo "job got INT" >> "$P/job"' INT; kill -INT 0; sleep 2; echo "job finished on its own" >> "$P/job"; }
+quiet() { :; }
+ui_progress --grace wait --stopping "Stopping after the current package… (this can take a minute)" "Updating" quiet "" job
+S
+  P="$P" XX_PROGRESS_TTY=0 XX_PROGRESS_TICK=0.05 run timeout 30 setsid -w bash "$P/wait.sh"
+  [ "$status" -eq 130 ]
+  [[ "$output" == *"Stopping after the current package… (this can take a minute)"*"caller trap ran"* ]]
+  grep -qx "job finished on its own" "$P/job"
+}
+
+@test "driver (M9): on a real terminal TERM=dumb gets plain lines, no escape codes" {
+  cat > "$P/pty.sh" <<'S'
+source "$REPO_ROOT/lib/brand.sh"; source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/ui.sh"
+job() { sleep 0.4; }
+st() { printf '\tworking\n'; }
+ui_progress "Busy" st "" job
+S
+  unset XX_PROGRESS_TTY
+  export XX_PROGRESS_TICK=0.05 XX_PROGRESS_EVERY=0 XX_PROGRESS_COLS=80
+  TERM=dumb run script -qec "bash $P/pty.sh" /dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"… Busy"* ]]
+  [[ "$output" != *$'\033'* ]]
+  TERM=xterm run script -qec "bash $P/pty.sh" /dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'\r'"Busy 0:0"* ]]
+}
+
+@test "driver (M9): killed with TERM, the live line is wiped first" {
+  cat > "$P/term.sh" <<'S'
+source "$REPO_ROOT/lib/brand.sh"; source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/ui.sh"
+job() { sleep 0.4; kill -TERM $$; sleep 5; }
+st() { printf '\tworking\n'; }
+ui_progress "Busy" st "" job
+echo "not reached"
+S
+  XX_PROGRESS_TTY=1 XX_PROGRESS_TICK=0.05 run --separate-stderr timeout 20 bash "$P/term.sh"
+  [ "$status" -eq 143 ]
+  [[ "$stderr" == *$'\r\033[K' ]]
+  [[ "$output" != *"not reached"* ]]
+}
+
+@test "nested: a ui_spin inside a ui_progress job draws nothing of its own" {
+  inner() { ui_spin "Inner step" sleep 0.3; }
+  export XX_PROGRESS_TTY=1 XX_PROGRESS_TICK=0.05 XX_PROGRESS_COLS=80
+  run --separate-stderr ui_progress "Outer" read_state "$P/st" inner
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Outer"* ]]
+  [[ "$stderr" != *"Inner step"* ]]
+}
+
+@test "download: dl_fetch shows a live line outside an install job, quietly reports nothing extra on failure" {
+  export XX_PROGRESS_TTY=1 XX_PROGRESS_TICK=0.05 XX_PROGRESS_COLS=80
+  local sha
+  sha="$(sha256sum "$REPO_ROOT/tests/fixtures/hello-1.0.tar.gz" | cut -d' ' -f1)"
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/bash\nsleep 0.4\nexec "%s/tests/stubs/curl" "$@"\n' "$REPO_ROOT" > "$BATS_TEST_TMPDIR/bin/curl"
+  chmod +x "$BATS_TEST_TMPDIR/bin/curl"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run --separate-stderr dl_fetch https://example.test/hello-1.0.tar.gz "$sha"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$XX_CACHE_DIR/downloads/hello-1.0.tar.gz" ]
+  [[ "$stderr" == *$'\r'"Downloading hello-1.0.tar.gz 0:0"* ]]
+  CURL_STUB_RC=7 run --separate-stderr dl_fetch https://example.test/other.tar.gz float
+  [ "$status" -ne 0 ]
+  [[ "$stderr" != *"✗ Downloading"* ]]
 }

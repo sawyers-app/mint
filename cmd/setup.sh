@@ -467,7 +467,9 @@ _setup_upgrade_run() {
   saved_trap="$(trap -p INT)"
   trap _setup_upgrade_on_int INT
   # The live progress line reads apt's progress from $tmp/feed (lib/upgrade.sh).
-  ui_progress "Updating Linux Mint" upgrade_progress_state "$tmp" run_logged _setup_upgrade_job "$tmp" || rc=$?
+  # Ctrl+C: apt is never cut off; it stops after the package it is on (--grace wait).
+  ui_progress --grace wait --stopping "Stopping after the current package… (this can take a minute)" \
+    "Updating Linux Mint" upgrade_progress_state "$tmp" run_logged _setup_upgrade_job "$tmp" || rc=$?
   trap - INT
   [ -z "$saved_trap" ] || eval "$saved_trap"
   exec {_SETUP_UPG_OUT}>&- {_SETUP_UPG_ERR}>&-
@@ -500,9 +502,19 @@ _setup_upgrade_run() {
   fi
   if upgrade_reboot_needed; then
     _SETUP_RESTART=1
+    # Should the run end early (Ctrl+C during the installs exits 130), still say it.
+    trap _setup_restart_on_exit EXIT
     ui_note "Linux Mint needs a restart to finish updating; you will be asked at the end, after your apps are installed."
   fi
   return 0
+}
+
+# _setup_restart_on_exit: the EXIT trap while a restart is pending: a run that ends
+# before _setup_restart_at_end (Ctrl+C) still says to restart.
+_setup_restart_on_exit() {
+  [ "$_SETUP_RESTART" = 1 ] || return 0
+  _SETUP_RESTART=0
+  ui_note "Restart the computer when you can to finish the updates."
 }
 
 # _setup_restart_at_end: the restart an update in this run needs, offered once everything
@@ -581,8 +593,10 @@ _setup_remove() {
   local id name rc=0 tmp line why
   _setup_remove_check "$@" || return 1
   log_mark_latest
+  # Removing may need sudo: ask now, before the live line would draw over the prompt.
+  run_sudo_hold || return 3
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/${XX_PREFIX}-remove.XXXXXX")" \
-    || { ui_fail "Could not create a temporary folder, so nothing was removed. Check free disk space and retry."; return 3; }
+    || { run_sudo_release; ui_fail "Could not create a temporary folder, so nothing was removed. Check free disk space and retry."; return 3; }
   for id in "$@"; do
     name="$(_setup_name "$id")"
     if ! _setup_installed "$id"; then
@@ -611,6 +625,7 @@ _setup_remove() {
     fi
   done
   rm -rf "$tmp" || log_warn "Could not delete the temporary folder $tmp."
+  run_sudo_release
   menu_refresh
   _setup_desktop_prune
   return "$rc"

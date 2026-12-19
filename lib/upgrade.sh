@@ -72,7 +72,8 @@ _upgrade_feed() { [ -z "${XX_UPGRADE_PROGRESS:-}" ] || printf '%s\n' "$*" >> "$X
 
 # _upgrade_split <feed>: stdin to the log, apt's status lines to <feed> instead, and the
 # progress lines to both. It reads to the end whatever happens: if it stopped early, the
-# update writing into it would be killed (SIGPIPE).
+# update writing into it would be killed (SIGPIPE). So it ignores Ctrl+C from the moment
+# it starts (_upgrade_logged); apt gets the terminal's SIGINT and stops by itself.
 _upgrade_split() {
   local line
   while IFS= read -r line || [ -n "$line" ]; do
@@ -97,12 +98,20 @@ _upgrade_logged() {
     return
   fi
   _log_write CMD "$*"
-  # PIPESTATUS in both branches: right with and without pipefail, and errexit-safe.
-  if "$@" 2>&1 | _upgrade_split "$XX_UPGRADE_PROGRESS/feed"; then
+  # The splitter must already ignore Ctrl+C when it starts (a trap inside it could come
+  # too late), so INT is ignored around the pipeline and set back to the default for the
+  # command: apt must still get it. PIPESTATUS in both branches: right with and without
+  # pipefail, and errexit-safe.
+  local saved_int
+  saved_int="$(trap -p INT)"
+  trap '' INT
+  if { trap - INT; "$@"; } 2>&1 | _upgrade_split "$XX_UPGRADE_PROGRESS/feed"; then
     st=("${PIPESTATUS[@]}")
   else
     st=("${PIPESTATUS[@]}")
   fi
+  trap - INT
+  [ -z "$saved_int" ] || eval "$saved_int"
   [ "${st[1]:-0}" -eq 0 ] || log_warn "Some of the update's output could not be saved (exit ${st[1]})."
   return "${st[0]:-1}"
 }
@@ -195,6 +204,11 @@ upgrade_system() {
   fi
   [ "$tool" != mint ] || _upgrade_status_env
   while :; do
+    # Ctrl+C: apt has finished the package it was on; start nothing new.
+    if declare -F ui_stop_requested >/dev/null && ui_stop_requested; then
+      method_fail unknown "The update was stopped (Ctrl+C)."
+      return 1
+    fi
     _upgrade_feed "@pass $pass $_UPGRADE_MAX_PASSES"
     if [ "$tool" = mint ]; then _upgrade_mint || return 1; else _upgrade_apt || return 1; fi
     # An update that stopped half-way leaves dpkg unfinished: say so, not "up to date".
@@ -270,7 +284,8 @@ upgrade_progress_state() {
       if (total < 0) { print "\t" pre "checking for updates"; exit }
       if (total == 0) { print "\t" pre "no updates to install"; exit }
       if (pm < 0 && unp == 0 && set == 0) {
-        if (dl >= 0) printf "%d\t%sdownloading %s\n", dl, pre, (dlmsg != "" ? dlmsg : gets " of " total " packages")
+          # apt downloads in parallel, so its "file N of M" lags; the Get: count does not.
+        if (dl >= 0) printf "%d\t%sdownloading %s\n", dl, pre, (gets > 0 ? gets " of " total " packages" : (dlmsg != "" ? dlmsg : "packages"))
         else if (gets > 0) printf "%d\t%sdownloading %d of %d packages\n", gets * 100 / total, pre, gets, total
         else printf "\t%sgetting ready to install %d packages\n", pre, total
         exit
