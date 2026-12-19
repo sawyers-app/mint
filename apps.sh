@@ -1187,17 +1187,14 @@ _GETARDOPLIST_URL="https://gist.githubusercontent.com/km4ack/2b5db90724cab67ed50
 _GETARDOPLIST_SHA=c31cb6e71d1922ec7a080d61c3e01109d4e19be3ffc456202c152f5b4cd55ea8
 
 findardop::install() {
-  local helper rc=0
+  local own
   _m_fetch findardop || return 1
-  helper="$(dl_fetch "$_GETARDOPLIST_URL" "$_GETARDOPLIST_SHA")" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    method_fail "$(dl_class_for_rc "$rc" || echo unknown)" "Could not get getardoplist (download step failed, code $rc). Check your internet connection and run the installer again."
-    return 1
-  fi
-  _apps_install_bin findardop "$_M_FILE" findardop || return 1
-  _apps_install_bin findardop "$helper" getardoplist || return 1
-  _findardop_vara "$_M_FILE" findvara || return 1
-  _findardop_vara "$helper" getvaralist
+  own="$_M_FILE"
+  fetch_pinned getardoplist "$_GETARDOPLIST_URL" "$_GETARDOPLIST_SHA" || return 1
+  _apps_install_bin findardop "$own" findardop || return 1
+  _apps_install_bin findardop "$_M_FILE" getardoplist || return 1
+  _findardop_vara "$own" findvara || return 1
+  _findardop_vara "$_M_FILE" getvaralist
 }
 
 # _findardop_vara <pinned script> <name>: install the VARA copy of a checked script.
@@ -1831,18 +1828,6 @@ _apps_service_off() {
   fi
 }
 
-# _apps_fetch_or_fail <what> <url> <sha256|float> <name>: dl_fetch with a classed failure.
-# The cached path lands in _M_FILE (this runs in the current shell, never in $(...)).
-_apps_fetch_or_fail() {
-  local what="$1" rc=0
-  _M_FILE=""
-  _M_FILE="$(dl_fetch "$2" "$3" "$4" 3>/dev/null)" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    method_fail "$(dl_class_for_rc "$rc" || echo unknown)" "Could not get $what (download step failed, code $rc). Check your internet connection and run the installer again."
-    return 1
-  fi
-}
-
 # === Proton Mail ===
 # Proton publishes a version list. Read it, take the STABLE .deb, download it and
 # check Proton's own SHA-512 before installing (the file's name always says "beta").
@@ -1853,7 +1838,7 @@ _PROTON_MIN_VER=1.16.1
 protonmail::install() {
   local manifest row ver url want got
   _m_apt_ensure jq || return 1
-  _apps_fetch_or_fail "Proton's version list" "$_PROTON_MANIFEST_URL" float protonmail.version.json || return 1
+  fetch_pinned "Proton's version list" "$_PROTON_MANIFEST_URL" float protonmail.version.json 3>/dev/null || return 1
   manifest="$_M_FILE"
   row="$(jq -r 'first(.Releases[] | select(.CategoryName == "Stable")) as $r
       | first($r.File[] | select(.Identifier | test("deb"))) as $f
@@ -1870,7 +1855,7 @@ protonmail::install() {
     method_fail checksum "Proton's version list offers Proton Mail $ver, which is older than $_PROTON_MIN_VER, the oldest version we tested. It was not installed. Try again later and report this if it repeats."
     return 1
   fi
-  _apps_fetch_or_fail "Proton Mail $ver" "$url" float "protonmail-$ver.deb" || return 1
+  fetch_pinned "Proton Mail $ver" "$url" float "protonmail-$ver.deb" 3>/dev/null || return 1
   got="$(sha512sum "$_M_FILE")" || got=""
   got="${got%% *}"
   if [ "$got" != "$want" ]; then
@@ -1901,9 +1886,9 @@ veracrypt::install() {
   sigurl="${_VERACRYPT_SIG_URL:-https://github.com/VeraCrypt/VeraCrypt/releases/download/VeraCrypt_$ver/veracrypt-$ver-Ubuntu-24.04-amd64.deb.sig}"
   _m_fetch veracrypt || return 1
   deb="$_M_FILE"
-  _apps_fetch_or_fail "the VeraCrypt signature" "$sigurl" "$_VERACRYPT_SIG_SHA" veracrypt.deb.sig || return 1
+  fetch_pinned "the VeraCrypt signature" "$sigurl" "$_VERACRYPT_SIG_SHA" veracrypt.deb.sig 3>/dev/null || return 1
   sig="$_M_FILE"
-  _apps_fetch_or_fail "the VeraCrypt signing key" "$_VERACRYPT_KEY_URL" float veracrypt.signing-key || return 1
+  fetch_pinned "the VeraCrypt signing key" "$_VERACRYPT_KEY_URL" float veracrypt.signing-key 3>/dev/null || return 1
   key="$_M_FILE"
   fprs="$(_m_key_primary_fprs "$key")" \
     || { method_fail dependency "Could not read the VeraCrypt signing key (is gnupg installed? try 'sudo apt install gnupg'). Details are in the log (latest.log)."; return 1; }
@@ -1979,7 +1964,7 @@ opensnitch::install() {
   url="${_OPENSNITCH_UI_URL:-https://github.com/evilsocket/opensnitch/releases/download/v$ver/python3-opensnitch-ui_$ver-1_all.deb}"
   _m_fetch opensnitch || return 1
   daemon="$_M_FILE"
-  _apps_fetch_or_fail "the OpenSnitch window program" "$url" "$_OPENSNITCH_UI_SHA" "python3-opensnitch-ui_$ver-1_all.deb" || return 1
+  fetch_pinned "the OpenSnitch window program" "$url" "$_OPENSNITCH_UI_SHA" "python3-opensnitch-ui_$ver-1_all.deb" 3>/dev/null || return 1
   ui="$_M_FILE"
   pkgs="$(_m_pkgs opensnitch)" || return 1
   _m_words "$pkgs"
@@ -2560,13 +2545,8 @@ _ots_block() {
   _ots_cmd "printf '%s\n'$body | sudo tee -a $q >/dev/null" "$undo" "Could not add OpenTAK Server's settings to $f."
 }
 
-# _ots_dl <url> <sha256> <name>: a pinned download; the cached path lands in _OTS_FILE.
-_ots_dl() {
-  local rc=0
-  _OTS_FILE="$(dl_fetch "$1" "$2")" || rc=$?
-  [ "$rc" -eq 0 ] && return 0
-  method_fail "$(dl_class_for_rc "$rc" || echo unknown)" "Could not get $3 for OpenTAK Server (download step failed, code $rc). Check your internet connection and retry."
-}
+# _ots_dl <url> <sha256> <name>: a pinned download; the cached path lands in _M_FILE.
+_ots_dl() { fetch_pinned --fix "Check your internet connection and retry." "$3 for OpenTAK Server" "$1" "$2"; }
 
 # _ots_service_on <unit>: make sure a system service runs now and at boot. Switching on one
 # that was off is journaled (undo switches it off again); one already on is only started.
@@ -2742,7 +2722,7 @@ _ots_ca() {
 _ots_mediamtx() {
   local dir="$_OTS_HOME/mediamtx" tmp="$XX_CACHE_DIR/ots-mediamtx" cert="$_OTS_HOME/ca/certs/opentakserver"
   _ots_dl "$_OTS_MTX_URL" "$_OTS_MTX_SHA" MediaMTX || return 1
-  if ! { _m_extract "$_OTS_FILE" "$tmp" && install -m 755 "$tmp/mediamtx" "$dir/mediamtx"; }; then
+  if ! { _m_extract "$_M_FILE" "$tmp" && install -m 755 "$tmp/mediamtx" "$dir/mediamtx"; }; then
     rm -rf "$tmp"
     method_fail unknown "Could not unpack MediaMTX into $dir. Check free disk space and retry."
     return 1
@@ -2755,7 +2735,7 @@ _ots_mediamtx() {
   if ! XX_T_CERT="$cert/opentakserver.pem" XX_T_KEY="$cert/opentakserver.nopass.key" XX_T_OTS="$_OTS_HOME" awk '
       $0 == "apiAddress: :9997" { print "apiAddress: 127.0.0.1:9997"; next }
       { gsub(/SERVER_CERT_FILE/, ENVIRON["XX_T_CERT"]); gsub(/SERVER_KEY_FILE/, ENVIRON["XX_T_KEY"])
-        gsub(/OTS_FOLDER/, ENVIRON["XX_T_OTS"]); print }' "$_OTS_FILE" > "$dir/mediamtx.yml"; then
+        gsub(/OTS_FOLDER/, ENVIRON["XX_T_OTS"]); print }' "$_M_FILE" > "$dir/mediamtx.yml"; then
     rm -f "$dir/mediamtx.yml"
     method_fail disk_full "Could not write $dir/mediamtx.yml. Check free disk space and retry."
     return 1
@@ -2838,7 +2818,7 @@ _ots_webui() {
   local tmp="$XX_CACHE_DIR/ots-ui" q
   printf -v q '%q' "$_OTS_WWW"
   _ots_dl "$_OTS_UI_URL" "$_OTS_UI_SHA" "the OpenTAK Server web page" || return 1
-  _m_extract "$_OTS_FILE" "$tmp" \
+  _m_extract "$_M_FILE" "$tmp" \
     || { rm -rf "$tmp"; method_fail unknown "Could not unpack the OpenTAK Server web page. Check free disk space and retry."; return 1; }
   _ots_cmd "sudo mkdir -p $q" "sudo rm -rf $q" "Could not create $_OTS_WWW." || { rm -rf "$tmp"; return 1; }
   if ! { run_logged sudo find "$_OTS_WWW" -mindepth 1 -delete \

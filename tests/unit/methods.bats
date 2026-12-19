@@ -749,3 +749,18 @@ bm_cat() {
   [ -z "$(journal_list install)" ]
   grep -q 'Kept 32-bit' "$XX_LOG_FILE"
 }
+
+@test "fetch_pinned: the cached path lands in _M_FILE; a failure is classed and names what was fetched" {
+  fetch_pinned "the test file" "$U/good.deb" "$(sha good.deb)"
+  [ "$(cat "$_M_FILE")" = "$(cat "$FX/good.deb")" ]
+  fetch_pinned "the test file" "$U/good.deb" "$(sha good.deb)" renamed.deb
+  [ "${_M_FILE##*/}" = renamed.deb ]
+  run fetch_pinned "the test file" "$U/good.deb" "$(sha page.html)"
+  assert_failure
+  [ "$(fail_file_class)" = checksum ]
+  assert_output --partial "Could not get the test file (download step failed, code 12). Check your internet connection and run the installer again."
+  CURL_STUB_RC=6 run fetch_pinned --fix "Check your internet connection and retry." "X" "$U/other.deb" "$(sha good.deb)"
+  assert_failure
+  [ "$(fail_file_class)" = network ]
+  assert_output --partial "Could not get X (download step failed, code 10). Check your internet connection and retry."
+}

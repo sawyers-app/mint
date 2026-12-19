@@ -240,19 +240,24 @@ _m_ensure_i386() {
   _m_apt_refresh force
 }
 
-# _m_fetch <id>: dl_fetch the app's url/sha256; the cached path lands in _M_FILE.
-_m_fetch() {
-  local id="$1" url sha rc=0 class name
-  url="$(cat_get "$id" url)" || return 1
-  sha="$(cat_get "$id" sha256)" || return 1
-  name="$(cat_name "$id")"
+# fetch_pinned [--fix <text>] <what> <url> <sha256|float> [name]: dl_fetch with a classed
+# failure naming <what>; <text> replaces the default fix. The cached path lands in _M_FILE
+# (run it in the current shell, never in $(...)).
+fetch_pinned() {
+  local fix="Check your internet connection and run the installer again." rc=0
+  if [ "$1" = --fix ]; then fix="$2"; shift 2; fi
   _M_FILE=""
-  _M_FILE="$(dl_fetch "$url" "$sha")" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    class="$(dl_class_for_rc "$rc")" || class=unknown
-    method_fail "$class" "Could not get $name (download step failed, code $rc). Check your internet connection and run the installer again."
-    return 1
-  fi
+  _M_FILE="$(dl_fetch "$2" "$3" "${4:-}")" || rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  method_fail "$(dl_class_for_rc "$rc" || echo unknown)" "Could not get $1 (download step failed, code $rc). $fix"
+}
+
+# _m_fetch <id>: fetch_pinned the app's url/sha256.
+_m_fetch() {
+  local url sha
+  url="$(cat_get "$1" url)" || return 1
+  sha="$(cat_get "$1" sha256)" || return 1
+  fetch_pinned "$(cat_name "$1")" "$url" "$sha"
 }
 
 # _m_extract <archive> <dest>: unpack into <dest>, dropping a single top-level dir.
