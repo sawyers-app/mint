@@ -210,5 +210,6 @@ setup() {
   sha="$(sha256sum "$REPO_ROOT/tests/fixtures/nulls.bin" | cut -d' ' -f1)"
   run --separate-stderr dl_fetch https://example.test/nulls.bin "$sha"
   [ "$status" -eq 0 ]
-  [ -z "$stderr" ]
+  # Only the live line's title (no terminal: printed once, lib/ui.sh ui_progress).
+  [ "$stderr" = "… Downloading nulls.bin" ]
 }
