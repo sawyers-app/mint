@@ -1,4 +1,1 @@
-#!/bin/bash
-# usermod stub: logs argv.
-printf 'usermod %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
-exit 0
+_simple

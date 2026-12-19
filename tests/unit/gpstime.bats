@@ -10,10 +10,7 @@ DIGIRIG_ID="usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_a1b2c3d4e5f6-
 setup() {
   setup_sandbox
   export XX_UI=plain USER=tester XX_REPO_DIR="$REPO_ROOT"
-  local l
-  for l in brand core ui state journal download catalog methods preflight runner upgrade identity template radio modes harden; do
-    source "$REPO_ROOT/lib/$l.sh"
-  done
+  load_libs
   xx_paths_init
   log_init
   export XX_SERIAL_BYID_DIR="$BATS_TEST_TMPDIR/by-id"

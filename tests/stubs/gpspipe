@@ -1,5 +1,1 @@
-#!/bin/bash
-# gpspipe stub: logs argv, prints $GPSPIPE_STUB_OUT (JSON lines), exits $GPSPIPE_STUB_RC (default 0).
-printf 'gpspipe %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
-[ -z "${GPSPIPE_STUB_OUT:-}" ] || printf '%s\n' "$GPSPIPE_STUB_OUT"
-exit "${GPSPIPE_STUB_RC:-0}"
+_simple

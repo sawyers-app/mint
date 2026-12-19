@@ -5,14 +5,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   setup_sandbox
-  source "$REPO_ROOT/lib/brand.sh"
-  source "$REPO_ROOT/lib/core.sh"
-  source "$REPO_ROOT/lib/ui.sh"
-  source "$REPO_ROOT/lib/state.sh"
-  source "$REPO_ROOT/lib/journal.sh"
-  source "$REPO_ROOT/lib/download.sh"
-  source "$REPO_ROOT/lib/catalog.sh"
-  source "$REPO_ROOT/lib/methods.sh"
+  load_libs
   unset XX_REPO_DIR
   xx_paths_init
   log_init
@@ -563,6 +556,17 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
     cat_has_fn "$id" check
     cat_has_fn "$id" remove
   done
+}
+
+@test "wireshark has no check or remove of its own: the generic apt method checks and removes it" {
+  run -1 cat_has_fn wireshark check
+  run -1 cat_has_fn wireshark remove
+  DPKG_STUB_INSTALLED="" run method_check wireshark
+  [ "$status" -ne 0 ]
+  DPKG_STUB_INSTALLED="" method_install wireshark
+  DPKG_STUB_INSTALLED="wireshark" method_check wireshark
+  DPKG_STUB_INSTALLED="wireshark" method_remove wireshark
+  grep -qx 'sudo LC_ALL=C apt-get remove -y wireshark' "$STUB_LOG"
 }
 
 # --- behaviour of the Task 12 overrides (stubs + fixtures) ---------------------------

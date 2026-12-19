@@ -1,5 +1,1 @@
-#!/bin/bash
-# gpasswd stub: logs argv. GPASSWD_STUB_FAIL=1 -> exit 1.
-printf 'gpasswd %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
-[ "${GPASSWD_STUB_FAIL:-}" = 1 ] && exit 1
-exit 0
+_simple

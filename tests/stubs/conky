@@ -1,4 +1,1 @@
-#!/bin/bash
-# conky stub: logs argv and exits 0 (never opens a window).
-printf 'conky %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
-exit 0
+_simple

@@ -1,3 +1,1 @@
-#!/bin/bash
-# fail2ban-client stub: logs argv, exits 0.
-printf 'fail2ban-client %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+_simple

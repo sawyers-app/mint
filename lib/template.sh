@@ -531,9 +531,9 @@ _tpl_render_all() {
       failed=$((failed + 1))
     fi
   done < <(_tpl_table)
-  # Tri-Mode (lib/modes.sh, when loaded): fldigi_def.xml was just rendered with AUDIOIO 1;
+  # Tri-Mode (lib/modes.sh): fldigi_def.xml was just rendered with AUDIOIO 1;
   # put it back on the shared desktop sound while Tri-Mode is active.
-  if declare -F mode_fldigi_reapply >/dev/null && ! mode_fldigi_reapply; then failed=$((failed + 1)); fi
+  if ! mode_fldigi_reapply; then failed=$((failed + 1)); fi
   if [ "$failed" -gt 0 ]; then
     log_error "$failed app config file(s) could not be updated, $done_n were. Fix the problem named above, then run '${XX_PREFIX:-amrron} user' again."
     return 1

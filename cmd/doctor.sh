@@ -51,15 +51,11 @@ _doctor_radio_devices() {
   case "$d" in /*) [ "$d" = "$cat" ] || printf '%s\n' "$d" ;; esac
 }
 
-# Groups the user must be in: lib/radio.sh's list when it is loaded, else the same literal.
+# Groups the user must be in: lib/radio.sh's list.
 _doctor_required_groups() {
-  if declare -p _RADIO_GROUPS >/dev/null 2>&1; then
-    local -a gs
-    read -ra gs <<< "$_RADIO_GROUPS"
-    printf '%s\n' "${gs[@]}"
-  else
-    printf '%s\n' dialout audio plugdev
-  fi
+  local -a gs
+  read -ra gs <<< "$_RADIO_GROUPS"
+  printf '%s\n' "${gs[@]}"
 }
 
 _doctor_conky_installed() { command -v conky >/dev/null 2>&1; }
@@ -69,19 +65,12 @@ _doctor_conky_start_hint() { printf 'conky -d -c %s/conky/%s.conf' "${XDG_CONFIG
 _doctor_mode_file() { printf '%s/mode\n' "$XX_STATE_DIR"; }
 
 # _doctor_mode_units <mode>: systemd user unit names for the mode (none if unknown).
-# Uses lib/modes.sh when loaded, so a VOX setup is not told rigctld should run.
+# lib/modes.sh decides, so a VOX setup is not told rigctld should run.
 _doctor_mode_units() {
   local u
-  if declare -F mode_units_for >/dev/null && declare -F _mode_unit_name >/dev/null; then
-    while IFS= read -r u; do
-      [ -z "$u" ] || _mode_unit_name "$u"
-    done < <(mode_units_for "$1")
-    return 0
-  fi
-  declare -p MODE_UNITS >/dev/null 2>&1 || return 0
-  for u in ${MODE_UNITS[$1]:-}; do
-    printf '%s-%s.service\n' "$XX_PREFIX" "$u"
-  done
+  while IFS= read -r u; do
+    [ -z "$u" ] || _mode_unit_name "$u"
+  done < <(mode_units_for "$1")
 }
 
 # --- sections -------------------------------------------------------------------
@@ -165,10 +154,9 @@ _doctor_updates() {
 }
 
 # _doctor_update_notice: is the weekly update check on, and is a newer release waiting?
-# Information only (lib/updatecheck.sh; skipped when it is not loaded).
+# Information only (lib/updatecheck.sh).
 _doctor_update_notice() {
   local tag timer
-  declare -F uc_enabled >/dev/null || return 0
   timer="$(_uc_unit_dir)/$_UC_TIMER"
   if uc_enabled && [ -e "$timer" ] && { ! _uc_session_ok || systemctl --user is-enabled "$_UC_TIMER" >/dev/null 2>&1; }; then
     _doctor_info "The weekly update check is on (turn it off with: $XX_PREFIX update --notify off)"
@@ -369,7 +357,7 @@ _doctor_mode() {
   done < <(_doctor_mode_units "$mode")
   # ARDOP's web screen is shared with every network: a problem when the firewall no longer
   # keeps it in (lib/modes.sh prints the warning and its Fix; --no-sudo: doctor never runs sudo).
-  if declare -F mode_gui_check >/dev/null && ! mode_gui_check --no-sudo; then
+  if ! mode_gui_check --no-sudo; then
     _DOCTOR_BAD=$((_DOCTOR_BAD + 1))
   fi
 }
@@ -378,7 +366,6 @@ _doctor_mode() {
 # only when it was set up. Silent otherwise.
 _doctor_keys() {
   local name
-  declare -F keys_hyper_status >/dev/null || return 0
   if [ "$(keys_hyper_status)" = on ]; then
     if systemctl is-active keyd >/dev/null 2>&1; then
       _doctor_ok "Caps Lock Hyper key (keyd is running)"

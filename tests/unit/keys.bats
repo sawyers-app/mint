@@ -7,9 +7,7 @@ setup() {
   setup_sandbox
   export XX_UI=plain USER=tester
   unset XX_YES
-  for l in brand core ui state journal download catalog methods runner keys; do
-    source "$REPO_ROOT/lib/$l.sh"
-  done
+  load_libs
   export XX_REPO_DIR="$REPO_ROOT"
   xx_paths_init
   log_init

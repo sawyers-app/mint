@@ -488,7 +488,7 @@ backup_restore() {
     fi
   fi
   if [ "$secrets" != yes ]; then
-    if ! { declare -F secret_get >/dev/null && secret_get winlink >/dev/null 2>&1; }; then
+    if ! secret_get winlink >/dev/null 2>&1; then
       ui_note "Passwords were not in this backup. Enter your Winlink password again with: $XX_PREFIX user --set-winlink-password"
     fi
     ui_note "If you use VARA: the VARA licence key was not in this backup: enter it again in VARA (Settings, Registration)."

@@ -1,4 +1,1 @@
-#!/bin/bash
-# stow stub: logs argv; exits $STOW_STUB_RC (default 0).
-printf 'stow %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
-exit "${STOW_STUB_RC:-0}"
+_simple

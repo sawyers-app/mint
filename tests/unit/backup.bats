@@ -5,9 +5,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   setup_sandbox
-  source "$REPO_ROOT/lib/brand.sh"
-  source "$REPO_ROOT/lib/core.sh"
-  source "$REPO_ROOT/lib/ui.sh"
+  load_libs
   source "$REPO_ROOT/lib/backup.sh"
   xx_paths_init
   log_init
@@ -120,7 +118,6 @@ members() { tar -tzf "$1"; }
 }
 
 @test "backup: covers every app config file the templates write" {
-  source "$REPO_ROOT/lib/template.sh"
   export XX_T_FLRIG_RIG=IC-7300
   local tmpl app dest rel covered item
   while IFS='|' read -r tmpl app dest; do
@@ -215,6 +212,7 @@ members() { tar -tzf "$1"; }
 
 @test "restore: without secrets in the backup, says how to enter the Winlink password again" {
   backup_create "$OUT" 0 0
+  rm "$XX_CONFIG_DIR/secrets.conf"   # restoring onto a computer with no Winlink password stored
   run backup_restore "$OUT" 1
   assert_output --partial "user --set-winlink-password"
 }
@@ -305,7 +303,6 @@ _evil() {  # _evil <name> <tar args...>: build an archive with our manifest plus
 
 @test "amrron restore re-applies the stored Winlink password to Pat after a backup without secrets" {
   export XX_REPO_DIR="$REPO_ROOT"
-  source "$REPO_ROOT/lib/state.sh"
   state_set pat 0.16.0 deb ok
   "$REPO_ROOT/bin/dispatch" backup --output "$OUT"
   run "$REPO_ROOT/bin/dispatch" restore --yes "$OUT"

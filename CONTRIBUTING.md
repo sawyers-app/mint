@@ -51,7 +51,7 @@ of `apps.sh`.
 | `deps` | Other app ids that must be installed first (space-separated). |
 | `bin` | Main program name; used to tell whether it is installed. |
 | `pkg` | apt / pipx / flatpak package name(s). For a `.deb`, the package name dpkg knows it by (set it on every deb row). |
-| `ver` | The pinned version. `{ver}` inside `url` and `build` is replaced by it. Needed for deb, appimage, tarball, source, script, pipx. Must be letters, digits and `. _ + ~ -` only. |
+| `ver` | The pinned version. `{ver}` inside `url` and `build` is replaced by it. Needed for deb, appimage, tarball, source, pipx. Must be letters, digits and `. _ + ~ -` only. |
 | `url` | Download address. `https://` only. Write `{ver}` where the version appears, so `dev/bump` can update it. |
 | `sha256` | 64-hex checksum of the real download (never copied from a web page). `float` only with `allow_float=yes`. |
 | `allow_float` | `yes` permits `sha256=float`. Used by exactly one app (SDR++ nightly). |
@@ -87,7 +87,7 @@ dev/new-app
 
 It asks (plain prompts) for the id, name, menu group, station kind, easy yes/no,
 method, a one-line description, the official page, and the fields the method needs.
-For deb, appimage, tarball, source and script apps it **downloads the file and
+For deb, appimage, tarball and source apps it **downloads the file and
 fills in `sha256` from the real download** (the file is only hashed, never run), then
 inserts the row above the Overrides marker and runs the catalog lint. If anything
 fails, `apps.sh` is left untouched. Then:
@@ -155,7 +155,7 @@ when something fails. Fix with `dev/bump <id>`, or by hand if the author moved t
 
 | Method | What makes it trusted |
 |---|---|
-| `deb`, `appimage`, `tarball`, `source`, `script` | Pinned `ver` + `sha256`, computed by us from the real download. A changed file fails the install (class `checksum`) and is deleted. |
+| `deb`, `appimage`, `tarball`, `source` | Pinned `ver` + `sha256`, computed by us from the real download. A changed file fails the install (class `checksum`) and is deleted. |
 | `apt` | Linux Mint / Ubuntu's own signed archive. |
 | `apt-repo` | The author's repository; its signing key is pinned by full **fingerprint** (`key_fpr`) and checked before it is trusted. The version floats (apt keeps it current). |
 | `flatpak` | Flathub, `--user`. The version floats. |

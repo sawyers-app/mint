@@ -1,0 +1,10 @@
+#!/bin/bash
+# Shared stub: each simple stub here is a link to this file. It logs "<name> <argv>", prints
+# $<NAME>_STUB_OUT when set and exits $<NAME>_STUB_RC (default 0). <NAME> is the link's name
+# in capitals with '-' as '_' (fail2ban-client: FAIL2BAN_CLIENT_STUB_RC).
+n="${0##*/}"
+v="${n^^}"; v="${v//-/_}"
+out="${v}_STUB_OUT" rc="${v}_STUB_RC"
+printf '%s %s\n' "$n" "$*" >> "${STUB_LOG:-/dev/null}"
+[ -z "${!out:-}" ] || printf '%s\n' "${!out}"
+exit "${!rc:-0}"

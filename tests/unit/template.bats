@@ -5,7 +5,7 @@ bats_require_minimum_version 1.5.0
 setup() {
   setup_sandbox
   export XX_UI=plain
-  for l in brand core ui identity state template; do source "$REPO_ROOT/lib/$l.sh"; done
+  load_libs
   export XX_REPO_DIR="$REPO_ROOT"
   xx_paths_init
   log_init
@@ -554,7 +554,6 @@ X
 
 @test "render_all: during Tri-Mode fldigi stays on the shared sound after a re-render (mode_fldigi_reapply)" {
   prep_all
-  source "$REPO_ROOT/lib/radio.sh"; source "$REPO_ROOT/lib/modes.sh"
   template_render_all
   grep -q '<AUDIOIO>1</AUDIOIO>' "$HOME/.fldigi/fldigi_def.xml"
   mkdir -p "$XX_STATE_DIR"; : > "$XX_STATE_DIR/fldigi-shared-audio"

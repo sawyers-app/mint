@@ -4,9 +4,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   setup_sandbox
-  source "$REPO_ROOT/lib/brand.sh"
-  source "$REPO_ROOT/lib/core.sh"
-  source "$REPO_ROOT/lib/journal.sh"
+  load_libs
   xx_paths_init
   log_init
   export USER=tester
@@ -159,7 +157,7 @@ rows() { journal_list "${1:-}" | wc -l | tr -d ' '; }
 }
 
 @test "partial failure keeps entries already undone removed" {
-  export GPASSWD_STUB_FAIL=1
+  export GPASSWD_STUB_RC=1
   journal_group_add install dialout
   export GETENT_STUB_LINE="dialout:x:20:tester"
   journal_cmd install "true" "echo ran >> '$SB/o'"
@@ -248,7 +246,7 @@ rows() { journal_list "${1:-}" | wc -l | tr -d ' '; }
 }
 
 @test "undo of a group the user already left succeeds" {
-  export GPASSWD_STUB_FAIL=1
+  export GPASSWD_STUB_RC=1
   journal_group_add radio dialout
   run --separate-stderr journal_undo radio
   assert_success

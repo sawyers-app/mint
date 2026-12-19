@@ -4,9 +4,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   setup_sandbox
-  source "$REPO_ROOT/lib/brand.sh"
-  source "$REPO_ROOT/lib/core.sh"
-  source "$REPO_ROOT/lib/download.sh"
+  load_libs
   xx_paths_init
   log_init
   GOOD_SHA="$(sha256sum "$REPO_ROOT/tests/fixtures/good.deb" | cut -d' ' -f1)"

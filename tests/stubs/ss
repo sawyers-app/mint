@@ -1,5 +1,1 @@
-#!/bin/bash
-# ss stub: logs argv; prints $SS_STUB_OUT (listening sockets, one per line, ss -Hltn style).
-printf 'ss %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
-[ -z "${SS_STUB_OUT:-}" ] || printf '%s\n' "$SS_STUB_OUT"
-exit 0
+_simple

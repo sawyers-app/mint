@@ -4,9 +4,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   setup_sandbox
-  source "$REPO_ROOT/lib/brand.sh"
-  source "$REPO_ROOT/lib/core.sh"
-  source "$REPO_ROOT/lib/ui.sh"
+  load_libs
   export XX_UI=plain
 }
 

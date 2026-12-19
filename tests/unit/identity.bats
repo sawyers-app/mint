@@ -5,7 +5,7 @@ bats_require_minimum_version 1.5.0
 setup() {
   setup_sandbox
   export XX_UI=plain
-  for l in brand core ui identity; do source "$REPO_ROOT/lib/$l.sh"; done
+  load_libs
   export XX_REPO_DIR="$REPO_ROOT"
   xx_paths_init
   log_init
@@ -252,7 +252,6 @@ mode_of() { stat -c %a "$1"; }
 @test "amrron user --edit prompts, saves, and re-renders the installed apps' configs" {
   # bin/dispatch loads lib/template.sh, so the real template_render_all runs: an app with
   # an ok state row gets its config written with the new callsign.
-  source "$REPO_ROOT/lib/state.sh"
   state_set js8call 1.0 apt ok
   run bash -c "XX_UI=plain; printf 'kd7abc\ncn87up\nPat\n' | '$BATS_TEST_TMPDIR/bin/amrron' user --edit"
   [ "$status" -eq 0 ]
@@ -272,7 +271,6 @@ mode_of() { stat -c %a "$1"; }
   [ "$(secret_get winlink)" = pw123 ]
 }
 @test "amrron user --set-winlink-password writes the password into Pat's config" {
-  source "$REPO_ROOT/lib/state.sh"
   XX_CALL=KD7ABC XX_GRID=CN87up XX_NAME_OP=Pat id_save
   state_set pat 1.0 deb ok
   run bash -c "printf 'pw123\n' | '$BATS_TEST_TMPDIR/bin/amrron' user --set-winlink-password"
@@ -280,7 +278,6 @@ mode_of() { stat -c %a "$1"; }
   [ "$(jq -r .secure_login_password "$XDG_CONFIG_HOME/pat/config.json")" = pw123 ]
 }
 @test "amrron user --set-winlink-password: Pat config update failure keeps the secret and says how to retry" {
-  source "$REPO_ROOT/lib/state.sh"
   XX_CALL=KD7ABC XX_GRID=CN87up XX_NAME_OP=Pat id_save
   state_set pat 1.0 deb ok
   mkdir -p "$XDG_CONFIG_HOME/pat"

@@ -1,4 +1,1 @@
-#!/bin/bash
-# gpsd stub: only has to exist (setup checks gpsd is installed); logs argv.
-printf 'gpsd %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
-exit 0
+_simple

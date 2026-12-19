@@ -1,4 +1,1 @@
-#!/bin/bash
-# lynis stub: logs argv, exits 0.
-printf 'lynis %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
-exit 0
+_simple

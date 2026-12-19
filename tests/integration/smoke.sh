@@ -19,11 +19,10 @@ if [ $# -eq 0 ]; then
   exit 2
 fi
 
-# Same order as bin/dispatch.
-for lib in brand core ui state journal download catalog methods preflight runner identity menu keys template; do
-  # shellcheck source=/dev/null
-  source "$root/lib/$lib.sh"
-done
+REPO_ROOT="$root"
+# shellcheck source=tests/libs.bash
+source "$root/tests/libs.bash"
+load_libs
 
 # The test image is a minimal Mint without a desktop. Some .deb post-install scripts
 # (xdg-desktop-menu) need the menu folders a real Mint desktop always has.

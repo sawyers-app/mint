@@ -1,4 +1,6 @@
 Command stubs for tests. setup_sandbox (tests/helpers.bash) prepends this
 directory to PATH. Each stub appends its argv to the file named by
 "stub_log" ($STUB_LOG) and then exits 0 unless a test overrides it.
+Stubs that only log are links to _simple (see its header for the
+<NAME>_STUB_OUT / <NAME>_STUB_RC variables): add one with `ln -s _simple <name>`.
 Tests are exempt from dev/lint, so stubs may ignore errors.

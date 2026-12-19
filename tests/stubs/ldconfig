@@ -1,4 +1,1 @@
-#!/bin/bash
-# ldconfig stub: logs argv; exits $LDCONFIG_STUB_RC (default 0).
-printf 'ldconfig %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
-exit "${LDCONFIG_STUB_RC:-0}"
+_simple

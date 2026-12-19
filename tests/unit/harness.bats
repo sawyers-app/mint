@@ -22,3 +22,13 @@ setup() {
   assert_failure
   assert_output --partial "allow-fail"
 }
+
+@test "simple stubs log their name and argv, and honour <NAME>_STUB_OUT and <NAME>_STUB_RC" {
+  FAIL2BAN_CLIENT_STUB_OUT=hi FAIL2BAN_CLIENT_STUB_RC=3 run fail2ban-client status sshd
+  [ "$status" -eq 3 ]
+  [ "$output" = hi ]
+  grep -qx 'fail2ban-client status sshd' "$STUB_LOG"
+  run conky -d
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}

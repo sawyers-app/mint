@@ -1,4 +1,1 @@
-#!/bin/bash
-# speaker-test stub: logs argv.
-printf 'speaker-test %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
-exit 0
+_simple

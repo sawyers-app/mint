@@ -8,9 +8,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   setup_sandbox
-  for l in brand core ui state journal download catalog methods identity template; do
-    source "$REPO_ROOT/lib/$l.sh"
-  done
+  load_libs
   export XX_REPO_DIR="$REPO_ROOT"
   xx_paths_init
   log_init
@@ -563,7 +561,6 @@ MK
   grep -qx 'Terminal=true' "$f"
   grep -q "^Exec=bash -c .*$HOME/.local/bin/$XX_PREFIX mode gui" "$f"
   grep -qx 'Categories=HamRadio;Network;' "$f"
-  source "$REPO_ROOT/lib/menu.sh"
   [ "$(menu_section ardopcf)" = winlink ]
   XX_APPLICATIONS_DIRS="$HOME/.local/share/applications" menu_index
   [ "$(menu_app_entry ardopcf)" = "$f" ]

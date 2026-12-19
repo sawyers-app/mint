@@ -5,7 +5,7 @@ bats_require_minimum_version 1.5.0
 setup() {
   setup_sandbox
   export XX_UI=plain XX_REPO_DIR="$REPO_ROOT"
-  for l in brand core ui state journal identity modes; do source "$REPO_ROOT/lib/$l.sh"; done
+  load_libs
   xx_paths_init
   log_init
   export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"; mkdir -p "$XDG_RUNTIME_DIR"

@@ -13,7 +13,7 @@ CM108_SINK="alsa_output.usb-C-Media_Electronics_Inc._USB_PnP_Sound_Device-00.ana
 setup() {
   setup_sandbox
   export XX_UI=plain USER=tester XX_REPO_DIR="$REPO_ROOT"
-  for l in brand core ui state journal identity template radio; do source "$REPO_ROOT/lib/$l.sh"; done
+  load_libs
   xx_paths_init
   log_init
   export XX_SERIAL_BYID_DIR="$BATS_TEST_TMPDIR/by-id"

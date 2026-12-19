@@ -6,7 +6,7 @@ bats_require_minimum_version 1.5.0
 setup() {
   setup_sandbox
   export XX_UI=plain
-  for l in brand core ui identity state template; do source "$REPO_ROOT/lib/$l.sh"; done
+  load_libs
   export XX_REPO_DIR="$REPO_ROOT"
   xx_paths_init
   log_init
@@ -125,7 +125,6 @@ EOF
 
 # Load the catalog and hooks; fake the download+unpack so only our hook code runs.
 load_apps() {
-  for l in journal download catalog methods; do source "$REPO_ROOT/lib/$l.sh"; done
   cat_load "$REPO_ROOT/apps.sh"
   _m_apt_ensure() { :; }
   m_tarball_install() {

@@ -5,12 +5,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   setup_sandbox
-  source "$REPO_ROOT/lib/brand.sh"
-  source "$REPO_ROOT/lib/core.sh"
-  local _lib
-  for _lib in ui state journal download catalog methods preflight runner upgrade identity template radio modes harden; do
-    source "$REPO_ROOT/lib/$_lib.sh"
-  done
+  load_libs
   xx_paths_init
   export XX_REPO_DIR="$REPO_ROOT"
   log_init
@@ -774,7 +769,6 @@ UNITDIR() { printf '%s/systemd/user\n' "$XDG_CONFIG_HOME"; }
 }
 
 @test "notice: doctor says whether the weekly check is on and whether an update is waiting" {
-  source "$REPO_ROOT/lib/updatecheck.sh"
   load_cmd doctor
   export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"; mkdir -p "$XDG_RUNTIME_DIR"
   run _doctor_update_notice

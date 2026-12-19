@@ -4,6 +4,8 @@ export REPO_ROOT
 
 load "$REPO_ROOT/tests/lib/bats-support/load"
 load "$REPO_ROOT/tests/lib/bats-assert/load"
+# load_libs: every lib/*.sh, as bin/dispatch loads them.
+source "$REPO_ROOT/tests/libs.bash"
 
 # Path of the file the command stubs append their argv to.
 stub_log() {

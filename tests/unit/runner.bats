@@ -48,15 +48,7 @@ HOOKS
 }
 
 _load_libs() {
-  source "$REPO_ROOT/lib/brand.sh"
-  source "$REPO_ROOT/lib/core.sh"
-  source "$REPO_ROOT/lib/ui.sh"
-  source "$REPO_ROOT/lib/journal.sh"
-  source "$REPO_ROOT/lib/download.sh"
-  source "$REPO_ROOT/lib/catalog.sh"
-  source "$REPO_ROOT/lib/methods.sh"
-  source "$REPO_ROOT/lib/state.sh"
-  source "$REPO_ROOT/lib/runner.sh"
+  load_libs
   xx_paths_init
   log_init
   XX_LINT_PARTIAL=yes cat_load "$BATS_TEST_TMPDIR/apps.sh"
