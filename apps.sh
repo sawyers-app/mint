@@ -120,9 +120,9 @@ app fldigi \
 # source: https://www.w1hkj.org/files/flrig/
 app flrig \
   name="flrig" cat=digital platform=hf-digital easy=yes deps="hamlib" \
-  method=source ver=2.0.13 bin=flrig \
+  method=source ver=2.0.13a bin=flrig \
   url="https://www.w1hkj.org/files/flrig/flrig-{ver}.tar.gz" \
-  sha256=9b4dea178bed3eba2e87664f799394af5464cdd21aaabe6e484ceaa9c1c10518 \
+  sha256=bdebf4d7e92308efb4344c8a378bce5b50e08f1afd2c7e3aef936ccf82574ac9 \
   build_deps="build-essential pkg-config libfltk1.3-dev libpng-dev libjpeg-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev libxrender-dev libx11-dev libfontconfig1-dev libudev-dev libusb-1.0-0-dev gettext" \
   build='export PKG_CONFIG_PATH=/opt/hamlib-4.7.2/lib/pkgconfig LDFLAGS=-Wl,-rpath,/opt/hamlib-4.7.2/lib && ./configure --prefix=$PREFIX && make -j$(nproc) && make install DESTDIR=$DESTDIR' \
   desc="Controls your radio's frequency, mode and power from the computer, and works with fldigi." \
