@@ -1059,3 +1059,96 @@ gate_check() {  # gate_check <mode>: screen on, firewall fine -> -G first; rule 
   [[ "$output" == *"T 0"* ]]
   [[ "$output" == *"cut"* ]]
 }
+
+# ---- no callsign yet (NOCALL): listen only ----
+nocall_user() { printf 'XX_CALL=NOCALL\nXX_GRID=\nXX_NAME_OP=Pat\n' > "$XX_CONFIG_DIR/user.conf"; }
+NOCALL_NOTE="No callsign set: the radio apps are set up to listen only. Don't transmit until you have a license and have run: amrron user --edit"
+
+@test "nocall: a listening mode still starts, with the listen-only note" {
+  nocall_user
+  radio_conf cat
+  run "$D" mode js8
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"$NOCALL_NOTE"* ]]
+  grep -Fq 'systemctl --user start amrron-rigctld.service' "$STUB_LOG"
+}
+@test "nocall: with a callsign there is no listen-only note" {
+  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87\n' > "$XX_CONFIG_DIR/user.conf"
+  radio_conf cat
+  run "$D" mode js8
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"No callsign set"* ]]
+}
+@test "nocall: Winlink starts when Pat only connects on request, with a warning" {
+  nocall_user
+  radio_conf cat
+  mkdir -p "$XDG_CONFIG_HOME/pat"
+  printf '{"mycall":"NOCALL","listen":[]}\n' > "$XDG_CONFIG_HOME/pat/config.json"
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"$NOCALL_NOTE"* ]]
+  [[ "$output" == *"Connect"* ]]
+}
+@test "nocall: Winlink is refused when Pat would answer other stations by itself" {
+  nocall_user
+  radio_conf cat
+  mkdir -p "$XDG_CONFIG_HOME/pat"
+  printf '{"mycall":"NOCALL","listen":["ardop"]}\n' > "$XDG_CONFIG_HOME/pat/config.json"
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"No callsign set"* ]]
+  [[ "$output" == *"listen"* ]]
+  [[ "$output" == *"amrron user --edit"* ]]
+  no_changes
+}
+@test "nocall: APRS starts listen-only and says to keep YAAC from transmitting" {
+  yaac_stub
+  nocall_user
+  radio_conf vox
+  mkdir -p "$XDG_CONFIG_HOME/direwolf"; : > "$XDG_CONFIG_HOME/direwolf/direwolf.conf"
+  run "$D" mode aprs
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"$NOCALL_NOTE"* ]]
+  [[ "$output" == *"YAAC"* ]]
+}
+@test "nocall: grid with none saved says how to set it" {
+  nocall_user
+  run "$D" grid
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Grid: (not set)"* ]]
+  [[ "$output" == *"amrron grid CN87"* ]]
+}
+
+@test "nocall M5: Pat listening only on telnet (internet) is fine; a radio listener or a schedule is refused" {
+  nocall_user
+  radio_conf cat
+  mkdir -p "$XDG_CONFIG_HOME/pat"
+  printf '{"mycall":"NOCALL","listen":["telnet"]}\n' > "$XDG_CONFIG_HOME/pat/config.json"
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 0 ]
+  "$D" mode off >/dev/null 2>&1
+  : > "$STUB_LOG"
+  printf '{"mycall":"NOCALL","listen":["telnet","ax25"]}\n' > "$XDG_CONFIG_HOME/pat/config.json"
+  run "$D" mode winlink-vara
+  [ "$status" -eq 1 ]; no_changes
+  printf '{"mycall":"NOCALL","listen":[],"schedule":{"@every 1h":"connect ardop:///W1AW"}}\n' > "$XDG_CONFIG_HOME/pat/config.json"
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"schedule"* ]]
+  no_changes
+}
+
+@test "nocall I1: an ARDOP mode with no grid saved shows the made-up-grid note" {
+  printf 'XX_CALL=KD7ABC\nXX_GRID=\n' > "$XX_CONFIG_DIR/user.conf"
+  radio_conf cat
+  run "$D" mode winlink-ardop
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No grid square set"* ]]
+}
+@test "nocall: grid --clear clears the saved grid" {
+  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87up\nXX_NAME_OP=Pat\n' > "$XX_CONFIG_DIR/user.conf"
+  run "$D" grid --clear
+  [ "$status" -eq 0 ]
+  grep -qx 'XX_GRID=' "$XX_CONFIG_DIR/user.conf"
+  grep -qx 'XX_CALL=KD7ABC' "$XX_CONFIG_DIR/user.conf"
+}

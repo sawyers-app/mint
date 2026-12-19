@@ -1,8 +1,11 @@
 {{! Upstream checked: vARIM 1.14 varim.ini (the model file in the author's package: [port] sections, one per VARA modem, plus [arim]); same ini parser as ARIM. }}
 {{! The author's binary package reads varim.ini from the folder it is started in; our launcher starts it in ~/varim. }}
 {{! Only the call and grid are managed: PTT and rigctld settings are left as the user set them. }}
+{{! No grid yet: an existing gridsq line is commented out ({{~VAR}}: "#amrron-off: gridsq = ...", put back when a grid is saved). ARIM 2.12 src/ini.c takes only a well-formed 4/6/8 character locator and otherwise uses DM65 (ini.h DEFAULT_TNC_GRIDSQ), which it sends to the TNC (ardop_cmds.c GRIDSQUARE) and in beacons: identity.sh id_nogrid_note says so. mycall NOCALL is ARIM's own default. }}
+{{! Automatic answers ({{?XX_T_ARIM_*}}): written off while there is no callsign and put back once (lib/template.sh _tpl_nocall_keys). }}
 [port]
 mycall={{XX_CALL}}
-gridsq={{XX_GRID}}
+{{~XX_GRID}}gridsq={{XX_GRID}}
+{{?XX_T_ARIM_LISTEN}}listen={{XX_T_ARIM_LISTEN}}
 [arim]
 mycall={{XX_CALL}}

@@ -602,6 +602,66 @@ _mode_verify_started() {
   return 1
 }
 
+# ---- no callsign yet (NOCALL): listen only ----
+# Every mode still starts so the operator can listen. The app configs never transmit by
+# themselves without a callsign (Dire Wolf refuses beacons, digipeating and IGate with
+# NOCALL; JS8Call's auto-reply is written off; Pat's listen list is empty), so the only
+# refusal is Pat set to answer other stations by itself.
+
+# _mode_nocall: rc 0 when no callsign is saved (NOCALL, or none at all).
+_mode_nocall() {
+  local c
+  # _kv_get returns 1 when user.conf or the key is missing: no callsign either.
+  c="$(_kv_get "$XX_CONFIG_DIR/user.conf" XX_CALL)" || c=""
+  id_is_nocall "$c"
+}
+
+# _mode_pat_auto: print what makes Pat transmit by itself, rc 0 if anything does:
+#   "listen"   a radio listener in its "listen" list: Pat v1.1.0 app/listen.go enables ardop,
+#              ax25 (ax25+agwpe, ax25+linux), varahf, varafm and pactor listeners, which answer
+#              incoming connections (ax25 also sends its beacon). "telnet" is internet only.
+#   "schedule" a non-empty "schedule" (cfg/config.go: cron-like commands, e.g. connect).
+# Without jq (needed for Pat's settings anyway) nothing can be read: rc 1.
+_mode_pat_auto() {
+  local f="${XDG_CONFIG_HOME:-$HOME/.config}/pat/config.json"
+  [ -f "$f" ] || return 1
+  command -v jq >/dev/null 2>&1 || return 1
+  jq -er '[ (if ([(.listen // [])[] | ascii_downcase | split(",")[] | select(. != "" and . != "telnet")] | length) > 0 then "listen" else empty end),
+            (if ((.schedule // {}) | length) > 0 then "schedule" else empty end) ]
+          | if length > 0 then join(" and ") else error("none") end' "$f" 2>/dev/null
+}
+
+# _mode_nocall_gate <mode>: without a callsign, refuse a mode that would transmit by itself.
+_mode_nocall_gate() {
+  _mode_nocall || return 0
+  local why
+  case " $(mode_units_for "$1" | tr '\n' ' ') " in
+    *" pat "*)
+      if why="$(_mode_pat_auto)"; then
+        ui_fail "No callsign set, and Pat is set to transmit by itself (\"$why\" in its settings: answering other stations over the radio, or connecting on a timer). Nothing was started."
+        printf '    Fix: empty "listen" (telnet may stay) and "schedule" in %s (Pat web page > Config), or save your callsign with: %s user --edit\n' "${XDG_CONFIG_HOME:-$HOME/.config}/pat/config.json" "$XX_PREFIX" >&2
+        return 1
+      fi ;;
+  esac
+}
+
+# _mode_nocall_notes <mode>: the listen-only note, plus what to leave alone in this mode;
+# the grid note for the modes ARIM, gARIM and vARIM use (ARDOP or VARA) when no grid is saved.
+_mode_nocall_notes() {
+  local g
+  case " $(mode_units_for "$1" | tr '\n' ' ') " in
+    *" ardop "*|*" vara-hf "*)
+      g="$(_kv_get "$XX_CONFIG_DIR/user.conf" XX_GRID)" || g=""
+      [ -n "$g" ] || id_nogrid_note ;;
+  esac
+  _mode_nocall || return 0
+  id_nocall_note
+  case "$1" in
+    winlink-*) ui_note "Pat only transmits when you press Connect: leave it until you have your callsign." ;;
+    aprs) ui_note "In YAAC, leave beacons and transmitting off until you have your callsign." ;;
+  esac
+}
+
 # mode_start <mode>: switch to the mode. rc 0 ok, 1 refused/failed.
 mode_start() {
   local m="$1" u a n="" app f
@@ -613,6 +673,7 @@ mode_start() {
     return 1
   fi
   mode_session_ok || return 1
+  _mode_nocall_gate "$m" || return 1
   while IFS= read -r u; do [ -z "$u" ] || new+=("$u"); done < <(mode_units_for "$m")
   mode_check "$m" "${new[@]}" || return 1
   # What is running now comes from the unit files we wrote, not from the mode file.
@@ -673,6 +734,7 @@ mode_start() {
   printf '%s\n' "$m" > "$(_mode_file)" || { ui_fail "Could not record the mode in $(_mode_file)."; return 1; }
   ui_ok "Mode: $m"
   _mode_notes "$m" ui_note
+  _mode_nocall_notes "$m"
   case " ${new[*]} " in
     *" ardop "*)
       _mode_firewall_on || ui_note "ardopcf accepts connections from your local network; turn on the firewall with \`$XX_PREFIX harden\`."

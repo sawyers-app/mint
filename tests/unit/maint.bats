@@ -880,3 +880,24 @@ date_origin() { # make_origin, plus date tags on new commits: v26.12.18, v26.12.
 @test "the weekly update check has a start timeout so a stalled download can't block next week's" {
   grep -qx 'TimeoutStartSec=15min' "$XX_REPO_DIR/config/templates/systemd/amrron-update-check.service.tmpl"
 }
+
+@test "nocall: doctor shows the listen-only note without a callsign, and it is not a failure" {
+  load_cmd doctor
+  state_set wsjtx float apt ok
+  write_radio_conf
+  printf 'XX_CALL=NOCALL\nXX_GRID=\n' > "$XX_CONFIG_DIR/user.conf"
+  run -0 cmd_main
+  [[ "$output" == *"No callsign set: the radio apps are set up to listen only. Don't transmit until you have a license and have run: amrron user --edit"* ]]
+  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87\n' > "$XX_CONFIG_DIR/user.conf"
+  run -0 cmd_main
+  [[ "$output" != *"No callsign set"* ]]
+}
+
+@test "nocall I1: doctor says a blank grid makes ARIM send a made-up grid" {
+  load_cmd doctor
+  state_set wsjtx float apt ok
+  write_radio_conf
+  printf 'XX_CALL=KD7ABC\nXX_GRID=\n' > "$XX_CONFIG_DIR/user.conf"
+  run -0 cmd_main
+  [[ "$output" == *"No grid square set: ARIM, gARIM and vARIM send a made-up grid (DM65)"* ]]
+}

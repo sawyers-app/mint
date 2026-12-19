@@ -779,10 +779,14 @@ _step_copy() {
     card="$(mktemp -d "$XX_CACHE_DIR/android-card.XXXXXX")/station-card.txt" || { log_error "Could not make a temporary folder. Free some disk space."; return 1; }
     {
       printf 'AmRRON station card (copied from this station on %s)\n\n' "$(date '+%Y-%m-%d')"
-      printf 'Callsign:        %s\n' "${XX_CALL:-not set (run: ${XX_PREFIX} user)}"
+      if id_is_nocall "${XX_CALL:-}"; then
+        printf 'Callsign:        none yet (listen only; add it with: %s user --edit)\n' "$XX_PREFIX"
+      else
+        printf 'Callsign:        %s\n' "$XX_CALL"
+      fi
       printf 'Grid square:     %s\n' "${XX_GRID:-not set}"
       printf 'Name:            %s\n' "${XX_NAME_OP:-not set}"
-      [ -z "${XX_CALL:-}" ] || printf 'Winlink address: %s@winlink.org\n' "$XX_CALL"
+      id_is_nocall "${XX_CALL:-}" || printf 'Winlink address: %s@winlink.org\n' "$XX_CALL"
       [ -z "$pw" ] || printf 'Winlink password: %s\n' "$pw"
     } > "$card" || { rm -rf "${card%/*}"; log_error "Could not write the station card. Check free disk space."; return 1; }
     _android_push "$card" /sdcard/Download/amrron || rc=1

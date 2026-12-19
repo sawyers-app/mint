@@ -200,3 +200,9 @@ setup() {
   run -0 env XX_STATE_DIR="$XX_STATE_DIR" XX_CONFIG_DIR="$XX_CONFIG_DIR" "$ST" update
   [ -z "$output" ]
 }
+
+@test "nocall: status shows NOCALL as no callsign and a blank grid as not set" {
+  printf 'XX_CALL=NOCALL\nXX_GRID=\n' > "$XX_CONFIG_DIR/user.conf"
+  run "$ST" call; [ "$output" = "NOCALL (listen only)" ]
+  run "$ST" grid; [[ "$output" == *"no grid: run amrron grid"* ]]
+}

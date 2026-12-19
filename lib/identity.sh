@@ -45,6 +45,75 @@ id_valid_grid() {
   printf '%s\n' "$g"
 }
 
+# No callsign yet: stored and written into the app configs as NOCALL (the placeholder
+# Dire Wolf and ARIM use themselves). The apps are then set up to listen only.
+XX_NOCALL=NOCALL
+
+# _id_trim_upper <s>: print <s> upper-cased with leading/trailing blanks removed.
+_id_trim_upper() {
+  local c
+  c="$(printf '%s' "${1:-}" | tr '[:lower:]' '[:upper:]')"
+  c="${c#"${c%%[![:space:]]*}"}"
+  printf '%s\n' "${c%"${c##*[![:space:]]}"}"
+}
+
+# id_norm_call <s>: like id_valid_call, but a blank answer, "nocall" or "n0call" (with a
+# zero, an easy mistype; Dire Wolf treats it as no callsign too), any case, is accepted
+# and printed as NOCALL.
+id_norm_call() {
+  local c
+  c="$(_id_trim_upper "${1:-}")"
+  if [ -z "$c" ] || [ "$c" = "$XX_NOCALL" ] || [ "$c" = N0CALL ]; then
+    printf '%s\n' "$XX_NOCALL"
+    return 0
+  fi
+  id_valid_call "$c"
+}
+
+# id_norm_grid <s>: like id_valid_grid, but a blank answer or "none" (any case: clears
+# a saved grid) is accepted and prints nothing.
+id_norm_grid() {
+  local g
+  g="$(_id_trim_upper "${1:-}")"
+  if [ -z "$g" ] || [ "$g" = NONE ]; then
+    printf '\n'
+    return 0
+  fi
+  id_valid_grid "$g"
+}
+
+# id_is_nocall <call>: rc 0 when there is no real callsign (NOCALL or empty).
+id_is_nocall() {
+  [ -z "${1:-}" ] || [ "$1" = "$XX_NOCALL" ]
+}
+
+# id_nocall_note: the one listen-only note shown while there is no callsign.
+id_nocall_note() {
+  ui_note "No callsign set: the radio apps are set up to listen only. Don't transmit until you have a license and have run: ${XX_PREFIX:-amrron} user --edit"
+}
+
+# id_nogrid_note: without a grid, ARIM, gARIM and vARIM still send one. ARIM 2.12
+# (src/ini.c, ini.h DEFAULT_TNC_GRIDSQ) uses "DM65" when arim.ini has no valid gridsq and
+# hands it to the TNC (ardop_cmds.c: GRIDSQUARE) and to its beacon.
+id_nogrid_note() {
+  ui_note "No grid square set: ARIM, gARIM and vARIM send a made-up grid (DM65) when they transmit. Set yours first with: ${XX_PREFIX:-amrron} grid <your grid>"
+}
+
+# id_notes <call> <grid>: the listen-only note without a callsign, the grid note without a grid.
+id_notes() {
+  if id_is_nocall "${1:-}"; then id_nocall_note; fi
+  if [ -z "${2:-}" ]; then id_nogrid_note; fi
+}
+
+# id_winlink_hint <old call> <new call>: from no callsign to a real one, point at the
+# Winlink password (never asked while there was no callsign), unless one is stored.
+id_winlink_hint() {
+  id_is_nocall "${1:-}" || return 0
+  ! id_is_nocall "${2:-}" || return 0
+  if secret_get winlink >/dev/null 2>&1; then return 0; fi
+  ui_note "Have a Winlink account? Add its password so Pat can use it: ${XX_PREFIX:-amrron} user --set-winlink-password"
+}
+
 # id_valid_name <s>: print the trimmed name and return 0 (1-64 chars, no control
 # characters), or return 1.
 id_valid_name() {
@@ -132,13 +201,13 @@ id_save() {
     "XX_CALL=${XX_CALL:-}" "XX_GRID=${XX_GRID:-}" "XX_NAME_OP=${XX_NAME_OP:-}"
 }
 
-# _id_ask <label> <validator> <example> <current> <out-var>
+# _id_ask <prompt> <what> <validator> <example> <current> <out-var>
 # Re-prompts until valid. Cancel keeps <current>; returns 1 only when cancelled
-# with nothing to keep.
+# with nothing to keep. A validator may accept a blank answer (id_norm_call/grid).
 _id_ask() {
-  local label="$1" validator="$2" example="$3" cur="$4" __out="$5" ans norm
+  local prompt="$1" what="$2" validator="$3" example="$4" cur="$5" __out="$6" ans norm
   while :; do
-    ans="$(ui_input "$label" "$cur")" || {
+    ans="$(ui_input "$prompt" "$cur")" || {
       [ -n "$cur" ] || return 1
       printf -v "$__out" '%s' "$cur"
       return 0
@@ -147,18 +216,21 @@ _id_ask() {
       printf -v "$__out" '%s' "$norm"
       return 0
     fi
-    printf '%s looks wrong — example: %s\n' "$label" "$example" >&2
+    printf '%s looks wrong — example: %s\n' "$what" "$example" >&2
   done
 }
 
 # id_prompt: ask for callsign, grid and name; sets (does not save) the XX_*
-# variables. Esc/cancel keeps the existing value; returns 1 if a value was
-# cancelled and there was nothing to keep.
+# variables. A blank callsign (or "nocall") becomes NOCALL and a blank grid stays
+# blank: not everyone has a callsign yet or knows their grid square. Esc/cancel keeps
+# the existing value; returns 1 if a value was cancelled and there was nothing to keep.
 id_prompt() {
   local call grid name
-  _id_ask "Callsign" id_valid_call "KD7ABC" "${XX_CALL:-}" call || return 1
-  _id_ask "Grid" id_valid_grid "CN87 or CN87up" "${XX_GRID:-}" grid || return 1
-  _id_ask "Name" id_valid_name "Pat Smith" "${XX_NAME_OP:-}" name || return 1
+  _id_ask "Callsign (leave blank if you don't have one yet)" Callsign id_norm_call \
+    "KD7ABC, or leave it blank" "${XX_CALL:-}" call || return 1
+  _id_ask "Grid square (leave blank if you don't know it, or type none to clear it; add it later with: ${XX_PREFIX:-amrron} grid)" "Grid square" id_norm_grid \
+    "CN87 or CN87up, or leave it blank" "${XX_GRID:-}" grid || return 1
+  _id_ask "Name" Name id_valid_name "Pat Smith" "${XX_NAME_OP:-}" name || return 1
   XX_CALL="$call"; XX_GRID="$grid"; XX_NAME_OP="$name"
   export XX_CALL XX_GRID XX_NAME_OP
 }

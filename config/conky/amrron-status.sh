@@ -140,9 +140,15 @@ next_net() {
 field="${1:-}"
 case "$field" in
   call)
-    kv "$XX_CONFIG_DIR/user.conf" XX_CALL || printf 'no callsign: run amrron user\n' ;;
+    v="$(kv "$XX_CONFIG_DIR/user.conf" XX_CALL)" || v=""
+    case "$v" in
+      '') printf 'no callsign: run amrron user\n' ;;
+      NOCALL) printf 'NOCALL (listen only)\n' ;;
+      *) printf '%s\n' "$v" ;;
+    esac ;;
   grid)
-    kv "$XX_CONFIG_DIR/user.conf" XX_GRID || printf 'no grid: run amrron user\n' ;;
+    v="$(kv "$XX_CONFIG_DIR/user.conf" XX_GRID)" || v=""
+    if [ -n "$v" ]; then printf '%s\n' "$v"; else printf 'no grid: run amrron grid\n'; fi ;;
   mode)
     m=""
     if [ -f "$XX_STATE_DIR/mode" ]; then IFS= read -r m < "$XX_STATE_DIR/mode" || [ -n "$m" ]; fi

@@ -89,7 +89,8 @@ _bk_items() {
     "$HOME/varim" \
     "$HOME/.ssh/authorized_keys" \
     "$HOME/.ssh/config" \
-    "$XX_STATE_DIR/android"
+    "$XX_STATE_DIR/android" \
+    "$XX_STATE_DIR/nocall-off"
   if [ "${1:-0}" = 1 ]; then
     printf '%s\n' \
       "$vara/VARA/VARA.ini" \

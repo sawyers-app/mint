@@ -382,6 +382,17 @@ _doctor_keys() {
   fi
 }
 
+# No callsign yet (NOCALL): the listen-only note. Informational, never a failure.
+# No grid: ARIM, gARIM and vARIM send a made-up one (id_nogrid_note).
+_doctor_identity() {
+  local c g
+  # _kv_get returns 1 when nothing is saved yet: setup asks for it, nothing to say here.
+  c="$(_kv_get "$XX_CONFIG_DIR/user.conf" XX_CALL)" || return 0
+  g="$(_kv_get "$XX_CONFIG_DIR/user.conf" XX_GRID)" || g=""
+  if [ "$c" = "$XX_NOCALL" ]; then id_nocall_note; fi
+  if [ -z "$g" ]; then id_nogrid_note; fi
+}
+
 _doctor_journal() {
   local lines
   lines="$(journal_list)" || return 1
@@ -403,6 +414,7 @@ cmd_main() {
   [ $# -eq 0 ] || { _doctor_usage >&2; return 2; }
   _DOCTOR_BAD=0
   _doctor_system
+  _doctor_identity
   _doctor_apps
   _doctor_vara_tools
   _doctor_keys

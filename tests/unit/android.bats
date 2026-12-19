@@ -1558,3 +1558,14 @@ no_bigfiles() { bash -c 'trap "" XFSZ; ulimit -f 100; exec "$@"' no_bigfiles "$@
   [ -s "$ST/inflight.tsv" ]
   run -1 grep -qx debloat "$ST/steps"
 }
+
+@test "nocall: the station card says no callsign yet and has no Winlink address" {
+  moto_phone
+  mkdir -p "$XDG_CONFIG_HOME/amrron"
+  printf 'XX_CALL=NOCALL\nXX_GRID=\nXX_NAME_OP=Pat\n' > "$XDG_CONFIG_HOME/amrron/user.conf"
+  run -0 android --step copy < <(printf '\n')
+  card="$P/fs/sdcard/Download/amrron/station-card.txt"
+  grep -q 'Callsign: *none yet' "$card"
+  grep -q 'Grid square: *not set' "$card"
+  run -1 grep -q 'winlink.org' "$card"
+}
