@@ -272,7 +272,7 @@ _mc_station_direct() {
   done
   if [ -f "$conf" ]; then
     for c in XX_CAT_DEV XX_PTT_DEV; do
-      p="$(sed -n "s/^$c=//p" "$conf" | tail -n 1)"
+      p="$(radio_conf_get "$c")" || p=""
       p="${p#\"}"; p="${p%\"}"; p="${p#\'}"; p="${p%\'}"
       case "$p" in /*) if [ -e "$p" ]; then readlink -f -- "$p"; fi ;; esac
     done

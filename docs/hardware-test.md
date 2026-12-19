@@ -41,7 +41,8 @@ your callsign) for every transmitting step, with the power at the lowest setting
 ### 1.1a Bring Linux Mint up to date (fresh Mint)
 
 - [ ] On a freshly installed Mint that has not been updated yet, after the callsign
-  questions.  **Expect:** "A fresh Linux Mint has many updates waiting…" and
+  questions.  **Expect:** "Linux Mint may have updates waiting; …" (or "N updates are waiting for
+  Linux Mint; …" when the count is known) and
   "Bring Linux Mint up to date first? (recommended, about 10–30 minutes)" with Yes as
   the default; nothing is installed before you answer.
 - [ ] Press Enter (Yes).  **Expect:** one live line that keeps changing:
@@ -418,6 +419,45 @@ installer will never fetch it). Install Wine first: `amrron setup --only wine` (
   uncomment CPU/Memory/Temp/Wi-Fi and check them (including `°C`).
 - [ ] `garim` and `varim` from the menu and `arim` from a terminal in any folder start
   and show your callsign.
+- [ ] Menu icons: after `amrron setup --only <id>` (or Easy Install), open the Cinnamon menu
+  and look at each of the 13 entries that carry an icon. **Expect:** the picture shows (not a
+  blank or "missing image" square) for: js8call-improved, data2g (network icon), commstat and
+  commstatone (CommStat picture), mercury (Mercury picture), ragtime, freedv (microphone),
+  ardopcf (TNC picture), qttermtcp, yaac, uad-ng (phone), adamant (chat) and tuta (mail).
+  `ls ~/.local/share/icons/hicolor/*/apps/amrron-*.png` lists the files for the ones that use
+  a project picture, and the same entry as a desktop shortcut shows the same icon.
+  **Record:** any entry whose icon is missing or the wrong picture.
+- [ ] Icons after an upgrade: on a machine installed with a version from before the icons,
+  run `amrron update`. **Expect:** the menu entries now show their icons without installing
+  anything again (log in again or run `gtk-update-icon-cache` only if the menu is stale), and
+  QtTermTCP has a menu entry.
+- [ ] `amrron setup --remove <id>` for one of them: its `amrron-<id>.png` files are gone.
+
+## 12a. Setup without a callsign (NOCALL)
+
+Use a machine (or a fresh user) with no saved callsign. Needs the radio apps installed.
+
+- [ ] Run `amrron setup` and press Enter at the callsign and grid questions. **Expect:** a
+  note that no callsign is set and the apps are listen-only; no Winlink question; setup
+  carries on and finishes. `amrron user` says "Callsign: NOCALL (none yet: listen only)".
+- [ ] JS8Call: open Settings. **Expect:** callsign NOCALL and auto-reply at startup OFF
+  (`grep AutoreplyOnAtStartup ~/.config/JS8Call*.ini` says false).
+- [ ] Run `amrron user --edit` and enter your real callsign. **Expect:** the JS8Call line now
+  says true again (once: set it off yourself, run `amrron user --edit` again, and it stays
+  off).
+- [ ] Back to NOCALL. ARIM, gARIM and vARIM: `listen` and `enpingack` are FALSE (vARIM:
+  `listen` OFF) in their ini files. With no grid, the grid line is commented out, and
+  `amrron mode winlink-ardop` prints the note that ARIM, gARIM and vARIM send a made-up
+  grid (DM65) when they transmit. Save a real call: the values return to TRUE (ON).
+- [ ] Pat refusal: in Pat's config.json put `"ax25"` or `"ardop"` into `listen`, with no
+  callsign. Run `amrron mode winlink-ardop`. **Expect:** "No callsign set, and Pat is set to
+  transmit by itself", a Fix line, and nothing started. Empty `listen` (telnet may stay) and
+  it starts.
+- [ ] Dire Wolf (`amrron mode aprs`) with MYCALL NOCALL, radio connected. **Expect:** no
+  beacon, no digipeating and no IGate: nothing keys the radio during ten minutes (watch the
+  PTT light).
+- [ ] `amrron grid <your grid>` and then `amrron grid --clear`. **Expect:** the second writes
+  the apps again without a grid.
 
 ## 13. More radios and GPS time
 
@@ -623,7 +663,8 @@ Install the tools first: `amrron setup --only meshcore-tools`.
 | 9 fldigi | | |
 | 10 VARA | | |
 | 11 Doctor | | |
-| 12 Desktop | | |
+| 12 Desktop + menu icons | | |
+| 12a No callsign (NOCALL) | | |
 | 13 More radios + GPS time | | |
 | 14 ARDOP keying, Tri-Mode, Pat | | |
 | 15 Backup + SSH | | |

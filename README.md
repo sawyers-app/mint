@@ -21,7 +21,9 @@ project into `~/.local/share/amrron/src`, adds one command, `amrron`, to
 needs to be run as root; it asks for your password only when a step needs it.
 The first time, `amrron setup` offers to bring Linux Mint up to date before it
 installs anything (recommended; it uses Mint's own updater, or run it any time with
-`amrron setup --upgrade`).
+`amrron setup --upgrade`). While it works, one live progress line shows what is
+happening. If the update needs a restart, setup asks at the very end, after your apps
+are installed, so you can restart right there.
 
 Want to read the script first? Good idea: open the address in the command in your
 browser before you run it.
@@ -402,7 +404,9 @@ have no eraser (none is needed).
 
 **Offline:** `amrron meshcore download --all` (a few hundred MB) saves every file under
 `~/.local/state/amrron/meshcore/<version>/`; later flashes use those copies, with no
-internet. Every file comes from MeshCore (its GitHub releases, or its web flasher for some
+internet. Backups (`amrron backup`) do not include these saved files: after restoring onto a
+rebuilt machine, run `amrron meshcore download --all` again (while online) before flashing
+offline. Every file comes from MeshCore (its GitHub releases, or its web flasher for some
 erasers) and is checked against a pinned checksum before the board is erased and again
 right before it is written. Use a USB data cable (some only charge). Your station's own
 serial ports are never offered: the radio's control and keying ports (every port of the
