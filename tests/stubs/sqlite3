@@ -1,0 +1,6 @@
+#!/bin/bash
+# sqlite3 stub: logs argv, then the SQL read from stdin (when stdin is not a terminal).
+# $SQLITE3_STUB_RC makes it fail.
+printf 'sqlite3 %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+[ -t 0 ] || cat >> "${STUB_LOG:-/dev/null}"
+exit "${SQLITE3_STUB_RC:-0}"

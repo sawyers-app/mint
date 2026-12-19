@@ -264,10 +264,9 @@ patch_fixture() {
   done
 }
 
-@test "chirp stays apt and its note points to the official CHIRP-next page" {
-  [ "$(cat_get chirp method)" = apt ]
-  [[ "$(cat_get chirp note)" == *"February 2024"* ]]
-  [[ "$(cat_get chirp note)" == *"chirpmyradio.com/projects/chirp/wiki/ChirpOnLinux"* ]]
+@test "chirp is the Flathub CHIRP-next (ruling R-1.1b replaced the apt package)" {
+  [ "$(cat_get chirp method)" = flatpak ]
+  [[ "$(cat_get chirp note)" == *dialout* ]]
 }
 
 @test "known-container-gaps.txt lists each app once, as '<id> | <reason>'" {
@@ -447,7 +446,7 @@ patch_fixture() {
 
 # --- part B: comms, security, utilities, desktop (Task 12) ---------------------------
 
-PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail blackmail localsend keepassxc veracrypt kleopatra gpa gtkhash pgpony pfte wireshark etcher lynis opensnitch fail2ban ufw libreoffice audio adb uad-ng vicinae conky wine gum jq chirp-next"
+PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail blackmail localsend keepassxc veracrypt kleopatra gpa gtkhash pgpony pfte wireshark etcher lynis opensnitch fail2ban ufw libreoffice audio adb uad-ng vicinae conky wine gum jq"
 
 @test "every app from the Task 12 table is in the catalog" {
   local id missing=""
@@ -463,7 +462,7 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
 
 @test "the never-re-host programs have no download address in the catalog" {
   local id
-  for id in vara winlink-express varac vb6 pfte; do
+  for id in vara winlink-express varac vb6; do
     if cat_get "$id" name >/dev/null 2>&1; then
       [ -z "$(cat_get "$id" url)" ] || { echo "$id has a url"; false; }
     fi
@@ -521,10 +520,10 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
   [ "$(cat_get conky pkg)" = conky-all ]
   [ "$(cat_get blackmail method)" = bookmark ]
   [ "$(cat_get blackmail url)" = https://black.com ]
-  [ "$(cat_get pfte method)" = manual ]
-  [[ "$(cat_get pfte hint)" == *paranoiaworks.com/download/* ]]
+  [ "$(cat_get pfte method)" = deb ]
+  [[ "$(cat_get pfte url)" == https://paranoiaworks.com/download/* ]]
   local id
-  for id in signal session simplex adamant thunderbird protonmail tuta nmail blackmail localsend keepassxc veracrypt kleopatra gpa gtkhash pgpony wireshark etcher lynis ufw libreoffice audio adb uad-ng vicinae conky gum jq; do
+  for id in signal session simplex adamant thunderbird protonmail tuta nmail blackmail localsend keepassxc veracrypt kleopatra gpa gtkhash pgpony pfte wireshark etcher lynis ufw libreoffice audio adb uad-ng vicinae conky gum jq; do
     [ "$(cat_get "$id" easy)" = yes ] || { echo "$id should be easy=yes"; false; }
   done
 }
@@ -551,14 +550,6 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
   [ "$(cat_get jq method)" = apt ]
   [ "$(cat_get jq pkg)" = jq ]
   [ "$(cat_get jq easy)" = yes ]
-}
-
-@test "chirp-next is a manual, optional app that points to the official page" {
-  [ "$(cat_get chirp-next method)" = manual ]
-  [ "$(cat_get chirp-next easy)" = no ]
-  [[ "$(cat_get chirp-next hint)" == *AppImage* ]]
-  [[ "$(cat_get chirp-next hint)" == *chirpmyradio.com* ]]
-  [ -z "$(cat_get chirp-next url)" ]
 }
 
 @test "vicinae notes its X11 limits instead of hiding them" {
@@ -792,12 +783,6 @@ wine_fixture() {
   [ -x "$HOME/Applications/$(cat_get adamant name | tr -d ' /').AppImage" ]
 }
 
-@test "chirp-next (manual) skips cleanly when no file is given" {
-  run method_install chirp-next
-  [ "$status" -ne 0 ]
-  [ "$(cat "$XX_FAIL_FILE")" = user_skipped ]
-}
-
 @test "blackmail (bookmark) is saved to the bookmarks file" {
   method_install blackmail
   method_check blackmail
@@ -885,10 +870,10 @@ wine_fixture() {
   [[ " $(cat_get audio pkg) " != *" pipewire "* ]]
 }
 
-@test "I2a: PFTE has no real installed-check, so it is not in Easy Install" {
-  [ "$(cat_get pfte method)" = manual ]
-  [ -z "$(cat_get pfte bin)" ]
-  [ "$(cat_get pfte easy)" = no ]
+@test "I2a: PFTE is checked through dpkg (package pfte), so it is back in Easy Install (R-1.1c)" {
+  [ "$(cat_get pfte method)" = deb ]
+  [ "$(cat_get pfte pkg)" = pfte ]
+  [ "$(cat_get pfte easy)" = yes ]
 }
 
 @test "I1: no stale 'Configuration is added in a later task' comments" {

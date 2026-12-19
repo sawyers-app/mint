@@ -28,7 +28,7 @@ pat | Needs a sound card or radio to do anything; only the install and the insta
 arim | Needs a sound card or radio to do anything; only the install and the installed-check are exercised.
 qttermtcp | 32-bit GUI program: installed and its i386 Qt libraries resolved, but it was not started (no display).
 gps | The gpsd and chrony services are not started in the container (no GPS device, no systemd).
-chirp | GUI program, and installed from Linux Mint's apt package: the newer CHIRP-next AppImage cannot be downloaded by script (archive.chirpmyradio.com answers with a Cloudflare 403 challenge), so no checksum could be verified.
+chirp | GUI program from Flathub: the smoke check proves the Flatpak installs (it needs network access to Flathub), not that the window opens or reaches a radio.
 signal | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
 session | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
 simplex | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
@@ -53,5 +53,12 @@ opensnitch | Needs systemd and kernel packet-queue support: only the install and
 fail2ban | The service is not started in the container (no systemd); only the install and the installed-check are exercised.
 ufw | The firewall is not turned on in the container (no kernel firewall access); only the install and the installed-check are exercised.
 wine | No display: the 32-bit packages and the pinned winetricks are installed, but no Wine prefix is created or started (that is 'amrron vara').
-pfte | Manual download: the smoke run has nobody to give it a file, so it is skipped; the manual flow is covered by unit tests.
-chirp-next | Manual download: the smoke run has nobody to give it a file, so it is skipped; the manual flow is covered by unit tests.
+pfte | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+freedv | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+gtkterm | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+putty | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+filezilla | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+onboard | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
+ax25 | Needs a TNC or Dire Wolf and kernel AX.25 support: only the install and the installed-check are exercised.
+amrron-keys | Imported into the test user's keyring only; nothing is verified with it.
+amrron-library | Bookmarks only: the smoke check proves they are written, not that the pages open.
