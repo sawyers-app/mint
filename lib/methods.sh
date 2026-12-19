@@ -601,12 +601,18 @@ desktop_entry_write() {
   printf '%s\n' '[Desktop Entry]' "$@" > "$f"
 }
 
+# _m_data_home: the base folder of the user's menu entries and icons.
+_m_data_home() { printf '%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}"; }
+# desktop_apps_dir: where the user's app-menu entries live.
+desktop_apps_dir() { printf '%s/applications\n' "$(_m_data_home)"; }
+
 # desktop_app_entry <id> <Name> <comment> <command> [icon file]: the app-menu entry
-# ~/.local/share/applications/<id>.desktop, Exec quoted. Without an icon file the
-# app's catalog icon is used (app_icon_install).
+# $(desktop_apps_dir)/<id>.desktop, Exec quoted. Without an icon file the app's
+# catalog icon is used (app_icon_install).
 desktop_app_entry() {
-  local dir="$HOME/.local/share/applications" v="${5:-}"
+  local dir v="${5:-}"
   local -a icon=()
+  dir="$(desktop_apps_dir)"
   if [ -z "$v" ]; then
     app_icon_install "$1"
     v="$_M_ICON"
@@ -627,7 +633,7 @@ desktop_app_entry() {
 _M_ICON_FALLBACK=applications-other
 _M_ICON_SIDES="16 22 24 32 48 64 96 128 256 512"
 
-_m_icon_theme_dir() { printf '%s/icons/hicolor\n' "${XDG_DATA_HOME:-$HOME/.local/share}"; }
+_m_icon_theme_dir() { printf '%s/icons/hicolor\n' "$(_m_data_home)"; }
 # _m_icon_journal <id>: the journal's do-command for an app's icon (a no-op naming it).
 _m_icon_journal() { printf ': app icon %s-%s\n' "$XX_PREFIX" "$1"; }
 
@@ -731,7 +737,7 @@ _m_appimage_paths() { # <id>: sets _M_APPIMAGE and _M_DESKTOP
   name="${name// /}"
   name="${name//\//}"
   _M_APPIMAGE="$HOME/Applications/$name.AppImage"
-  _M_DESKTOP="$HOME/.local/share/applications/$1.desktop"
+  _M_DESKTOP="$(desktop_apps_dir)/$1.desktop"
 }
 
 m_appimage_install() {
@@ -741,7 +747,7 @@ m_appimage_install() {
   _m_appimage_paths "$id" || return 1
   name="$(cat_name "$id")"
   desc="$(cat_get "$id" desc)" || return 1
-  if ! { mkdir -p "$HOME/Applications" "$HOME/.local/share/applications" \
+  if ! { mkdir -p "$HOME/Applications" "$(desktop_apps_dir)" \
       && cp -f "$_M_FILE" "$_M_APPIMAGE" \
       && chmod +x "$_M_APPIMAGE"; }; then
     method_fail disk_full "Could not save $name into $HOME/Applications. Check free disk space and retry."

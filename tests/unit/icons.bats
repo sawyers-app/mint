@@ -28,7 +28,7 @@ STOCK_ICONS="applications-other network-wireless audio-input-microphone mail-sen
   mail-unread security-high applications-utilities accessories-text-editor gnome-globe mark-location"
 
 # Ids whose menu entry is written by desktop_app_entry and takes its icon from the catalog.
-CATALOG_ICON_IDS="commstat commstatone mercury ragtime yaac qttermtcp uad-ng data2g freedv adamant tuta js8call-improved"
+CATALOG_ICON_IDS="ardopcf commstat commstatone mercury ragtime yaac qttermtcp uad-ng data2g freedv adamant tuta js8call-improved"
 
 # _icon_ok <value>: a stock name above, or a square PNG of a hicolor size in assets/icons.
 _icon_ok() {
@@ -80,7 +80,7 @@ demo_repo() {
   for f in "$ASSETS"/*; do
     [ "${f##*/}" != SOURCE.md ] || continue
     sum="$(sha256sum "$f" | cut -d' ' -f1)"
-    grep -q "${f##*/}.*$sum" "$ASSETS/SOURCE.md" || bad="$bad ${f##*/}"
+    grep -qF "| \`${f##*/}\` | \`$sum\` |" "$ASSETS/SOURCE.md" || bad="$bad ${f##*/}"
   done
   [ -z "$bad" ] || { echo "not in SOURCE.md:$bad"; false; }
 }
@@ -213,5 +213,70 @@ demo_repo() {
   demo_repo ragtime.png
   desktop_app_entry ragtime "Ragtime" "Chat" /bin/true
   app_icon_remove data2g
+  [ -f "$HI/256x256/apps/amrron-ragtime.png" ]
+}
+
+@test "the ARDOP screen entry uses AmRRON's TNC icon; remove deletes it" {
+  export XX_REPO_DIR="$REPO_ROOT"
+  CAT_DATA["ardopcf|url"]="https://example.test/ardopcf-fixture"
+  patch_fixture ardopcf ardopcf-fixture
+  method_install ardopcf
+  grep -qx 'Icon=amrron-ardopcf' "$APPS_DIR/ardopcf.desktop"
+  cmp "$ASSETS/tnc_icon-128.png" "$HI/128x128/apps/amrron-ardopcf.png"
+  method_remove ardopcf
+  [ ! -e "$HI/128x128/apps/amrron-ardopcf.png" ]
+}
+
+@test "with XDG_DATA_HOME elsewhere, the menu entry and its icon both go there" {
+  demo_repo ragtime.png
+  export XDG_DATA_HOME="$BATS_TEST_TMPDIR/data"
+  desktop_app_entry ragtime "Ragtime" "Chat" /bin/true
+  grep -qx 'Icon=amrron-ragtime' "$XDG_DATA_HOME/applications/ragtime.desktop"
+  [ -f "$XDG_DATA_HOME/icons/hicolor/256x256/apps/amrron-ragtime.png" ]
+  [ ! -e "$APPS_DIR/ragtime.desktop" ]
+  app_icon_remove ragtime
+  [ ! -e "$XDG_DATA_HOME/icons/hicolor/256x256/apps/amrron-ragtime.png" ]
+}
+
+# old_entry <id>: a menu entry as an earlier version wrote it (no Icon= line).
+old_entry() {
+  mkdir -p "$APPS_DIR"
+  printf '[Desktop Entry]\nType=Application\nName=%s\nExec=/bin/true\nTerminal=false\n' "$1" > "$APPS_DIR/$1.desktop"
+}
+
+@test "apps_menu_refresh: entries from an earlier version get their icon; QtTermTCP gets its entry" {
+  export XX_REPO_DIR="$REPO_ROOT"
+  state_set ragtime 0.6.0-beta config ok
+  state_set ardopcf 1.0.4.1.3 config ok
+  state_set qttermtcp 20260218 config ok
+  old_entry ragtime
+  old_entry ardopcf
+  printf 'Icon=mail-send-receive\n' >> "$APPS_DIR/ardopcf.desktop"
+  old_entry yaac
+  mkdir -p "$(_apps_tgt)/bin"
+  printf '#!/bin/sh\n' > "$(_apps_bin_path QtTermTCP)"
+  chmod +x "$(_apps_bin_path QtTermTCP)"
+  run -0 apps_menu_refresh
+  grep -qx 'Icon=amrron-ragtime' "$APPS_DIR/ragtime.desktop"
+  grep -qx 'Name=ragtime' "$APPS_DIR/ragtime.desktop"
+  [ "$(grep -c '^Icon=' "$APPS_DIR/ardopcf.desktop")" = 1 ]
+  grep -qx 'Icon=amrron-ardopcf' "$APPS_DIR/ardopcf.desktop"
+  [ -f "$HI/256x256/apps/amrron-ragtime.png" ]
+  grep -qx 'Icon=amrron-qttermtcp' "$APPS_DIR/qttermtcp.desktop"
+  # yaac is not installed (no state row): its entry is left alone.
+  ! grep -q '^Icon=' "$APPS_DIR/yaac.desktop"
+  # A second run changes nothing.
+  local before
+  before="$(cat "$APPS_DIR/ragtime.desktop")"
+  run -0 apps_menu_refresh
+  [ "$(cat "$APPS_DIR/ragtime.desktop")" = "$before" ]
+}
+
+@test "amrron update --apps gives an earlier version's menu entries their icons" {
+  export XX_REPO_DIR="$REPO_ROOT" XX_CATALOG="$REPO_ROOT/apps.sh"
+  state_set ragtime 0.6.0-beta config ok
+  old_entry ragtime
+  run "$REPO_ROOT/bin/dispatch" update --apps
+  grep -qx 'Icon=amrron-ragtime' "$APPS_DIR/ragtime.desktop"
   [ -f "$HI/256x256/apps/amrron-ragtime.png" ]
 }

@@ -191,6 +191,8 @@ _update_post() { # <prev|"">
   if [ "$(state_get conky status 2>/dev/null)" = ok ] && declare -F conky::configure >/dev/null; then
     conky::configure || ui_note "The Conky panel could not be refreshed (see: $XX_PREFIX log). Retry: $XX_PREFIX setup --only conky"
   fi
+  # Menu icons (and QtTermTCP's menu entry) for apps an earlier version installed.
+  if declare -F apps_menu_refresh >/dev/null; then apps_menu_refresh; fi
   _update_apps || rc=$?
   # New versions may bring new settings files: write them from your callsign and radio.
   if ! template_render_all; then

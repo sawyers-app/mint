@@ -296,6 +296,7 @@ app ardopcf \
   method=config ver=1.0.4.1.3 bin=ardopcf \
   url="https://github.com/pflarue/ardop/releases/download/{ver}/ardopcf_amd64_Linux_64" \
   sha256=caf256ca1138ea992323bf8c6729a06aaaacb1b62181d0a7b2abba3dffaa9ad8 \
+  icon=tnc_icon-128.png \
   desc="ARDOP modem (TNC): the sound-card modem Pat uses for Winlink over HF."
 
 # source: https://gist.github.com/km4ack/7af44d08d95215da45be3e69decf6def
@@ -910,7 +911,7 @@ _apps_user_remove() {
   dir="$(_apps_data_dir)/apps/$id"
   rm -rf "$(_apps_data_dir)/venvs/$id" \
     || { method_fail unknown "Could not delete the Python environment for $id. Remove $(_apps_data_dir)/venvs/$id by hand."; return 1; }
-  rm -f "$(_apps_launcher_path "$launcher")" "$HOME/.local/share/applications/$id.desktop"
+  rm -f "$(_apps_launcher_path "$launcher")" "$(desktop_apps_dir)/$id.desktop"
   app_icon_remove "$id"
   [ ! -d "$dir" ] || ui_note "Removed $id, but kept its folder $dir because it may hold your data. Delete it yourself if you don't need it."
 }
@@ -1002,6 +1003,41 @@ amrron-forms::remove() {
     rm -f "$HOME/.nbems/CUSTOM/$f"
   done
   rm -f "$HOME/.nbems/CUSTOM/AmRRON Custom html Forms README"
+}
+
+# === Menu icons for apps installed earlier ===
+# apps_menu_refresh: `amrron update` (and update --apps) gives the menu entries of apps
+# installed by an earlier version the icon this version names, and adds QtTermTCP's
+# entry, so nothing needs reinstalling. Only entries we wrote (named <id>.desktop, for
+# apps with a catalog icon) are touched. Never fails the update: problems are warnings.
+apps_menu_refresh() {
+  local id f v apps changed=0
+  apps="$(desktop_apps_dir)"
+  for id in $(cat_ids); do
+    [ "$(state_get "$id" status 2>/dev/null)" = ok ] || continue
+    f="$apps/$id.desktop"
+    if [ "$id" = qttermtcp ] && [ ! -e "$f" ] && [ -x "$(_apps_bin_path QtTermTCP)" ]; then
+      if _qttermtcp_menu_entry; then changed=1; else log_warn "Could not add QtTermTCP to the app menu. Retry: $XX_PREFIX setup --only qttermtcp"; fi
+      continue
+    fi
+    [ -f "$f" ] || continue
+    if [ "$id" = flmsgviewer ]; then
+      v="$(_apps_data_dir)/apps/flmsgviewer/app_icon.png"
+      [ -f "$v" ] || continue
+    else
+      [ -n "$(cat_get "$id" icon)" ] || continue
+      app_icon_install "$id"
+      v="$_M_ICON"
+    fi
+    ! grep -qxF "Icon=$v" "$f" || continue
+    if write_atomic "$f" env XX_ICON="$v" awk '!/^Icon=/ { print } END { print "Icon=" ENVIRON["XX_ICON"] }' "$f"; then
+      changed=1
+    else
+      log_warn "Could not set the menu icon in $f. Retry: $XX_PREFIX setup --only $id"
+    fi
+  done
+  [ "$changed" = 0 ] || menu_refresh
+  return 0
 }
 
 # === FLMsg Viewer ===
@@ -1155,12 +1191,14 @@ ardopcf::install() {
 # runs '$XX_PREFIX mode gui' in a terminal (it keeps the firewall check) and waits for Enter
 # so the messages can be read.
 _ardopcf_menu_entry() {
-  local dir="$HOME/.local/share/applications" cmd
+  local dir cmd
+  dir="$(desktop_apps_dir)"
+  app_icon_install ardopcf
   printf -v cmd "%q mode gui; read -r -p 'Press Enter to close this window. ' _" "$HOME/.local/bin/$XX_PREFIX"
   if ! { mkdir -p "$dir" \
       && desktop_entry_write "$dir/ardopcf.desktop" Type=Application "Name=ARDOP screen" \
         "Comment=ARDOP's web screen (runs: $XX_PREFIX mode gui)" "Exec=bash -c $(_m_desktop_quote "$cmd")" \
-        Terminal=true Icon=mail-send-receive "Categories=HamRadio;Network;"; }; then
+        Terminal=true "Icon=$_M_ICON" "Categories=HamRadio;Network;"; }; then
     method_fail disk_full "Could not write the ARDOP screen menu entry in $dir. Check free disk space and retry."
     return 1
   fi
@@ -1172,7 +1210,8 @@ ardopcf::check() { [ -x "$(_apps_bin_path ardopcf)" ]; }
 ardopcf::remove() {
   journal_file_uninstall install "$(_apps_bin_path ardopcf)" \
     || { method_fail unknown "Could not remove $(_apps_bin_path ardopcf). Check that sudo works ('sudo -v') and retry."; return 1; }
-  rm -f "$HOME/.local/share/applications/ardopcf.desktop"
+  rm -f "$(desktop_apps_dir)/ardopcf.desktop"
+  app_icon_remove ardopcf
 }
 
 # === findardop ===
@@ -1297,7 +1336,7 @@ _apps_arim_check() {
 # _apps_arim_remove <id>: the program, launcher and menu entry; ~/<id> holds your messages.
 _apps_arim_remove() {
   m_tarball_remove "$1" || return 1
-  rm -f "$HOME/.local/share/applications/$1.desktop"
+  rm -f "$(desktop_apps_dir)/$1.desktop"
   [ ! -d "$HOME/$1" ] || ui_note "Removed $(cat_name "$1"), but kept $HOME/$1: it holds your messages, files and $1.ini. Delete it yourself if you don't need it."
 }
 
@@ -1308,8 +1347,12 @@ qttermtcp::install() {
   _m_apt_ensure libqt5widgets5t64:i386 libqt5gui5t64:i386 libqt5core5t64:i386 libqt5network5t64:i386 libqt5multimedia5:i386 libqt5serialport5:i386 libgl1:i386 || return 1
   _m_fetch qttermtcp || return 1
   _apps_install_bin qttermtcp "$_M_FILE" QtTermTCP || return 1
-  desktop_app_entry qttermtcp "QtTermTCP" "Packet radio terminal (BPQ nodes, VARA, ARDOP)" "$(_apps_bin_path QtTermTCP)" \
+  _qttermtcp_menu_entry \
     || { method_fail disk_full "Could not write the QtTermTCP menu entry. Check free disk space and retry."; return 1; }
+}
+
+_qttermtcp_menu_entry() {
+  desktop_app_entry qttermtcp "QtTermTCP" "Packet radio terminal (BPQ nodes, VARA, ARDOP)" "$(_apps_bin_path QtTermTCP)"
 }
 
 qttermtcp::check() { [ -x "$(_apps_bin_path QtTermTCP)" ]; }
@@ -1317,7 +1360,7 @@ qttermtcp::check() { [ -x "$(_apps_bin_path QtTermTCP)" ]; }
 qttermtcp::remove() {
   journal_file_uninstall install "$(_apps_bin_path QtTermTCP)" \
     || { method_fail unknown "Could not remove $(_apps_bin_path QtTermTCP). Check that sudo works ('sudo -v') and retry."; return 1; }
-  rm -f "$HOME/.local/share/applications/qttermtcp.desktop"
+  rm -f "$(desktop_apps_dir)/qttermtcp.desktop"
   app_icon_remove qttermtcp
 }
 
@@ -1334,7 +1377,7 @@ mercury::configure() {
     desktop_app_entry mercury "Mercury Modem" "HF data modem (Mercury)" "$(_apps_bin_path mercury-ui)" \
       || { method_fail disk_full "Could not write the Mercury menu entry. Check free disk space and retry."; return 1; }
   else
-    rm -f "$HOME/.local/share/applications/mercury.desktop"
+    rm -f "$(desktop_apps_dir)/mercury.desktop"
     app_icon_remove mercury
     ui_note "Mercury: the modem is installed (run it with: mercury), but its window could not be built, so there is no menu entry. The reason is in the log (latest.log); to try again run: $XX_PREFIX setup --only mercury"
   fi
@@ -1350,7 +1393,7 @@ mercury::configure() {
 
 mercury::remove() {
   m_source_remove mercury || return 1
-  rm -f "$HOME/.local/share/applications/mercury.desktop"
+  rm -f "$(desktop_apps_dir)/mercury.desktop"
   app_icon_remove mercury
 }
 
@@ -1382,7 +1425,7 @@ ragtime::install() {
     method_fail dependency "The Ragtime download did not contain an AppImage. Report this."
     return 1
   fi
-  if ! { mkdir -p "$HOME/Applications" "$HOME/.local/share/applications" \
+  if ! { mkdir -p "$HOME/Applications" "$(desktop_apps_dir)" \
       && cp -f "$img" "$_M_APPIMAGE" && chmod +x "$_M_APPIMAGE"; }; then
     rm -rf "$tmp"
     method_fail disk_full "Could not save Ragtime into $HOME/Applications. Check free disk space and retry."
@@ -1426,7 +1469,7 @@ yaac::check() {
 }
 
 yaac::remove() {
-  rm -f "$(_apps_launcher_path yaac)" "$HOME/.local/share/applications/yaac.desktop"
+  rm -f "$(_apps_launcher_path yaac)" "$(desktop_apps_dir)/yaac.desktop"
   app_icon_remove yaac
   ui_note "Removed the YAAC launcher but kept $(_apps_data_dir)/apps/yaac. Delete it yourself if you don't need it."
 }
@@ -2023,7 +2066,7 @@ uad-ng::install() {
 
 uad-ng::remove() {
   m_tarball_remove uad-ng || return 1
-  rm -f "$HOME/.local/bin/uad-ng" "$HOME/.local/share/applications/uad-ng.desktop"
+  rm -f "$HOME/.local/bin/uad-ng" "$(desktop_apps_dir)/uad-ng.desktop"
   app_icon_remove uad-ng
 }
 
