@@ -77,12 +77,14 @@ require_cmd() {
     || die "Required command '$1' was not found. Install it (sudo apt install $1) and run again."
 }
 
-# pkg_installed <pkg>: 0 when dpkg reports the package as installed (status "ii").
+# pkg_installed <pkg>: 0 when dpkg reports the package as installed (status "ii", also with an
+# error flag such as iiR: a broken package that was already here is never treated as ours).
 pkg_installed() {
   local out
   # shellcheck disable=SC2016  # ${db:Status-Abbrev} is dpkg-query's own format, not a shell variable
   out="$(dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null)" || return 1
-  [ "${out%% *}" = ii ]
+  case "$out" in ii*) return 0 ;; esac
+  return 1
 }
 
 # user_unit_dir: where our systemd user units go (XX_UNIT_DIR overrides, for tests).

@@ -750,7 +750,7 @@ _gps_other_ports() {
   local n d c p t
   local -a radio=()
   for c in XX_CAT_DEV XX_PTT_DEV; do
-    p="$(radio_conf_get "$c")" || p=""
+    p="$(radio_conf_get "$c" 2>/dev/null)" || p=""
     case "$p" in /*) t="$(readlink -f -- "$p")" && radio+=("$t") ;; esac
   done
   d="$(_radio_byid_dir)"

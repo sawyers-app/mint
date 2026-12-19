@@ -306,7 +306,7 @@ _evil() {  # _evil <name> <tar args...>: build an archive with our manifest plus
   state_set pat 0.16.0 deb ok
   "$REPO_ROOT/bin/dispatch" backup --output "$OUT"
   run "$REPO_ROOT/bin/dispatch" restore --yes "$OUT"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 0 ] || { echo "restore exited $status: $output"; false; }
   grep -q hunter2 "$C/pat/config.json"
   [[ "$output" != *"set-winlink-password"* ]]
 }

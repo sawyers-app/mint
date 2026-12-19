@@ -154,6 +154,11 @@ fake_os() {
   [ "$status" -eq 1 ]
 }
 
+@test "pkg_installed: ii with an error flag (iiR, reinstall required) still counts as installed" {
+  printf '#!/bin/sh\nprintf "iiR "\n' > "$BATS_TEST_TMPDIR/dpkg-query"; chmod +x "$BATS_TEST_TMPDIR/dpkg-query"
+  PATH="$BATS_TEST_TMPDIR:$PATH" pkg_installed openssh-server
+}
+
 @test "user_unit_dir: XX_UNIT_DIR, else XDG_CONFIG_HOME/systemd/user" {
   run -0 user_unit_dir
   assert_output "$XDG_CONFIG_HOME/systemd/user"
