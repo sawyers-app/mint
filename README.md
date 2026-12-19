@@ -96,6 +96,7 @@ overlay (Conky) is always installed and started with your desktop.
 - Reticulum: Encrypted mesh networking that runs over radio, LoRa, Wi-Fi and the internet.
 - NomadNet: Text-mode messaging and pages over a Reticulum network.
 - MeshChatX: Desktop chat app for Reticulum and LXMF mesh networks.
+- MeshCore flashing tools: Puts MeshCore firmware on LoRa boards (ESP32, nRF52, RP2040, STM32) with the amrron meshcore command.
 
 **Radio programming**
 
@@ -186,6 +187,7 @@ You only need `amrron setup` to start. Run `amrron help` any time for this list.
 | `amrron keygen` | Make a one-time pad or random encryption keys (no sudo needed) |
 | `amrron keys` | Optional keyboard setting: Caps Lock as a Hyper key (off unless you turn it on) |
 | `amrron log` | Show the log of your last install or update |
+| `amrron meshcore` | Put MeshCore firmware on a LoRa board (Companion or Repeater), online or offline |
 | `amrron mode` | Switch the radio mode (Winlink, JS8Call, FT8, Tri-Mode, APRS...) and start what it needs |
 | `amrron opentak` | OpenTAK Server: show its login, open its firewall ports, plain ports on/off |
 | `amrron pat` | Pat Winlink helpers: add nearby gateways to Pat's connect list, open Pat to your network |
@@ -365,6 +367,50 @@ with plugins, maps, KML and forms, and a copy of your station details. The Moto 
 phones get a general plan, a "not tested" notice and one extra question. The phone app,
 texting and emergency calling are never touched. Put the ATAK-CIV APK, plugins, KML, map
 sources and forms in the `Android/` folder, or pass `--files`.
+
+## MeshCore boards
+
+[MeshCore](https://meshcore.io) is off-grid text messaging over small LoRa radios that relay
+for each other. `amrron meshcore` puts MeshCore's own firmware on any board it publishes
+firmware for (about 110 boards), as one of:
+
+- **Companion, Bluetooth** (`companion-ble`): your phone's MeshCore app connects to it
+  (PIN 123456, or the one on its screen).
+- **Companion, USB** (`companion-usb`): a computer or phone talks to it over a USB cable.
+- **Repeater** (`repeater`): sits up high and relays messages for everyone; no app connects
+  to it. Set it up afterwards over USB (frequency, name, admin password).
+
+Run `amrron meshcore` and answer the questions (board, role, wipe first or not), or say it
+all at once: `amrron meshcore flash --board "Heltec v3" --role repeater`. `amrron meshcore
+list` shows every board. Install the tools with Easy Install (Mesh), or
+`amrron setup --only meshcore-tools`.
+
+How each kind of board is flashed (the command tells you when):
+
+| Chip | Boards (examples) | How |
+|---|---|---|
+| ESP32 | Heltec V3/V4, T-Beam, T-Deck, Xiao S3/C3, Station G2 | over its USB port with esptool. If it cannot connect: hold BOOT, press and let go of RESET, let go of BOOT, run it again. |
+| nRF52 | RAK4631, T-Echo, T1000-E, Heltec T114, ProMicro | double-tap RESET when told: a new drive appears and the firmware is copied onto it (a drive that was already there is used only if you say yes, or name it with `--drive`) |
+| RP2040 | Pico W, Pico 2 W, RAK11310, Xiao RP2040 | hold BOOTSEL while plugging it in: the RPI-RP2 drive appears |
+| STM32 | Wio-E5, RAK3172, Nucleo-WL55 | through an ST-Link programmer wired to SWDIO, SWCLK, GND and 3.3V (a Nucleo has one built in) |
+
+`--erase` wipes the board first: recommended when it ran Meshtastic or other firmware
+before (its settings and contacts are lost). On nRF52 boards it uses MeshCore's own eraser
+for that board (from MeshCore's GitHub or its web flasher, flasher.meshcore.io, pinned by
+checksum); about 20 nRF52 boards have none listed, and the command says so. RP2040 boards
+have no eraser (none is needed).
+
+**Offline:** `amrron meshcore download --all` (a few hundred MB) saves every file under
+`~/.local/state/amrron/meshcore/<version>/`; later flashes use those copies, with no
+internet. Every file comes from MeshCore (its GitHub releases, or its web flasher for some
+erasers) and is checked against a pinned checksum before the board is erased and again
+right before it is written. Use a USB data cable (some only charge). Your station's own
+serial ports are never offered: the radio's control and keying ports (every port of the
+radio's USB cable), the Digirig, the GPS, and any board with the same USB chip as the
+radio's cable when nothing tells them apart (unplug the radio's cable to flash such a board).
+If your radio's port cannot be traced, the command asks which port is the board (or needs
+`--port`). No room server firmware is offered.
+Removing the tools keeps the saved firmware; delete that folder yourself to free the space.
 
 ## Updating
 

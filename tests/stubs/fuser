@@ -3,6 +3,8 @@
 printf 'fuser %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 [ -z "${FUSER_STUB_RC:-}" ] || exit "$FUSER_STUB_RC"
 [ -n "${FUSER_STUB_PID:-}" ] || exit 1
+# FUSER_STUB_FREE_AFTER=<file>: once that file exists, nothing is held (a program let go).
+[ -z "${FUSER_STUB_FREE_AFTER:-}" ] || [ ! -e "$FUSER_STUB_FREE_AFTER" ] || exit 1
 # FUSER_STUB_ONLY=<path>: only that file is held.
 [ -z "${FUSER_STUB_ONLY:-}" ] || [ "$1" = "$FUSER_STUB_ONLY" ] || exit 1
 printf '%s\n' " $FUSER_STUB_PID"  # real fuser pads PIDs with spaces

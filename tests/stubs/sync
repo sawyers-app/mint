@@ -1,0 +1,4 @@
+#!/bin/bash
+# sync stub: logs argv (so tests can see the copy was flushed); never touches real disks.
+printf 'sync %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+exit 0

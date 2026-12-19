@@ -1,0 +1,4 @@
+#!/bin/bash
+# st-flash stub: logs argv. ST_FLASH_STUB_RC=n -> exit n.
+printf 'st-flash %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+exit "${ST_FLASH_STUB_RC:-0}"
