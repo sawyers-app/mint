@@ -381,7 +381,8 @@ slow_logger() { local i; for i in one two three; do echo "step $i" >> "$XX_LOG_F
   export XX_PROGRESS_TTY=0 XX_PROGRESS_EVERY=0 XX_PROGRESS_TICK=0.05
   run --separate-stderr ui_spin "Installing .NET" slow_logger
   [ "$status" -eq 0 ]
-  [[ "$stderr" == "… Installing .NET"*"  0:00  step one"*"step two"*"step three"* ]]
+  # The elapsed time is not pinned: under emulation the first line can land at 0:01.
+  [[ "$stderr" == "… Installing .NET"*"  0:0"?"  step one"*"step two"*"step three"* ]]
 }
 
 @test "ui_spin: without a terminal and a short step, only the title (no extra lines)" {
