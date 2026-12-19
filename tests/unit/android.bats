@@ -1393,6 +1393,7 @@ offer_env() {
   [[ "$output" == *"Obtainium did not install on the phone."* ]]
   [[ "$output" != *"did not install: "* ]]
   grep -q 'install -r .*obtainium-1.7.6-arm64-v8a.apk (exit ' "$XDG_STATE_HOME"/amrron/logs/*.log
+  grep -q 'adb install said: ' "$XDG_STATE_HOME"/amrron/logs/*.log
 }
 
 @test "a8: restore <pkg> switched off by hand (not recorded) -> pm enable, never install-existing" {

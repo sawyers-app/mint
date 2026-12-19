@@ -329,7 +329,9 @@ _step_obtainium() {
       "Check this computer's internet connection, then run: ${XX_PREFIX} android --step obtainium"
     return 1
   fi
+  _AND_APK_OUT=""
   if ! _android_install_apk "$apk" || ! and_has_pkg "$AND_OBTAINIUM_PKG"; then
+    log_info "adb install said: $_AND_APK_OUT"
     and_fail "Obtainium did not install on the phone." "Unlock the phone, keep it plugged in, then run: ${XX_PREFIX} android --step obtainium   Details: ${XX_PREFIX} log"
     return 1
   fi
@@ -522,9 +524,11 @@ _step_debloat() {
 
 # _android_install_apk <file> [label]: adb install -r; rc 0 on Success. With a label it
 # says so itself (installed, or not and why); without one the caller does the talking.
+# adb's answer is left in _AND_APK_OUT for the caller's log.
 _android_install_apk() {
   local out rc=0
   out="$(adb -s "$AND_SERIAL" install -r "$1" < /dev/null 2>&1)" || rc=$?
+  _AND_APK_OUT="$out"
   _log_write CMD "adb -s $AND_SERIAL install -r $1 (exit $rc): ${out//$'\n'/ }"
   if [ "$rc" -eq 0 ] && [[ "$out" == *Success* ]]; then
     [ -z "${2:-}" ] || ui_ok "Installed $2"

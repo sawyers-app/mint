@@ -634,7 +634,9 @@ and_restore() {
   else
     for p in "$@"; do
       line=""
-      [ ! -f "$removed" ] || line="$(awk -F'\t' -v p="$p" '$1 == p { print; exit }' "$removed")"
+      if [ -f "$removed" ]; then
+        line="$(awk -F'\t' -v p="$p" '$1 == p { print; exit }' "$removed")" || line=""
+      fi
       if [ -n "$line" ]; then
         rows+=("$line")
       else
