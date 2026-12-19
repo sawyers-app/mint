@@ -26,7 +26,9 @@
 # (/dev/radio-cat), XX_MC_DIGIRIG (/dev/digirig), XX_GPSD_DEFAULT (/etc/default/gpsd),
 # XX_MC_MEDIA_DIRS (colon-separated; /media/$USER:/run/media/$USER), XX_MC_UF2_TIMEOUT
 # (seconds to wait for a drive or a port, default 180), XX_MC_POLL (seconds, default 1),
-# XX_SYSFS_DIR (/sys), XX_MC_DEV_DIR (/dev, for ttyUSB*/ttyACM*), XX_MC_RETURN_WAIT (seconds the same port gets to come back after an
+# XX_SYSFS_DIR (/sys), XX_MC_DEV_DIR (/dev, for ttyUSB*/ttyACM*), XX_MC_SETTLE (seconds a
+# board that does not drop off USB after an erase gets before its port is used, default 2),
+# XX_MC_RETURN_WAIT (seconds the same port gets to come back after an
 # ESP32 erase, default 10).
 
 MC_ROLES="companion-ble companion-usb repeater"
@@ -515,41 +517,48 @@ _mc_on_usb() {
 
 # _mc_port_after_erase <port> <_mc_all_ports from before the erase> <the board's USB device>:
 # the board's port after an erase. Boards with native USB (ESP32-S3/C3) reset and can come
-# back under another /dev/serial/by-id name, but always on the same physical USB port, so a
-# port is accepted ONLY when it is on that same USB device: the same path (waited for
-# XX_MC_RETURN_WAIT seconds, default 10, before anything else is looked at), or a single
-# port that was not there before the erase (by name or device file, busy or free). Anything
-# else, or a port that cannot be traced, is never accepted (and never opened).
+# back under another /dev/serial/by-id name or tty, but always on the same physical USB port,
+# so a port is accepted ONLY when it is on that same USB device:
+# - the same path, once the board has dropped off USB after its reset (or, for a board that
+#   never drops off, after XX_MC_SETTLE seconds, default 2);
+# - after XX_MC_RETURN_WAIT seconds (default 10) also a single port that was not there before
+#   the erase (by name or device file, busy or free).
+# Anything else, or a port that cannot be traced, is never accepted (and never opened).
 _mc_port_after_erase() {
   local port="$1" before="$2" own="$3" timeout="${XX_MC_UF2_TIMEOUT:-180}" poll="${XX_MC_POLL:-1}"
-  local back="${XX_MC_RETURN_WAIT:-10}" end p list n tries i=0
-  tries="$(awk -v b="$back" -v p="$poll" 'BEGIN { t = (p > 0) ? int(b / p + 0.999) : 1; print (t < 1) ? 1 : t }')"
-  while [ "$i" -lt "$tries" ]; do
-    if _mc_on_usb "$port" "$own"; then printf '%s\n' "$port"; return 0; fi
-    i=$((i + 1))
-    sleep "$poll"
-  done
-  end=$((SECONDS + timeout))
+  local back="${XX_MC_RETURN_WAIT:-10}" settle="${XX_MC_SETTLE:-2}" end p list n i=0 dropped=0
+  local back_tries settle_tries
+  back_tries="$(awk -v b="$back" -v p="$poll" 'BEGIN { t = (p > 0) ? int(b / p + 0.999) : 1; print (t < 1) ? 1 : t }')"
+  settle_tries="$(awk -v b="$settle" -v p="$poll" 'BEGIN { t = (p > 0) ? int(b / p + 0.999) : 1; print (t < 0) ? 0 : t }')"
+  end=$((SECONDS + timeout + ${back%.*}))
   while :; do
-    if _mc_on_usb "$port" "$own"; then printf '%s\n' "$port"; return 0; fi
-    list=""
-    while IFS= read -r p; do
-      [ -n "$p" ] || continue
-      if has_line "$p" "$before" || has_line "$(readlink -f -- "$p")" "$before"; then continue; fi
-      _mc_on_usb "$p" "$own" || continue
-      list="$list$p"$'\n'
-    done <<< "$(mc_serial_ports)"
-    list="${list%$'\n'}"
-    n=0; [ -z "$list" ] || n="$(grep -c . <<< "$list")"
-    if [ "$n" -eq 1 ]; then
-      ui_note "The board came back as $list after the erase; checking it is the same board." >&2
-      printf '%s\n' "$list"
+    if [ ! -e "$port" ]; then
+      dropped=1
+    elif { [ "$dropped" = 1 ] || [ "$i" -ge "$settle_tries" ]; } && _mc_on_usb "$port" "$own"; then
+      printf '%s\n' "$port"
       return 0
     fi
-    if [ "$n" -gt 1 ] || [ "$SECONDS" -ge "$end" ]; then
-      mc_fail "The board was erased, but it did not come back on its own USB port ($port), and other ports cannot be told apart from it. Nothing was written." "Unplug the other USB serial devices, then run this again without --erase and pick the board's port (--port <path>; see: ls -l $(_mc_byid_dir))."
-      return 1
+    if [ "$i" -ge "$back_tries" ]; then
+      list=""
+      while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        if has_line "$p" "$before" || has_line "$(readlink -f -- "$p")" "$before"; then continue; fi
+        _mc_on_usb "$p" "$own" || continue
+        list="$list$p"$'\n'
+      done <<< "$(mc_serial_ports)"
+      list="${list%$'\n'}"
+      n=0; [ -z "$list" ] || n="$(grep -c . <<< "$list")"
+      if [ "$n" -eq 1 ]; then
+        ui_note "The board came back as $list after the erase; checking it is the same board." >&2
+        printf '%s\n' "$list"
+        return 0
+      fi
+      if [ "$n" -gt 1 ] || [ "$SECONDS" -ge "$end" ]; then
+        mc_fail "The board was erased, but it did not come back on its own USB port ($port), and other ports cannot be told apart from it. Nothing was written." "Unplug the other USB serial devices, then run this again without --erase and pick the board's port (--port <path>; see: ls -l $(_mc_byid_dir))."
+        return 1
+      fi
     fi
+    i=$((i + 1))
     sleep "$poll"
   done
 }

@@ -557,8 +557,10 @@ Install the tools first: `amrron setup --only meshcore-tools`.
   radio's control (CAT) port"; `amrron test` still keys the radio afterwards.
 - [ ] ESP32 with native USB (T-Deck, Xiao S3, Heltec V4...) with `--erase`. **Expect:** if
   the board comes back under another `/dev/serial/by-id` name after the erase, the command
-  says "The board came back as ...", reads the chip again, and writes to the new port.
-  **Record:** the port name before and after: ______
+  says "The board came back as ...", reads the chip again, and writes to the new port. A
+  board that keeps its port is used once it has dropped off USB and come back (or after 2 s
+  if it never drops off). **Record:** the port name before and after, and whether it dropped
+  off: ______
 - [ ] ESP32 with native USB and `--erase` while a SECOND MeshCore board is plugged in.
   **Expect:** if the first board's port changes, the second board is never written ("cannot
   be told apart ... Nothing was written"); otherwise the first board is flashed.

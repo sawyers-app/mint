@@ -20,7 +20,7 @@ setup() {
   export XX_MC_RADIO_CAT="$T/dev/radio-cat" XX_MC_MEDIA_DIRS="$T/media/tester"
   export XX_MC_POLL=0.05 XX_MC_UF2_TIMEOUT=5 XX_MC_DIGIRIG="$T/dev/digirig" XX_GPSD_DEFAULT="$T/gpsd"
   export ID_STUB_GROUPS="tester dialout audio" SYSTEMCTL_STUB_INACTIVE="ModemManager.service"
-  export XX_SYSFS_DIR="$T/sys" XX_MC_RETURN_WAIT=0.3 XX_MC_DEV_DIR="$T/dev"
+  export XX_SYSFS_DIR="$T/sys" XX_MC_RETURN_WAIT=0.3 XX_MC_SETTLE=0.2 XX_MC_DEV_DIR="$T/dev"
   # Two USB serial ports: the radio's CAT cable (CP2102, also /dev/radio-cat) and a LoRa board.
   : > "$T/dev/ttyUSB0"; : > "$T/dev/ttyACM0"
   sys_tty ttyUSB0 1-1 10c4 ea60 0001
@@ -986,4 +986,44 @@ EOS
   rm -f "$T/sys/bus/usb/devices/1-1/serial"
   run mc_serial_ports
   [ -z "$output" ]
+}
+
+# --- re-review 3 (T-1, O-1) ---------------------------------------------------------------
+
+@test "T-1 ESP32: --erase when the board's USB device cannot be traced -> refused before the erase" {
+  rm -rf "$T/sys/class/tty/ttyACM0"
+  run mc flash --board "Test S3" --role repeater --port "$LORA" --erase
+  [ "$status" -ne 0 ]
+  assert_output --partial "Nothing was changed"
+  run -1 grep -q 'erase_flash' "$STUB_LOG"
+  run -1 grep -q 'write_flash' "$STUB_LOG"
+}
+
+@test "T-1 ESP32: a native-USB board that comes back on another tty of the same USB device is flashed" {
+  sys_tty ttyACM2 1-2 303a 1001 F4:12:FA:00:00:01
+  # The board resets and comes back as ttyACM2 (same USB device 1-2, same by-id name).
+  cat > "$T/on-erase" <<EOS
+rm -f "$LORA" "$T/dev/ttyACM0"
+: > "$T/dev/ttyACM2"
+ln -s "$T/dev/ttyACM2" "$LORA"
+EOS
+  export ESPTOOL_STUB_ON_ERASE="$T/on-erase"
+  run mc flash --board "Test S3" --role repeater --port "$LORA" --erase
+  [ "$status" -eq 0 ]
+  grep -q -- "--port $LORA write_flash 0x0" "$STUB_LOG"
+}
+
+@test "O-1 ESP32: the same port is not used until the board has dropped off after the erase" {
+  export XX_MC_SETTLE=5
+  # After the erase the board stays for a moment, drops off, then comes back on the same port.
+  cat > "$T/on-erase" <<EOS
+( sleep 0.4; rm -f "$LORA"; echo dropped >> "$STUB_LOG"; sleep 0.4; ln -s "$T/dev/ttyACM0" "$LORA"; echo back >> "$STUB_LOG" ) > /dev/null 2>&1 &
+EOS
+  export ESPTOOL_STUB_ON_ERASE="$T/on-erase"
+  run mc flash --board "Test S3" --role repeater --port "$LORA" --erase
+  [ "$status" -eq 0 ]
+  # The chip is read again only after the board came back, well before the 5 s settle time.
+  b="$(grep -n '^back$' "$STUB_LOG" | cut -d: -f1)"
+  c="$(grep -n 'chip_id' "$STUB_LOG" | sed -n 2p | cut -d: -f1)"
+  [ -n "$b" ] && [ -n "$c" ] && [ "$b" -lt "$c" ]
 }
