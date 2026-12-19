@@ -65,6 +65,10 @@
 #   menu         Section of the AmRRON folder in the app menu (lib/menu.sh) when it
 #                should not follow `cat`: digital, winlink, packet, rig, sdr, mesh,
 #                programming, propagation, maps, comms, email, security, utilities.
+#   icon         Menu icon for an entry the installer writes itself (AppImages,
+#                Python/Java apps, Mercury, QtTermTCP...): a PNG file name in
+#                assets/icons (AmRRON's images, installed into your icon theme as
+#                amrron-<id>), or a stock icon name such as network-wireless.
 #
 # OVERRIDES
 #   When one app needs special steps, define functions named
@@ -193,6 +197,7 @@ app js8call-improved \
   method=appimage ver=3.0.3 \
   url="https://github.com/JS8Call-improved/JS8Call-improved/releases/download/v{ver}/JS8Call-v{ver}-x86_64.AppImage" \
   sha256=3f89bd821f281c59a9384c08a3ad783ea3b9ac6abf319ce6c0d881c2ecc6e6cd \
+  icon=network-wireless \
   desc="The newer community fork of JS8Call (version 3), as a single-file app." \
   note="Use this OR JS8Call, not both: they share the same settings folder and would fight over it. CommStat is tested with the original."
 
@@ -202,6 +207,7 @@ app commstat \
   method=config ver=6.2 bin=commstat \
   url="https://commstat.app/downloads/commstat-{ver}.zip" \
   sha256=299e79e0b1b53f808f06e31e98f12e5c7dac2f21845b7f2c9d5411bb8010bf6e \
+  icon=commstat-256.png \
   desc="Map and log of STATREP and message traffic heard through JS8Call." \
   note="Downloaded from commstat.app when you install; not stored in this project."
 
@@ -210,6 +216,7 @@ app commstatone \
   name="CommStat One" cat=digital platform=hf-digital easy=no \
   method=config ver=20231015 bin=commstatone \
   url="https://github.com/W5DMH/commstatone.git" \
+  icon=commstat-256.png \
   desc="The older CommStat for JS8Call net and STATREP traffic." \
   note="Not updated since 2023. Prefer CommStat unless your group still uses this one."
 
@@ -229,6 +236,7 @@ app mercury \
   sha256=f8632866368221e71f73f43433c0cbd08bc214ff3f402c39255a6d4d80276880 \
   build_deps="build-essential pkg-config libasound2-dev libpulse-dev make golang-go libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev" \
   build='export PKG_CONFIG_PATH=/opt/hamlib-4.7.2/lib/pkgconfig LDFLAGS="-L/opt/hamlib-4.7.2/lib -Wl,-rpath,/opt/hamlib-4.7.2/lib" && make -j$(nproc) && make install prefix=$PREFIX DESTDIR=$DESTDIR && { ( export GOTOOLCHAIN=go1.26.9 GOFLAGS="-modcacherw -mod=readonly" GOSUMDB=sum.golang.org GONOSUMDB= GONOSUMCHECK= GOPRIVATE= GOINSECURE= GOPATH="$PWD/.go" GOCACHE="$PWD/.gocache" && make fyne-ui && install -D -m 755 mercury-ui $DESTDIR$PREFIX/bin/mercury-ui ) || echo "amrron: the Mercury window could not be built (see above); the modem itself is installed." >&2; }' \
+  icon=mercury-64.png \
   desc="Open-source HF data modem with error correction, used by the HERMES emergency network." \
   note="New and still changing quickly; both stations need the same version. Also tries to build Mercury's window (Mercury Modem in the menu); if that part fails, the modem is still installed and runs as: mercury. Your settings go in ~/.config/mercury/mercury.ini, created once from Mercury's example: set your sound card there or in the window. For PTT set [ptt] method = hamlib, hamlib_model = 2 (NET rigctl) and device = 127.0.0.1:4532, and start a mode with rigctld first ($XX_PREFIX mode); or keep method = none with VOX. Never point Mercury at /dev/radio-cat: rigctld owns that port. If you also run VARA, give one of them other ports. The build downloads the Go 1.26.9 compiler and Mercury's window libraries, each checked by Go against Mercury's go.sum and Go's checksum database."
 
@@ -247,6 +255,7 @@ app data2g \
   method=appimage ver=0.6.2 \
   url="https://github.com/arodland/Data2G/releases/download/v{ver}/data2g-{ver}-linux-x86_64.AppImage" \
   sha256=5ed5d7e7ed22a04dbdad0daa4256e6518510b18fc80e2135e6da552c2994d5e6 \
+  icon=network-wireless \
   desc="HF data modem for sending files and messages between stations." \
   note="Very new and changing fast."
 
@@ -256,6 +265,7 @@ app ragtime \
   method=config ver=0.6.0-beta bin=ragtime \
   url="https://github.com/baitisj/ragtime/releases/download/v{ver}/ragtime-appimage-x86_64.zip" \
   sha256=6bb219de54a0ad376b64a318e7c3fe04ea34bdf757cf31c26595d9d6d6728f69 \
+  icon=ragtime.png \
   desc="Chat and file-transfer program that runs over Data2G." \
   note="Beta software."
 
@@ -265,6 +275,7 @@ app freedv \
   method=appimage ver=2.4.1 \
   url="https://github.com/drowe67/freedv-gui/releases/download/v{ver}/FreeDV-{ver}-x86_64.AppImage" \
   sha256=469a9ffeefb700996676f815255837ae25a0134b3409280f16b23bc7ef3d7356 \
+  icon=audio-input-microphone \
   desc="Digital voice for HF: clear, noise-free speech through your sound card and radio." \
   note="Pick your radio interface's sound card in FreeDV's Audio settings. For rig control, choose Hamlib 'NET rigctl' at 127.0.0.1:4532 while a mode with rigctld is running."
 
@@ -327,6 +338,7 @@ app qttermtcp \
   method=config ver=20260218 bin=QtTermTCP \
   url="https://www.cantab.net/users/john.wiseman/Downloads/QtTermTCP" \
   sha256=86fe187025ab685e0153b3430fea9a5627b725c4a1c911e9d4ed797c0b0ed06d \
+  icon=qttermtcp.png \
   desc="Terminal for BPQ packet nodes; also works as a front end for VARA, ARDOP and Mercury." \
   note="The author only publishes a 32-bit program, so 32-bit support is switched on for it."
 
@@ -347,6 +359,7 @@ app yaac \
   method=config ver=20261115 bin=yaac \
   url="https://www.ka2ddo.org/ka2ddo/YAAC.zip" \
   sha256=bc895c0bea03fd2123ffc9d450236636a8705e54c1fa3f8f42c81fd5cddea6fd \
+  icon=yaaclogo-256.png \
   desc="APRS client with maps (written in Java)." \
   note="The author's download has no version number; the version shown is its release date."
 
@@ -500,6 +513,7 @@ app uad-ng \
   method=tarball ver=1.3.1 bin=uad-ng-noselfupdate-linux \
   url="https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/releases/download/v{ver}/uad-ng-noselfupdate-linux.tar.gz" \
   sha256=f4dd84f4bbce870e3be9a6803b8406a3685b0b7c17003de7c2ff885b610404cc \
+  icon=phone \
   desc="Remove unwanted pre-installed apps from an Android phone, safely and with an undo list." \
   note="The 'noselfupdate' build never updates itself, so what you run is what was checked here. Start it with: uad-ng. Plug in the phone with USB debugging on."
 
@@ -597,6 +611,7 @@ app adamant \
   method=appimage ver=4.12.1 \
   url="https://github.com/adamant-im/adamant-im/releases/download/v{ver}/ADAMANT-Messenger-{ver}.AppImage" \
   sha256=fa0ce6eff0f9c32ea708a1ccd2c48eebf142c80bed2d1fbb9094d5da3cb7e6bf \
+  icon=empathy \
   desc="Blockchain-based anonymous messenger with no phone number or email needed." \
   note="Large download (about 130 MB)."
 
@@ -631,6 +646,7 @@ app tuta \
   method=appimage ver=377.261215.0 \
   url="https://github.com/tutao/tutanota/releases/download/tutanota-desktop-release-{ver}/tutanota-desktop-linux.AppImage" \
   sha256=0b73de0d9b517d7cb431229274b4b2d7966214639483ec6de0391d7699702875 \
+  icon=internet-mail \
   desc="Desktop app for Tuta, encrypted email and calendar." \
   note="Tuta only publishes an AppImage (no .deb). Large download (about 150 MB). It is the build Tuta posts on GitHub, fixed to one release."
 
@@ -895,6 +911,7 @@ _apps_user_remove() {
   rm -rf "$(_apps_data_dir)/venvs/$id" \
     || { method_fail unknown "Could not delete the Python environment for $id. Remove $(_apps_data_dir)/venvs/$id by hand."; return 1; }
   rm -f "$(_apps_launcher_path "$launcher")" "$HOME/.local/share/applications/$id.desktop"
+  app_icon_remove "$id"
   [ ! -d "$dir" ] || ui_note "Removed $id, but kept its folder $dir because it may hold your data. Delete it yourself if you don't need it."
 }
 
@@ -1010,7 +1027,7 @@ flmsgviewer::install() {
   rm -rf "$tmp"
   _apps_venv flmsgviewer --system-site-packages || return 1
   if ! { _apps_write_launcher flmsgviewer "$dir" "$(_apps_data_dir)/venvs/flmsgviewer/bin/python" flmsgviewer.py \
-      && desktop_app_entry flmsgviewer "FLMsg Viewer" "Browse received flmsg messages" "$(_apps_launcher_path flmsgviewer)"; }; then
+      && desktop_app_entry flmsgviewer "FLMsg Viewer" "Browse received flmsg messages" "$(_apps_launcher_path flmsgviewer)" "$dir/app_icon.png"; }; then
     method_fail disk_full "Could not write the FLMsg Viewer launcher. Check free disk space and retry."
     return 1
   fi
@@ -1290,7 +1307,9 @@ _apps_arim_remove() {
 qttermtcp::install() {
   _m_apt_ensure libqt5widgets5t64:i386 libqt5gui5t64:i386 libqt5core5t64:i386 libqt5network5t64:i386 libqt5multimedia5:i386 libqt5serialport5:i386 libgl1:i386 || return 1
   _m_fetch qttermtcp || return 1
-  _apps_install_bin qttermtcp "$_M_FILE" QtTermTCP
+  _apps_install_bin qttermtcp "$_M_FILE" QtTermTCP || return 1
+  desktop_app_entry qttermtcp "QtTermTCP" "Packet radio terminal (BPQ nodes, VARA, ARDOP)" "$(_apps_bin_path QtTermTCP)" \
+    || { method_fail disk_full "Could not write the QtTermTCP menu entry. Check free disk space and retry."; return 1; }
 }
 
 qttermtcp::check() { [ -x "$(_apps_bin_path QtTermTCP)" ]; }
@@ -1298,6 +1317,8 @@ qttermtcp::check() { [ -x "$(_apps_bin_path QtTermTCP)" ]; }
 qttermtcp::remove() {
   journal_file_uninstall install "$(_apps_bin_path QtTermTCP)" \
     || { method_fail unknown "Could not remove $(_apps_bin_path QtTermTCP). Check that sudo works ('sudo -v') and retry."; return 1; }
+  rm -f "$HOME/.local/share/applications/qttermtcp.desktop"
+  app_icon_remove qttermtcp
 }
 
 # === Mercury ===
@@ -1314,6 +1335,7 @@ mercury::configure() {
       || { method_fail disk_full "Could not write the Mercury menu entry. Check free disk space and retry."; return 1; }
   else
     rm -f "$HOME/.local/share/applications/mercury.desktop"
+    app_icon_remove mercury
     ui_note "Mercury: the modem is installed (run it with: mercury), but its window could not be built, so there is no menu entry. The reason is in the log (latest.log); to try again run: $XX_PREFIX setup --only mercury"
   fi
   [ ! -e "$ini" ] || return 0
@@ -1329,6 +1351,7 @@ mercury::configure() {
 mercury::remove() {
   m_source_remove mercury || return 1
   rm -f "$HOME/.local/share/applications/mercury.desktop"
+  app_icon_remove mercury
 }
 
 # === Modem 73 ===
@@ -1404,6 +1427,7 @@ yaac::check() {
 
 yaac::remove() {
   rm -f "$(_apps_launcher_path yaac)" "$HOME/.local/share/applications/yaac.desktop"
+  app_icon_remove yaac
   ui_note "Removed the YAAC launcher but kept $(_apps_data_dir)/apps/yaac. Delete it yourself if you don't need it."
 }
 
@@ -2000,6 +2024,7 @@ uad-ng::install() {
 uad-ng::remove() {
   m_tarball_remove uad-ng || return 1
   rm -f "$HOME/.local/bin/uad-ng" "$HOME/.local/share/applications/uad-ng.desktop"
+  app_icon_remove uad-ng
 }
 
 # === Vicinae ===

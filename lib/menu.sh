@@ -27,8 +27,8 @@ declare -gA _MENU_NAME=(
 )
 declare -gA _MENU_ICON=(
   [digital]=audio-card [winlink]=mail-send-receive [packet]=network-wireless [rig]=preferences-system
-  [sdr]=audio-input-microphone [mesh]=network-workgroup [programming]=document-edit
-  [propagation]=weather-few-clouds [maps]=find-location [comms]=user-available [email]=mail-unread
+  [sdr]=audio-input-microphone [mesh]=network-workgroup [programming]=accessories-text-editor
+  [propagation]=gnome-globe [maps]=mark-location [comms]=user-available [email]=mail-unread
   [security]=security-high [utilities]=applications-utilities
 )
 

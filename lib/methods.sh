@@ -602,15 +602,109 @@ desktop_entry_write() {
 }
 
 # desktop_app_entry <id> <Name> <comment> <command> [icon file]: the app-menu entry
-# ~/.local/share/applications/<id>.desktop, Exec quoted.
+# ~/.local/share/applications/<id>.desktop, Exec quoted. Without an icon file the
+# app's catalog icon is used (app_icon_install).
 desktop_app_entry() {
-  local dir="$HOME/.local/share/applications"
+  local dir="$HOME/.local/share/applications" v="${5:-}"
   local -a icon=()
+  if [ -z "$v" ]; then
+    app_icon_install "$1"
+    v="$_M_ICON"
+  fi
   # Icon= takes a plain path (no quoting rules), so only one without a line break.
-  if [ -n "${5:-}" ] && [[ "$5" != *$'\n'* ]]; then icon=("Icon=$5"); fi
+  if [ -n "$v" ] && [[ "$v" != *$'\n'* ]]; then icon=("Icon=$v"); fi
   mkdir -p "$dir" || return 1
   desktop_entry_write "$dir/$1.desktop" Type=Application "Name=$2" "Comment=$3" "Exec=$(_m_desktop_quote "$4")" \
     Terminal=false "Categories=HamRadio;Network;" "${icon[@]}"
+}
+
+# --- app icons -------------------------------------------------------------
+# An app's catalog `icon` is either a stock icon name (used as is) or a PNG in the
+# checkout's assets/icons (AmRRON's images, see assets/icons/SOURCE.md). A PNG is
+# copied into the user's hicolor theme as <prefix>-<id> at its own size, so Icon= is a
+# plain theme name. A missing or unusable PNG never fails an install: a warning, and
+# the menu entry gets the generic icon below.
+_M_ICON_FALLBACK=applications-other
+_M_ICON_SIDES="16 22 24 32 48 64 96 128 256 512"
+
+_m_icon_theme_dir() { printf '%s/icons/hicolor\n' "${XDG_DATA_HOME:-$HOME/.local/share}"; }
+# _m_icon_journal <id>: the journal's do-command for an app's icon (a no-op naming it).
+_m_icon_journal() { printf ': app icon %s-%s\n' "$XX_PREFIX" "$1"; }
+
+# _m_png_side <file>: the side in pixels of a square PNG of a hicolor size, else rc 1.
+_m_png_side() {
+  local s w h
+  local -a b
+  s="$(od -An -v -tu1 -N24 "$1" 2>/dev/null)" || return 1
+  read -r -a b <<< "${s//$'\n'/ }"
+  [ "${#b[@]}" -eq 24 ] || return 1
+  [ "${b[*]:0:8}" = "137 80 78 71 13 10 26 10" ] || return 1
+  w=$(( (b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19] ))
+  h=$(( (b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23] ))
+  if [ "$w" -ne "$h" ] || ! _cat_in_list "$w" "$_M_ICON_SIDES"; then return 1; fi
+  printf '%s\n' "$w"
+}
+
+# _m_icon_cache_refresh: a running menu notices the change. Rebuild the theme's cache
+# only when one exists (without one GTK reads the folders), and touch the icons folder.
+_m_icon_cache_refresh() {
+  local dir
+  dir="$(_m_icon_theme_dir)"
+  if [ -f "$dir/icon-theme.cache" ] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    run_logged gtk-update-icon-cache -f -t -q "$dir" \
+      || log_warn "Could not refresh the icon cache in $dir; new menu icons may show after you log out and in."
+  fi
+  [ ! -d "${dir%/*}" ] || touch "${dir%/*}" 2>/dev/null \
+    || log_warn "Could not touch ${dir%/*}; new menu icons may show after you log out and in."
+}
+
+# app_icon_install <id>: install the app's catalog icon; the Icon= value lands in _M_ICON
+# (empty when the catalog names none). Run it in the current shell. Always rc 0.
+app_icon_install() {
+  local id="$1" v src side dest undo
+  _M_ICON=""
+  v="$(cat_get "$id" icon 2>/dev/null)" || return 0
+  case "$v" in
+    "") return 0 ;;
+    *.png) ;;
+    *) _M_ICON="$v"; return 0 ;;
+  esac
+  _M_ICON="$_M_ICON_FALLBACK"
+  src="$XX_REPO_DIR/assets/icons/$v"
+  if [ ! -f "$src" ]; then
+    log_warn "The menu icon $v for $id is missing from $XX_REPO_DIR/assets/icons, so its menu entry uses a generic icon. Run '$XX_PREFIX update' to repair the installer files."
+    return 0
+  fi
+  if ! side="$(_m_png_side "$src")"; then
+    log_warn "The menu icon $src is not a square PNG of a standard size, so $id's menu entry uses a generic icon. Report this."
+    return 0
+  fi
+  dest="$(_m_icon_theme_dir)/${side}x$side/apps/$XX_PREFIX-$id.png"
+  if ! { mkdir -p "${dest%/*}" && cp -f "$src" "$dest" && chmod 644 "$dest"; } 2>/dev/null; then
+    log_warn "Could not copy the menu icon for $id into ${dest%/*}, so its menu entry uses a generic icon. Check free disk space and permissions on ~/.local/share/icons."
+    return 0
+  fi
+  printf -v undo 'rm -f %q/*/apps/%q' "$(_m_icon_theme_dir)" "$XX_PREFIX-$id.png"
+  journal_cmd install "$(_m_icon_journal "$id")" "$undo" \
+    || log_warn "Could not record the menu icon $dest for undo; '$XX_PREFIX setup --remove $id' still deletes it."
+  _M_ICON="$XX_PREFIX-$id"
+  _m_icon_cache_refresh
+}
+
+# app_icon_remove <id>: delete the icon app_icon_install added (every size) and its
+# journal row. Never fails the remove: a leftover icon only gets a warning.
+app_icon_remove() {
+  local id="$1" f
+  local -a icons=()
+  for f in "$(_m_icon_theme_dir)"/*/apps/"$XX_PREFIX-$id.png"; do
+    [ ! -e "$f" ] || icons+=("$f")
+  done
+  journal_cmd_uninstall install "$(_m_icon_journal "$id")" \
+    || log_warn "Could not undo the journal row for $id's menu icon; it is deleted below."
+  [ "${#icons[@]}" -gt 0 ] || return 0
+  rm -f "${icons[@]}" || log_warn "Could not delete the menu icon ${icons[*]}; delete it yourself."
+  _m_icon_cache_refresh
+  return 0
 }
 
 # _m_desktop_quote <path>: a quoted Exec argument per the Desktop Entry spec
@@ -666,6 +760,7 @@ m_appimage_remove() {
   _m_appimage_paths "$1" || return 1
   rm -f "$_M_APPIMAGE" "$_M_DESKTOP" \
     || { method_fail unknown "Could not delete $_M_APPIMAGE. Remove it by hand."; return 1; }
+  app_icon_remove "$1"
 }
 
 # --- tarball --------------------------------------------------------------

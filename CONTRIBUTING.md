@@ -13,6 +13,7 @@ how to change what Easy Install includes, and the rules every change must follow
 | `cmd/*.sh` | One file per `amrron <command>`. Line 2 is `# summary: ...`, which feeds `amrron help` and the README command table. |
 | `bin/dispatch` | The single launcher (`~/.local/bin/amrron` points here). |
 | `install.sh` | The one-line bootstrap. |
+| `assets/icons/` | Menu icons for the entries the installer writes itself (AmRRON's images, GPL-3.0), each listed with its SHA-256 in `SOURCE.md`. Named by an app's `icon` field. |
 | `config/`, `radios/` | App config templates, udev rules, systemd units, radio and interface profiles. |
 | `addons/<name>/` | Optional parts kept in this checkout (today: `opentak`, OpenTAK Server): `catalog.sh` (its rows and overrides, loaded after `apps.sh`), `cmd/`, `templates/`, `requirements/`, `tests/`. Only the add-ons listed in `XX_ADDONS` (`lib/addons.sh`) load; see that file for the hooks. |
 | `dev/` | Maintainer tools (below). Not installed for users. |
@@ -64,6 +65,7 @@ of `apps.sh`.
 | `note` | Extra advice shown beside the app. |
 | `key_url`, `key_fpr`, `sources` | `apt-repo` only: the signing key's address, its full 40-character fingerprint, and the `.sources` text (use `\n` for line breaks). |
 | `menu` | Which AmRRON menu category the app goes in, when it should not follow `cat`: `digital winlink packet rig sdr mesh programming propagation maps comms email security utilities`. The app's menu entry is found by `<id>.desktop`, the Flatpak id, the `bin`, the deb's own files, or (jpackage `.deb`s like PFTE) `<pkg>-*.desktop`. |
+| `icon` | Menu icon for an entry the installer writes itself (AppImages, Python/Java apps, Mercury, QtTermTCP...): a PNG in `assets/icons` (square, a standard size such as 64 or 256; installed as `amrron-<id>` in your icon theme) or a stock icon name that Linux Mint's Mint-Y theme has, such as `network-wireless`. Apps whose own package brings a menu entry and icon do not need it. |
 
 Methods: `apt` (Mint's own package list), `deb`, `appimage`, `tarball` (ready-made
 `.tar.gz`), `source` (source `.tar.gz` built here), `pipx` (PyPI, in its own folder),

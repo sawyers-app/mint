@@ -421,6 +421,8 @@ See `CONTRIBUTING.md` for the full list of rules.
   the AmRRON `setup-scripts`, and keeps their attribution (GPL-3.0). Used with
   AmRRON's blessing. Their forms and CommStat are downloaded from their own
   site, never re-hosted here.
+  The menu icons in `assets/icons` (CommStat, Mercury, Ragtime, QtTermTCP, YAAC) are
+  AmRRON's images from that repository (GPL-3.0); see `assets/icons/SOURCE.md`.
 - **EmComm Tools Community** (ETC): the inspiration for a one-stop emcomm station
   on Linux. Their logos and images are not used here.
 - The authors of every program installed: Hamlib, fldigi and the Fl* suite, WSJT-X, JS8Call,
