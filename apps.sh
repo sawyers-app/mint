@@ -231,9 +231,9 @@ app mercury \
   url="https://github.com/Rhizomatica/mercury/archive/refs/tags/v{ver}.tar.gz" \
   sha256=f8632866368221e71f73f43433c0cbd08bc214ff3f402c39255a6d4d80276880 \
   build_deps="build-essential pkg-config libasound2-dev libpulse-dev make golang-go libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev" \
-  build='export PKG_CONFIG_PATH=/opt/hamlib-4.7.2/lib/pkgconfig LDFLAGS="-L/opt/hamlib-4.7.2/lib -Wl,-rpath,/opt/hamlib-4.7.2/lib" && make -j$(nproc) && make install prefix=$PREFIX DESTDIR=$DESTDIR && { ( export GOTOOLCHAIN=go1.26.9 GOFLAGS=-modcacherw GOPATH="$PWD/.go" GOCACHE="$PWD/.gocache" && make fyne-ui && install -D -m 755 mercury-ui $DESTDIR$PREFIX/bin/mercury-ui ) || echo "amrron: the Mercury window could not be built (see above); the modem itself is installed." >&2; }' \
+  build='export PKG_CONFIG_PATH=/opt/hamlib-4.7.2/lib/pkgconfig LDFLAGS="-L/opt/hamlib-4.7.2/lib -Wl,-rpath,/opt/hamlib-4.7.2/lib" && make -j$(nproc) && make install prefix=$PREFIX DESTDIR=$DESTDIR && { ( export GOTOOLCHAIN=go1.26.9 GOFLAGS="-modcacherw -mod=readonly" GOSUMDB=sum.golang.org GONOSUMDB= GONOSUMCHECK= GOPRIVATE= GOINSECURE= GOPATH="$PWD/.go" GOCACHE="$PWD/.gocache" && make fyne-ui && install -D -m 755 mercury-ui $DESTDIR$PREFIX/bin/mercury-ui ) || echo "amrron: the Mercury window could not be built (see above); the modem itself is installed." >&2; }' \
   desc="Open-source HF data modem with error correction, used by the HERMES emergency network." \
-  note="New and still changing quickly; both stations need the same version. Also tries to build Mercury's window (Mercury Modem in the menu); if that part fails, the modem is still installed and runs as: mercury. Your settings go in ~/.config/mercury/mercury.ini, created once from Mercury's example: set your sound card and PTT there or in the window. If you also run VARA, give one of them other ports. The build downloads the Go 1.26.9 compiler and Mercury's window libraries, each checked by Go against its published checksum."
+  note="New and still changing quickly; both stations need the same version. Also tries to build Mercury's window (Mercury Modem in the menu); if that part fails, the modem is still installed and runs as: mercury. Your settings go in ~/.config/mercury/mercury.ini, created once from Mercury's example: set your sound card there or in the window. For PTT set [ptt] method = hamlib, hamlib_model = 2 (NET rigctl) and device = 127.0.0.1:4532, and start a mode with rigctld first ($XX_PREFIX mode); or keep method = none with VOX. Never point Mercury at /dev/radio-cat: rigctld owns that port. If you also run VARA, give one of them other ports. The build downloads the Go 1.26.9 compiler and Mercury's window libraries, each checked by Go against Mercury's go.sum and Go's checksum database."
 
 # source: https://github.com/RFnexus/modem73/releases/tag/v2.5.0
 app modem73 \
@@ -1165,7 +1165,22 @@ pat::check() { m_deb_check pat && command -v pat >/dev/null 2>&1; }
 ardopcf::install() {
   _m_apt_ensure libasound2t64 socat libasound2-plugins || return 1
   _m_fetch ardopcf || return 1
-  _apps_install_bin ardopcf "$_M_FILE" ardopcf
+  _apps_install_bin ardopcf "$_M_FILE" ardopcf || return 1
+  _ardopcf_menu_entry
+}
+
+# _ardopcf_menu_entry: "ARDOP screen" in the menu (AmRRON · Winlink, as ardopcf's own entry):
+# runs '$XX_PREFIX mode gui' in a terminal (it keeps the firewall check) and waits for Enter
+# so the messages can be read.
+_ardopcf_menu_entry() {
+  local dir="$HOME/.local/share/applications" cmd
+  printf -v cmd "%q mode gui; read -r -p 'Press Enter to close this window. ' _" "$HOME/.local/bin/$XX_PREFIX"
+  if ! { mkdir -p "$dir" \
+      && printf '[Desktop Entry]\nType=Application\nName=ARDOP screen\nComment=%s\nExec=bash -c %s\nTerminal=true\nIcon=mail-send-receive\nCategories=HamRadio;Network;\n' \
+        "ARDOP's web screen (runs: $XX_PREFIX mode gui)" "$(_m_desktop_quote "$cmd")" > "$dir/ardopcf.desktop"; }; then
+    method_fail disk_full "Could not write the ARDOP screen menu entry in $dir. Check free disk space and retry."
+    return 1
+  fi
 }
 
 ardopcf::check() { [ -x "$(_apps_bin_path ardopcf)" ]; }
@@ -1174,6 +1189,7 @@ ardopcf::check() { [ -x "$(_apps_bin_path ardopcf)" ]; }
 ardopcf::remove() {
   journal_file_uninstall install "$(_apps_bin_path ardopcf)" \
     || { method_fail unknown "Could not remove $(_apps_bin_path ardopcf). Check that sudo works ('sudo -v') and retry."; return 1; }
+  rm -f "$HOME/.local/share/applications/ardopcf.desktop"
 }
 
 # === findardop ===
@@ -1344,7 +1360,7 @@ mercury::configure() {
   fi
   { mkdir -p "$(dirname "$ini")" && cp "$ex" "$ini"; } \
     || { method_fail disk_full "Could not create $ini. Check free disk space, then copy $ex to $ini yourself."; return 1; }
-  ui_note "Mercury: your settings file is $ini. Set your sound card and PTT in it, or in Mercury Modem (menu). If you also run VARA, give one of them other ports."
+  ui_note "Mercury: your settings file is $ini. Set your sound card in it, or in Mercury Modem (menu). For PTT through rigctld set [ptt] method = hamlib, hamlib_model = 2 and device = 127.0.0.1:4532, then start a mode with rigctld ($XX_PREFIX mode) before Mercury; never /dev/radio-cat (rigctld owns it; a second program on that port breaks keying). If you also run VARA, give one of them other ports."
 }
 
 mercury::remove() {

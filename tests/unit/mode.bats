@@ -1042,3 +1042,20 @@ gate_check() {  # gate_check <mode>: screen on, firewall fine -> -G first; rule 
   run grep -q 'un-keyed' "$BATS_TEST_TMPDIR/gate.err"
   [ "$status" -ne 0 ]
 }
+
+# ---- final whole-branch review, slice C ----
+
+@test "final C-M5: the Tri-Mode note names the ARDOP port from ardop.env" {
+  run _mode_notes trimode _mode_print_note
+  [[ "$output" == *"localhost:8515"* ]]
+  printf 'ARDOP_PORT=8600\n' > "$XX_CONFIG_DIR/ardop.env"
+  run _mode_notes trimode _mode_print_note
+  [[ "$output" == *"localhost:8600"* ]]
+  [[ "$output" != *"8515"* ]]
+}
+
+@test "final C-M4: the Tri-Mode note says an ARDOP restart un-keys the radio and can cut another program's transmission" {
+  run _mode_notes trimode _mode_print_note
+  [[ "$output" == *"T 0"* ]]
+  [[ "$output" == *"cut"* ]]
+}

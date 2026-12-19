@@ -165,6 +165,7 @@ when something fails. Fix with `dev/bump <id>`, or by hand if the author moved t
 | `pipx` | Pinned version from PyPI; hash-locked requirements where we ship a lock file (`requirements/`, built with `dev/lock-requirements`). |
 | Float exceptions | `sha256=float` is allowed on a catalog row only for **SDR++ nightly** (it is rebuilt daily); the hash we computed is recorded in state. Two overrides also fetch one small file with a float hash because something else vouches for it: Proton's version list (the `.deb` is then checked against Proton's own SHA-512) and VeraCrypt's public key (checked against the pinned fingerprint before it verifies the `.deb`'s signature; the signature file itself is pinned by SHA-256 in `apps.sh`). |
 | ProtonMail: trust on origin | There is no fixed checksum to pin: the override reads Proton's own version list over https, downloads the stable `.deb` and checks Proton's published SHA-512. The trust is in Proton's https origin, which is as strong as their own download page. This is a deliberate, documented exception. |
+| Mercury's window: Go modules | Mercury's source tarball is pinned by SHA-256, but building its window (`make fyne-ui`) downloads the Go 1.26.9 toolchain and the Fyne libraries. Those are not pinned in this repo: they are checked by Go itself against Mercury's own `go.sum` and Go's public checksum database (sum.golang.org), which works like a hash lock. The build sets `GOFLAGS="-modcacherw -mod=readonly"` and `GOSUMDB=sum.golang.org` with `GONOSUMDB`, `GONOSUMCHECK`, `GOPRIVATE` and `GOINSECURE` empty, so a module missing from `go.sum` (or one that fails the checksum database) stops the build. This is a deliberate, documented exception. |
 
 Always: https only (plain http and non-https redirects are refused), never pipe a
 download into a shell, never run a downloaded file before its checksum matches, and
@@ -205,7 +206,7 @@ port (`$XDG_RUNTIME_DIR/amrron-ardop-cat`) and forwards ardopcf's `T 1`/`T 0` ke
 strings to rigctld, discarding the replies; ardopcf's `-c` points at that pseudo port,
 never at the radio, and Pat's `ardop.ptt_ctrl` is always false. Two programs opening
 one serial port breaks keying, so **never write a template or a mode that opens the CAT
-device directly.** VOX radios (SignaLink) have no rigctld at all. The check on real
+device directly.** With VOX keying and no CAT cable there is no rigctld at all. The check on real
 hardware is `fuser /dev/radio-cat` (`docs/hardware-test.md`).
 
 ## Running the tests

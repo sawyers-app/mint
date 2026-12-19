@@ -265,3 +265,18 @@ EOF
   run "$D" pat aliases --modem ardop --band 40m --grid EN <<< $'\n'
   [[ "$output" != *NOGRID* ]]
 }
+
+# ---- final whole-branch review, slice C M6 ----
+
+@test "final C-M6: the VARA HF alias list leaves out VARA FM gateways" {
+  mkdir -p "$HOME/Documents/vara-list"
+  {
+    sed 's/ARDOP/VARA/; s#ardop:///#varahf:///#' "$REPO_ROOT/tests/fixtures/pat-rmslist-40m.txt"
+    printf 'K9FM-10 [EN34aa] 5 90 VARA 2750 7.101.50 MHz 7.103.00 MHz N/A varafm:///K9FM-10?freq=7101.5\n'
+  } > "$HOME/Documents/vara-list/40mvaralist.txt"
+  run "$D" pat aliases --modem vara --band 40m --grid en <<< $'1\n'
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"K9FM-10"* ]]
+  run -1 grep -q 'varafm' "$CFG"
+  grep -q 'varahf:///' "$CFG"
+}

@@ -696,7 +696,12 @@ mode_start() {
 }
 
 _MODE_VARA_NOTE="In VARA, set PTT to none/VOX: Pat keys the radio through rigctld."
-_MODE_TRIMODE_NOTE="Tri-Mode: ARDOP (for ARIM and gARIM on localhost:8515), fldigi and JS8Call all listen at once. Transmit with one program at a time: wait until the others are quiet. For Winlink with Pat use: $XX_PREFIX mode winlink-ardop"
+# _mode_trimode_note: the Tri-Mode note, with ARDOP's port from ardop.env.
+_mode_trimode_note() {
+  local port
+  port="$(_mode_ardop_port 2>/dev/null)" || port=8515
+  printf '%s\n' "Tri-Mode: ARDOP (for ARIM and gARIM on localhost:$port), fldigi and JS8Call all listen at once. Transmit with one program at a time: wait until the others are quiet. Whenever ARDOP (or its keying bridge, or rigctld) stops or restarts, it un-keys the radio (T 0), which cuts a fldigi or JS8Call transmission in progress at that moment. For Winlink with Pat use: $XX_PREFIX mode winlink-ardop"
+}
 _MODE_PACKET_NOTE="Packet: Dire Wolf is your TNC. Programs such as QtTermTCP connect to it over KISS on TCP port 8001 or AGW on port 8000.
   For the Linux AX.25 tools (sudo apt install ax25-tools ax25-apps):
     1. Once: add a port line to /etc/ax25/axports, for example: radio YOURCALL-1 1200 255 2 Packet
@@ -707,7 +712,7 @@ _MODE_PACKET_NOTE="Packet: Dire Wolf is your TNC. Programs such as QtTermTCP con
 _mode_notes() {
   case "$1" in
     winlink-vara) "$2" "$_MODE_VARA_NOTE" ;;
-    trimode) "$2" "$_MODE_TRIMODE_NOTE" ;;
+    trimode) "$2" "$(_mode_trimode_note)" ;;
     packet) "$2" "$_MODE_PACKET_NOTE" ;;
   esac
 }

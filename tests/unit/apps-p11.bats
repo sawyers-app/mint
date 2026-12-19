@@ -529,3 +529,53 @@ MK
   grep -qx "ExecStart=$HOME/.local/bin/rnsd --service" "$XX_UNIT_DIR/amrron-rnsd.service"
   notes | grep -q 'rnsd was not found'
 }
+
+# --- final whole-branch review, slice C ----------------------------------------------
+
+@test "final C-I1: Mercury's note and setup say PTT goes through rigctld (hamlib model 2 at 127.0.0.1:4532), never /dev/radio-cat" {
+  local n; n="$(cat_get mercury note)"
+  [[ "$n" == *"method = hamlib"* ]]
+  [[ "$n" == *"hamlib_model = 2"* ]]
+  [[ "$n" == *"device = 127.0.0.1:4532"* ]]
+  [[ "$n" == *"Never point Mercury at /dev/radio-cat"* ]]
+  local ex="$XX_OPT_DIR/mercury-1.9.28/share/doc/mercury/mercury.ini.example"
+  mkdir -p "$(dirname "$ex")"; echo 'example=1' > "$ex"
+  mercury::configure
+  notes | grep -q 'method = hamlib, hamlib_model = 2 and device = 127.0.0.1:4532'
+  notes | grep -q 'never /dev/radio-cat'
+}
+
+@test "final C-M1: Mercury's Go build fails on a missing go.sum entry (-mod=readonly, checksum database on); CONTRIBUTING lists the exception" {
+  local b; b="$(cat_get mercury build)"
+  [[ "$b" == *'GOFLAGS="-modcacherw -mod=readonly"'* ]]
+  [[ "$b" == *'GOSUMDB=sum.golang.org'* ]]
+  [[ "$b" == *'GONOSUMDB= GONOSUMCHECK= GOPRIVATE= GOINSECURE='* ]]
+  grep -q 'Mercury' "$REPO_ROOT/CONTRIBUTING.md"
+  grep -q 'go.sum' "$REPO_ROOT/CONTRIBUTING.md"
+}
+
+@test "final C-M2: ardopcf adds an 'ARDOP screen' menu entry that runs 'amrron mode gui' in a terminal; remove takes it away" {
+  CAT_DATA["ardopcf|url"]="https://example.test/ardopcf-fixture"
+  patch_fixture ardopcf ardopcf-fixture
+  method_install ardopcf
+  local f="$HOME/.local/share/applications/ardopcf.desktop"
+  grep -qx 'Name=ARDOP screen' "$f"
+  grep -qx 'Terminal=true' "$f"
+  grep -q "^Exec=bash -c .*$HOME/.local/bin/$XX_PREFIX mode gui" "$f"
+  grep -qx 'Categories=HamRadio;Network;' "$f"
+  source "$REPO_ROOT/lib/menu.sh"
+  [ "$(menu_section ardopcf)" = winlink ]
+  XX_APPLICATIONS_DIRS="$HOME/.local/share/applications" menu_index
+  [ "$(menu_app_entry ardopcf)" = "$f" ]
+  method_remove ardopcf
+  [ ! -e "$f" ]
+}
+
+@test "final C-M3: the Digirig note says radios whose control cable goes through the Digirig are keyed by RTS" {
+  grep -q "radios whose control cable goes through the Digirig (and radios Hamlib cannot key over CAT) are keyed by the Digirig's RTS line" "$REPO_ROOT/radios/iface-digirig.conf"
+}
+
+@test "final C-M7: CONTRIBUTING says only VOX keying with no CAT cable has no rigctld" {
+  grep -q 'With VOX keying and no CAT cable there is no rigctld at all.' "$REPO_ROOT/CONTRIBUTING.md"
+  run -1 grep -q 'VOX radios (SignaLink) have no rigctld at all' "$REPO_ROOT/CONTRIBUTING.md"
+}

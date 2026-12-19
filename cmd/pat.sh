@@ -96,16 +96,19 @@ _pat_fetch_lists() {
   run_logged "$tool" || { ui_fail "$tool could not download the lists. Check your internet connection, then run: $XX_PREFIX pat aliases --refresh"; return 1; }
 }
 
-# _pat_parse <list-file> <grid-prefix|""> : print gateways as TSV
+# _pat_parse <list-file> <grid-prefix|""> [modem]: print gateways as TSV
 # call, grid, km, azimuth, dial MHz, url, closest first. Lines are `pat rmslist` output:
 #   W1AW-10 [FN31pr] 1234 75 ARDOP 2000 7.101.50 MHz 7.103.00 MHz N/A ardop:///W1AW-10?freq=7101.5
 # The dial frequency is the first d.ddd.dd token; lines without a connect address are skipped.
+# For modem vara only VARA HF gateways (varahf:) are kept: the list (made like AmRRON's,
+# getardoplist with "ardop" changed to "vara") also holds VARA FM ones (varafm:).
 _pat_parse() {
-  XX_P_GRID="${2^^}" awk '
+  XX_P_GRID="${2^^}" XX_P_MODEM="${3:-}" awk '
     $1 == "callsign" || $1 == "List" || NF < 6 { next }
     {
       url = $NF
       if (url !~ /^[a-z0-9]+:\/\//) next
+      if (ENVIRON["XX_P_MODEM"] == "vara" && url !~ /^varahf:/) next
       # A gateway with no grid square prints "[      ]": keep the columns in place.
       if (sub(/\[ *\]/, "[-]")) $0 = $0
       grid = $2; gsub(/[][]/, "", grid)
@@ -172,7 +175,7 @@ _pat_aliases_add() {
     printf 'Not a grid square: %s (use letters and digits like EN, EN3 or EN34ab)\n' "$grid" >&2
     return 2
   fi
-  while IFS= read -r label; do [ -z "$label" ] || rows+=("$label"); done < <(_pat_parse "$file" "$grid")
+  while IFS= read -r label; do [ -z "$label" ] || rows+=("$label"); done < <(_pat_parse "$file" "$grid" "$modem")
   if [ "${#rows[@]}" -eq 0 ]; then
     ui_fail "No ${modem^^} gateways on $band${grid:+ in grid ${grid^^}}. Try another band, fewer grid letters, or 'all'."
     return 1
