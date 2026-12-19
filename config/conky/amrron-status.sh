@@ -241,7 +241,7 @@ case "$field" in
     # The weekly update check's file (lib/updatecheck.sh): one release tag, else nothing.
     t=""
     if [ -f "$XX_STATE_DIR/update-available" ]; then IFS= read -r t < "$XX_STATE_DIR/update-available" || t="${t:-}"; fi
-    if [[ "$t" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then printf '%s: %s update\n' "$t" "${name:-amrron}"; fi ;;
+    if [[ "$t" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then printf '%s: %s update\n' "$t" "${name:-amrron}"; fi ;;
   *)
     printf 'Usage: amrron-status.sh call|grid|mode|rig|radio|ip|battery|amcon|nextnet|netwhen|temp|wifi|update\n' >&2
     exit 2 ;;

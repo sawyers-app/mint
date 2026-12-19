@@ -1334,3 +1334,10 @@ F
   run -0 amrron setup --only wsjtx --yes
   [ ! -e "$XDG_CONFIG_HOME/systemd/user/amrron-update-check.timer" ]
 }
+
+@test "date tags: install.sh picks the newest of vYY.M.D and a same-day vYY.M.D.N; malformed tags are ignored" {
+  make_fixture_repo v0.9.1 v26.12.18 v26.12.18.2 v26.12 v99.1.1.x v99.1.1.1.1
+  run bash "$REPO_ROOT/install.sh" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Using version v26.12.18.2."* ]]
+}

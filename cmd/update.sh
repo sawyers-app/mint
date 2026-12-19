@@ -18,13 +18,16 @@ app setting you changed is kept.
 U
 }
 
-_update_tag_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
+# Release tags are the release date, year first: vYY.M.D (v26.12.18); a second release the
+# same day adds a 4th number (v26.12.18.2; v26.12.18 counts as .1). sort -V orders them.
+# Old-style vMAJOR.MINOR.PATCH tags match too.
+_update_tag_re='^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$'
 
 _update_git() { git -C "$XX_REPO_DIR" "$@"; }
 
-# _update_newest: the newest vMAJOR.MINOR.PATCH tag (pre-releases and other tags ignored).
+# _update_newest: the newest release tag (pre-releases and other tags ignored).
 _update_newest() {
-  _update_git tag -l | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' | sort -V | tail -n 1
+  _update_git tag -l | awk '/^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$/' | sort -V | tail -n 1
 }
 
 # _update_current: the tag we are on, else the commit id.

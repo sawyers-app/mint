@@ -29,7 +29,7 @@ your callsign) for every transmitting step, with the power at the lowest setting
   ```
   (use the real project address.)
 - **Expect:** git is installed if it was missing (password asked once); text says
-  "Downloading the installer into ~/.local/share/amrron/src" and "Using version vX.Y.Z"
+  "Downloading the installer into ~/.local/share/amrron/src" and "Using version vYY.M.D" (the release date)
   (or the main-branch warning if no tag exists); `~/.local/bin` is added to PATH if
   needed; the `amrron setup` menu appears and takes the keyboard even though the
   script came through a pipe.

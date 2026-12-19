@@ -790,3 +790,66 @@ UNITDIR() { printf '%s/systemd/user\n' "$XDG_CONFIG_HOME"; }
   [[ "$output" == *"v0.2.0 is available"* ]]
   [[ "$output" == *"$XX_PREFIX update"* ]]
 }
+
+# ---------------------------------------------------------------- date release tags
+
+date_origin() { # make_origin, plus date tags on new commits: v26.12.18, v26.12.18.2, v27.1.3 and junk
+  make_origin
+  local w="$BATS_TEST_TMPDIR/work" g="git -c user.name=t -c user.email=t@t.invalid" t
+  for t in v26.12.18 v26.12.18.2 v27.1.3; do
+    printf '%s\n' "$t" > "$w/VERSION"; $g -C "$w" commit -q -am "$t"; $g -C "$w" tag "$t"
+  done
+  printf 'junk\n' > "$w/VERSION"; $g -C "$w" commit -q -am junk
+  for t in v26.12 v26.12.18.x v99.1 v99.1.1.1.1 v99.1.1-rc1; do $g -C "$w" tag "$t"; done
+  $g -C "$w" push -q --tags "$ORIGIN"
+  git -C "$XX_REPO_DIR" fetch -q --tags origin
+}
+
+@test "date tags: the newest of v26.12.18, v26.12.18.2 and v27.1.3 is v27.1.3; malformed tags never count" {
+  date_origin
+  load_cmd update
+  [ "$(_update_newest)" = v27.1.3 ]
+  git -C "$XX_REPO_DIR" tag -d v27.1.3 >/dev/null
+  [ "$(_update_newest)" = v26.12.18.2 ]
+  git -C "$XX_REPO_DIR" tag -d v26.12.18.2 >/dev/null
+  [ "$(_update_newest)" = v26.12.18 ]
+  _update_is_ref v26.12.18.2
+  _update_is_ref v26.12.18
+  _update_is_ref v0.1.0
+  run -1 _update_is_ref v26.12
+  run -1 _update_is_ref v26.12.18.x
+  run -1 _update_is_ref v26.12.18.2.1
+  _update_up_to_date v26.12.18.2 v26.12.18
+  run -1 _update_up_to_date v26.12.18 v26.12.18.2
+}
+
+@test "date tags: check, update and rollback work with a same-day v26.12.18.2" {
+  date_origin
+  git -C "$ORIGIN" tag -d v27.1.3 >/dev/null
+  git -C "$XX_REPO_DIR" checkout -q v26.12.18
+  run -0 dispatch update --check
+  [[ "$output" == *"A newer version is available: v26.12.18.2 (you have v26.12.18)"* ]]
+  run -0 dispatch update
+  [ "$(git -C "$XX_REPO_DIR" describe --tags --exact-match)" = v26.12.18.2 ]
+  [ "$(cat "$XX_STATE_DIR/prev_tag")" = v26.12.18 ]
+  run -0 dispatch update --check
+  [[ "$output" == *"already have the newest version (v26.12.18.2)"* ]]
+  run -0 dispatch update --rollback
+  [ "$(git -C "$XX_REPO_DIR" describe --tags --exact-match)" = v26.12.18 ]
+  printf 'v26.12.18.2\n' > "$XX_STATE_DIR/prev_tag"
+  run -0 dispatch update --rollback
+  [ "$(git -C "$XX_REPO_DIR" describe --tags --exact-match)" = v26.12.18.2 ]
+}
+
+@test "date tags: the weekly notice and the command line accept v26.12.18.2" {
+  date_origin
+  git -C "$ORIGIN" tag -d v27.1.3 >/dev/null
+  git -C "$XX_REPO_DIR" checkout -q v26.12.18
+  run -0 dispatch update --check --notify-only
+  [ "$(cat "$XX_STATE_DIR/update-available")" = v26.12.18.2 ]
+  export XX_TEST_TTY=1
+  run dispatch log --path
+  [[ "$output" == *"amrron v26.12.18.2 is available"* ]]
+  run -0 env XX_STATE_DIR="$XX_STATE_DIR" XX_CONFIG_DIR="$XX_CONFIG_DIR" "$REPO_ROOT/config/conky/amrron-status.sh" update
+  [ "$output" = "v26.12.18.2: amrron update" ]
+}

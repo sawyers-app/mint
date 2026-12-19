@@ -11,7 +11,7 @@
 
 _UC_TIMER=amrron-update-check.timer
 _UC_UNITS=(amrron-update-check.service amrron-update-check.timer)
-_UC_TAG_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
+_UC_TAG_RE='^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$'  # as cmd/update.sh
 
 uc_file() { printf '%s/update-available\n' "$XX_STATE_DIR"; }
 _uc_notified_file() { printf '%s/update-notified\n' "$XX_STATE_DIR"; }
@@ -21,7 +21,7 @@ _uc_unit_dir() { printf '%s\n' "${XX_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}
 # uc_enabled: 0 unless the user turned the weekly check off.
 uc_enabled() { [ "$(_kv_get "$(_uc_conf)" UPDATE_NOTIFY 2>/dev/null)" != off ]; }
 
-# _uc_read_tag <file>: print the file's first line if it is a release tag (vX.Y.Z).
+# _uc_read_tag <file>: print the file's first line if it is a release tag (vYY.M.D[.N]).
 _uc_read_tag() {
   local t=""
   [ -f "$1" ] || return 1

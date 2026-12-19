@@ -113,10 +113,11 @@ _install_fetch() {
     || _install_die "Could not download the installer from $url. Check your internet connection and try again."
 }
 
-# _install_checkout <dest>: the newest vX.Y.Z release; main (with a warning) if none.
+# _install_checkout <dest>: the newest release tag (vYY.M.D, or vYY.M.D.N for a second
+# release the same day); main (with a warning) if none.
 _install_checkout() {
   local dest="$1" tag
-  tag="$(_install_git "$dest" tag -l | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' | sort -V | tail -n 1)" \
+  tag="$(_install_git "$dest" tag -l | awk '/^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$/' | sort -V | tail -n 1)" \
     || _install_die "Could not list the released versions in $dest. Run 'git -C $dest tag' to see why."
   if [ -n "$tag" ]; then
     _install_git "$dest" checkout --quiet --detach "refs/tags/$tag" \

@@ -251,7 +251,10 @@ dpkg_interrupted dependency build disk_full unsupported user_skipped unknown`.
    the README's install line.
 5. AmRRON's PGP keys (`config/pgp-keys/`, fingerprints in apps.sh): when AmRRON renews
    one (Western Actual expires 2027-06-18), replace the file and its pinned fingerprint.
-6. Tag `vX.Y.Z`: `install.sh` and `amrron update` use the newest such tag. Users are told
-   within a week: the weekly check (`amrron-update-check.timer`, `lib/updatecheck.sh`)
-   sees the new tag and shows a desktop notice, a Conky row and a line before commands.
-   Pre-release tags (`v1.2.0-rc1`) are never offered.
+6. Tag the release with today's date, year first: vYY.M.D (e.g. v26.12.18); a second
+   release the same day adds .2, .3 … (`v26.12.18.2`; `v26.12.18` counts as .1). No
+   leading zeros (`v27.1.3`, not `v27.01.03`). `install.sh` and `amrron update` use the
+   newest such tag (`sort -V`: v26.12.18 < v26.12.18.2 < v27.1.3). Users are told within a
+   week: the weekly check (`amrron-update-check.timer`, `lib/updatecheck.sh`) sees the new
+   tag and shows a desktop notice, a Conky row and a line before commands. Other tags
+   (`v27.1.3-rc1`, `v26.12`) are never offered.

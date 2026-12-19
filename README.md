@@ -369,6 +369,8 @@ sources and forms in the `Android/` folder, or pass `--files`.
   downloads only the list of versions (nothing is installed or changed). When a newer
   one is out you get a desktop notice (once per version), an **Update** line on the
   Conky panel, and one line before other `amrron` commands. `amrron doctor` shows it too.
+- **Versions are release dates**, year first: `v26.12.18` is 18 December 2026; a second
+  release on the same day is `v26.12.18.2`.
 - **To update:** `amrron update`. It switches to the new version, upgrades the apps
   whose versions changed, and can be undone with `amrron update --rollback`.
 - **Your settings are kept.** Your callsign, grid, radio and rig address come from
