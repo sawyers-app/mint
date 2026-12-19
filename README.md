@@ -245,7 +245,8 @@ control on the port you choose. For scripts:
 - `amrron mode gui` turns on ARDOP's own screen (signal, levels) and opens it at
   <http://localhost:8514>. It is off by default and only allowed while the firewall is
   on (`amrron harden`), because ardopcf shares that screen with your whole network.
-  `amrron mode gui off` turns it off.
+  `amrron mode gui off` turns it off. The menu entry **ARDOP screen** (AmRRON · Winlink)
+  runs `amrron mode gui` in a terminal.
 
 **Winlink helpers.**
 - `amrron pat aliases` finds Winlink gateways near a grid square (by band, ARDOP or VARA)
@@ -306,9 +307,13 @@ tools stops gpsd from grabbing every USB serial port, so it leaves your radio al
 - **Back up and restore.** `amrron backup` saves your settings and the radio apps'
   settings into one private file in your home folder; `--output` can be a file or a
   folder (for example a USB stick). Saved passwords (Winlink), the VARA licence key,
-  Reticulum's identity and network passphrase, and QtTermTCP's settings (they can hold
-  host passwords) are only included with `--with-secrets`; PGP private keys only with
-  `--with-gpg`; SSH private keys never. A FAT32/exFAT stick cannot keep the file private:
+  Reticulum's identity and network passphrase, QtTermTCP's settings (they can hold
+  host passwords) and OpenTAK Server's `~/ots` (its passwords and certificate authority;
+  not its logs or video recordings) are only included with `--with-secrets`; PGP private
+  keys only with `--with-gpg`; SSH private keys never. OpenTAK Server's database is never
+  included: save it with `sudo -u postgres pg_dump ots > ots-database.sql`. The records of
+  `amrron android` (what it switched off) are included, so `--restore --all` still works
+  after a rebuild. A FAT32/exFAT stick cannot keep the file private:
   keep the stick safe. `amrron restore <file>` lists what it will replace, asks, and saves
   a safety copy of those files first. It lists any SSH login keys in the backup with their
   fingerprints and asks before adding them (never with `--yes`); it never removes a key.
@@ -336,14 +341,15 @@ and video with no internet needed.
 - **Phones.** In ATAK add a server: this computer's address, port 8089, SSL, "Enroll for
   Client Certificate" with that person's user name and password.
 - **Old TAK apps** that cannot use certificates: `amrron opentak plain on` opens plain
-  ports 8088 and 8080, unencrypted and without login (it asks first);
+  ports 8088 and 8080, unencrypted and without login (it asks first, and only works while
+  the firewall is on, which keeps them to your local network);
   `amrron opentak plain off` closes them. Pat also uses 8080 on this computer, so the two
   clash while plain is on.
 - **Firewall.** Without the firewall the server is open to every network you join. Turn
   it on with `amrron harden`, then `amrron opentak firewall` (local network only, IPv4).
   `amrron doctor` checks this.
 - Removing it keeps `~/ots` (settings, certificates) and its database; the closing note
-  says how to delete them.
+  says how to delete them. Its logs: `journalctl -u opentakserver`.
 
 ## Android phone
 

@@ -468,7 +468,13 @@ Samsung A16 5G; any other phone counts as untested).
   and `ro.boot.hardware.sku`, the `dumpsys device_policy` text, the recovery keys and QR
   taps on the Samsung, and how many packages the phone refused to disable.
 - [ ] Before saying yes to debloat, check `pm list packages -f` (modules under /apex/),
-  `cmd overlay list` and plan.tsv: nothing Android needs is in the plan.
+  `cmd overlay list` and plan.tsv: nothing Android needs is in the plan. **Record:** the output
+  of `adb shell cmd package query-activities --brief --components --user 0 -a
+  android.intent.action.MAIN -c android.intent.category.HOME` (and the same with
+  `-a android.intent.action.SET_WALLPAPER`): one `package/class` line each, which is what
+  the debloat step reads to keep the home screen and the wallpaper pickers.
+- [ ] The QR step: maximise the terminal first; the whole code (67 columns, 33 lines) fits
+  and the next-steps lines show under it.
 - [ ] After debloat and a reboot, with and without a SIM: the emergency-calling screen opens
   from the Phone app and from the lock screen's "Emergency call"; IMS registers
   (`*#*#4636#*#*` > Phone info, or `adb shell dumpsys telephony_ims`). Never place a real
@@ -486,7 +492,9 @@ Samsung A16 5G; any other phone counts as untested).
 - [ ] `findvara` lists VARA gateways after `getvaralist`; `systemctl --user list-timers`
   shows amrron-gatewaylist.
 - [ ] `amrron setup --only mercury`. **Expect:** the **Mercury Modem** window opens from the
-  menu (AmRRON · Winlink) and `~/.config/mercury/mercury.ini` exists. This is the only test
+  menu (AmRRON · Winlink) and `~/.config/mercury/mercury.ini` exists. With `[ptt] method =
+  hamlib`, `hamlib_model = 2`, `device = 127.0.0.1:4532` and a mode running, Mercury keys
+  the radio and `fuser /dev/radio-cat` shows only rigctld. This is the only test
   of the window build (Go 1.26.9 toolchain download + private Hamlib link): it cannot run
   under emulation. If it fails, the install still says the modem is in place.
 - [ ] CHIRP (Flatpak) reads a radio over the programming cable (dialout group).
@@ -511,6 +519,7 @@ Samsung A16 5G; any other phone counts as untested).
   user is refused; Meshtastic or MQTT clients with an OpenTAK web user still log in on 8883.
 - [ ] `curl -sk -o /dev/null -w '%{http_code}' -X POST https://<ip>/api/rabbitmq/auth`
   returns 403.
+- [ ] With ufw off, `amrron opentak plain on` is refused (fix: `amrron harden`).
 - [ ] `amrron opentak plain on`, then `plain off`. **Expect:** afterwards
   `ss -ltn | grep -E ':8080|:8088'` is empty (Pat's 127.0.0.1:8080 aside).
 - [ ] With ufw on and `amrron opentak firewall`: a phone still connects; `sudo ufw status`
