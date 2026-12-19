@@ -376,8 +376,14 @@ _ui_cols() {
 _UI_PROG_INT=0
 _UI_PROG_TTY=0 _UI_PROG_HEAD=0 _UI_PROG_DRAWN=0
 _ui_progress_on_int() { trap '' INT; _UI_PROG_INT=1; }
+_UI_PROG_STOPD=""
+_ui_progress_rmstop() { # delete the private stop-marker folder
+  [ -z "$_UI_PROG_STOPD" ] || rm -rf "$_UI_PROG_STOPD" || log_warn "Could not delete $_UI_PROG_STOPD."
+  _UI_PROG_STOPD=""
+}
 _ui_progress_on_sig() { # <signal> <saved trap>: wipe the live line, then die of the signal as before
   _ui_progress_clear "$_UI_PROG_TTY" "$_UI_PROG_HEAD" "$_UI_PROG_DRAWN"
+  _ui_progress_rmstop
   trap - "$1"
   [ -z "$2" ] || eval "$2"
   kill -s "$1" $$
@@ -409,7 +415,7 @@ ui_progress() {
   done
   local title="$1" sfn="$2" sarg="$3" rc=0 pid tty=0 start="$SECONDS" tick="${XX_PROGRESS_TICK:-0.5}"
   local every="${XX_PROGRESS_EVERY:-30}" st pct detail el n=0 cols frame hl ignore=0
-  local shown="" last="$SECONDS" marks='-\|/' saved_trap saved_term saved_hup stopf
+  local shown="" last="$SECONDS" marks='-\|/' saved_trap saved_term saved_hup stopf stopd
   shift 3
   if [ -n "${_UI_PROGRESS_ACTIVE:-}" ]; then
     "$@" || rc=$?
@@ -423,8 +429,12 @@ ui_progress() {
   fi
   [ "$tty" = 1 ] || printf '… %s\n' "$title" >&2
   _ui_sgr 2
-  # Made on Ctrl+C, for ui_stop_requested in the job.
-  stopf="${TMPDIR:-/tmp}/${XX_PREFIX:-xx}-stop.$$.$RANDOM"
+  # The Ctrl+C marker for ui_stop_requested in the job: in a private folder (mktemp -d,
+  # 0700), never at a name in a shared /tmp another user could guess or plant a link at.
+  stopd="$(mktemp -d "${TMPDIR:-/tmp}/${XX_PREFIX:-xx}-progress.XXXXXX")" || stopd=""
+  stopf=""
+  [ -z "$stopd" ] || stopf="$stopd/stop"
+  _UI_PROG_STOPD="$stopd"
   saved_trap="$(trap -p INT)"
   [ "$saved_trap" != "trap -- '' SIGINT" ] || ignore=1
   # A function or subshell job keeps SIGINT (only simple async commands ignore it), so
@@ -482,7 +492,7 @@ ui_progress() {
     [ -z "$saved_hup" ] || eval "$saved_hup"
   fi
   if [ "$_UI_PROG_INT" = 1 ]; then
-    : > "$stopf" || log_warn "Could not write $stopf; the job may go on to its next step."
+    [ -z "$stopf" ] || : > "$stopf" || log_warn "Could not write $stopf; the job may go on to its next step."
     if [ "$grace" = wait ]; then
       [ -z "$stopping" ] || printf '%s\n' "$stopping" >&2
       while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
@@ -492,7 +502,7 @@ ui_progress() {
       ! kill -0 "$pid" 2>/dev/null || ui_kill_tree "$pid"
     fi
     wait "$pid" || rc=$?  # reap the job; after Ctrl+C its status is irrelevant here
-    rm -f "$stopf" || log_warn "Could not delete $stopf."
+    _ui_progress_rmstop
     trap - INT
     [ -z "$saved_trap" ] || eval "$saved_trap"
     kill -INT $$
@@ -504,6 +514,7 @@ ui_progress() {
     [ -z "$saved_trap" ] || eval "$saved_trap"
   fi
   wait "$pid" || rc=$?
+  _ui_progress_rmstop
   [ "$rc" -eq 0 ] || [ "$quiet" = 1 ] || ui_fail "$title (exit $rc)"
   return "$rc"
 }

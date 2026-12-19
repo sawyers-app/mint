@@ -127,7 +127,7 @@ read_state() { cat "$1" 2>/dev/null; }
   cat > "$P/int.sh" <<'S'
 source "$REPO_ROOT/lib/brand.sh"; source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/ui.sh"
 trap 'echo "caller trap ran"; exit 130' INT
-job() { sleep 0.3; kill -INT $$; sleep 37; }
+job() { sleep 0.3; kill -INT $$; sleep 38; }
 quiet() { :; }
 ui_progress "Updating Linux Mint" quiet "" job
 echo "not reached"
@@ -137,7 +137,7 @@ S
   [[ "$output" == *"caller trap ran"* ]]
   [[ "$output" != *"not reached"* ]]
   sleep 0.5
-  run /usr/bin/pgrep -f 'sleep 37'
+  run /usr/bin/pgrep -f 'sleep 38'
   [ "$status" -ne 0 ]
 }
 
@@ -626,4 +626,27 @@ S
   CURL_STUB_RC=7 run --separate-stderr dl_fetch https://example.test/other.tar.gz float
   [ "$status" -ne 0 ]
   [[ "$stderr" != *"✗ Downloading"* ]]
+}
+
+@test "driver (security): the Ctrl+C stop marker lives in a private 0700 folder; a planted link is never followed" {
+  cat > "$P/sec.sh" <<'S'
+source "$REPO_ROOT/lib/brand.sh"; source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/ui.sh"
+trap 'exit 130' INT
+victim="$P/victim"; echo "precious" > "$victim"
+# the old marker name, guessed: same pid, same $RANDOM seed
+RANDOM=7; n=$RANDOM; RANDOM=7
+ln -s "$victim" "${TMPDIR:-/tmp}/${XX_PREFIX:-xx}-stop.$$.$n"
+job() {
+  d="$(dirname "$_UI_PROGRESS_STOP")"
+  stat -c '%a %u' "$d" > "$P/dir"; echo "$d" >> "$P/dir"
+  kill -INT 0; sleep 0.3
+}
+quiet() { :; }
+ui_progress "Busy" quiet "" job
+S
+  P="$P" XX_PROGRESS_TTY=0 XX_PROGRESS_TICK=0.05 run timeout 20 setsid -w bash "$P/sec.sh"
+  [ "$status" -eq 130 ]
+  [ "$(cat "$P/victim")" = precious ]
+  [ "$(sed -n 1p "$P/dir")" = "700 $UID" ]   # $UID: the id command is stubbed here
+  [ ! -e "$(sed -n 2p "$P/dir")" ]   # removed afterwards
 }

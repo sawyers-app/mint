@@ -32,7 +32,7 @@ b::install() {
     svc) method_fail dependency "OpenTAK Server did not start. Run 'sudo systemctl status opentakserver' to see why, then retry." ;;
     skip) method_fail user_skipped "user said no" ;;
     bare) return 1 ;;
-    int) sleep 30 & kill -INT $$; wait ;;
+    int) sleep "${B_SLEEP:-30}" & kill -INT $$; wait ;;   # B_SLEEP: a duration of its own per test (they run in parallel; pgrep looks for it)
     int2) echo 0 > "$STUB_LOG.int-again"; sleep 32 & kill -INT $$; wait ;;
     grand) bash -c 'sleep 31; true' & kill -INT $$; wait ;;
   esac
@@ -293,13 +293,13 @@ DRV
 
 @test "gum backend: Ctrl+C mid-app records interrupted and exits 130 (no gum spinner in the way)" {
   _mkdrive
-  B_MODE=int XX_UI=gum run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" b
+  B_MODE=int B_SLEEP=33 XX_UI=gum run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" b
   [ "$status" -eq 130 ]
   [[ "$output" == *"interrupted"* ]]
   [ "$(state_get b status)" = failed:unknown ]
   run -1 grep -q 'gum spin' "$STUB_LOG"
   sleep 1
-  run /usr/bin/pgrep -f 'sleep 30'
+  run /usr/bin/pgrep -f 'sleep 33'
   [ "$status" -ne 0 ]
 }
 
