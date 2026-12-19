@@ -834,19 +834,6 @@ _apps_write_launcher() {
   chmod 755 "$path.tmp" && mv -f "$path.tmp" "$path"
 }
 
-# _apps_write_desktop <id> <Name> <comment> <command> [icon file]: an app-menu entry.
-_apps_write_desktop() {
-  local id="$1" name="$2" comment="$3" cmd="$4" icon="${5:-}" dir="$HOME/.local/share/applications" exec_q
-  exec_q="$(_m_desktop_quote "$cmd")"
-  mkdir -p "$dir" || return 1
-  {
-    printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=%s\nTerminal=false\nCategories=HamRadio;Network;\n' \
-      "$name" "$comment" "$exec_q"
-    # Icon= takes a plain path (no quoting rules), so only one without a line break.
-    if [ -n "$icon" ] && [[ "$icon" != *$'\n'* ]]; then printf 'Icon=%s\n' "$icon"; fi
-  } > "$dir/$id.desktop"
-}
-
 # _apps_venv <id> [venv options]: a fresh Python venv for the app.
 _apps_venv() {
   local id="$1" venv
@@ -1030,7 +1017,7 @@ flmsgviewer::install() {
   rm -rf "$tmp"
   _apps_venv flmsgviewer --system-site-packages || return 1
   if ! { _apps_write_launcher flmsgviewer "$dir" "$(_apps_data_dir)/venvs/flmsgviewer/bin/python" flmsgviewer.py \
-      && _apps_write_desktop flmsgviewer "FLMsg Viewer" "Browse received flmsg messages" "$(_apps_launcher_path flmsgviewer)"; }; then
+      && desktop_app_entry flmsgviewer "FLMsg Viewer" "Browse received flmsg messages" "$(_apps_launcher_path flmsgviewer)"; }; then
     method_fail disk_full "Could not write the FLMsg Viewer launcher. Check free disk space and retry."
     return 1
   fi
@@ -1064,7 +1051,7 @@ commstat::install() {
   _apps_venv commstat --system-site-packages || return 1
   _apps_pip_locked commstat || return 1
   if ! { _apps_write_launcher commstat "$dir" "$(_apps_data_dir)/venvs/commstat/bin/python" commstat.py \
-      && _apps_write_desktop commstat "CommStat" "STATREP and message map for JS8Call" "$(_apps_launcher_path commstat)"; }; then
+      && desktop_app_entry commstat "CommStat" "STATREP and message map for JS8Call" "$(_apps_launcher_path commstat)"; }; then
     method_fail disk_full "Could not write the CommStat launcher. Check free disk space and retry."
     return 1
   fi
@@ -1119,7 +1106,7 @@ commstatone::install() {
   _apps_venv commstatone --system-site-packages || return 1
   _apps_pip_locked commstatone || return 1
   if ! { _apps_write_launcher commstatone "$dir" "$(_apps_data_dir)/venvs/commstatone/bin/python" commstat.py \
-      && _apps_write_desktop commstatone "CommStat One" "JS8Call net and STATREP tool" "$(_apps_launcher_path commstatone)"; }; then
+      && desktop_app_entry commstatone "CommStat One" "JS8Call net and STATREP tool" "$(_apps_launcher_path commstatone)"; }; then
     method_fail disk_full "Could not write the CommStat One launcher. Check free disk space and retry."
     return 1
   fi
@@ -1161,8 +1148,9 @@ _ardopcf_menu_entry() {
   local dir="$HOME/.local/share/applications" cmd
   printf -v cmd "%q mode gui; read -r -p 'Press Enter to close this window. ' _" "$HOME/.local/bin/$XX_PREFIX"
   if ! { mkdir -p "$dir" \
-      && printf '[Desktop Entry]\nType=Application\nName=ARDOP screen\nComment=%s\nExec=bash -c %s\nTerminal=true\nIcon=mail-send-receive\nCategories=HamRadio;Network;\n' \
-        "ARDOP's web screen (runs: $XX_PREFIX mode gui)" "$(_m_desktop_quote "$cmd")" > "$dir/ardopcf.desktop"; }; then
+      && desktop_entry_write "$dir/ardopcf.desktop" Type=Application "Name=ARDOP screen" \
+        "Comment=ARDOP's web screen (runs: $XX_PREFIX mode gui)" "Exec=bash -c $(_m_desktop_quote "$cmd")" \
+        Terminal=true Icon=mail-send-receive "Categories=HamRadio;Network;"; }; then
     method_fail disk_full "Could not write the ARDOP screen menu entry in $dir. Check free disk space and retry."
     return 1
   fi
@@ -1285,7 +1273,7 @@ _apps_arim_install() {
   if [ $# -ge 3 ]; then
     local icon=""
     [ ! -f "$_M_TDIR/$id.png" ] || icon="$_M_TDIR/$id.png"
-    _apps_write_desktop "$id" "$2" "$3" "$(_apps_launcher_path "$id")" "$icon" \
+    desktop_app_entry "$id" "$2" "$3" "$(_apps_launcher_path "$id")" "$icon" \
       || { method_fail unknown "Could not add $2 to the app menu. Check permissions on ~/.local/share/applications and retry."; return 1; }
   fi
 }
@@ -1329,7 +1317,7 @@ mercury::configure() {
   ver="$(_m_ver mercury)" || return 1
   ex="$(_m_opt_dir)/mercury-$ver/share/doc/mercury/mercury.ini.example"
   if [ -x "$(_apps_bin_path mercury-ui)" ]; then
-    _apps_write_desktop mercury "Mercury Modem" "HF data modem (Mercury)" "$(_apps_bin_path mercury-ui)" \
+    desktop_app_entry mercury "Mercury Modem" "HF data modem (Mercury)" "$(_apps_bin_path mercury-ui)" \
       || { method_fail disk_full "Could not write the Mercury menu entry. Check free disk space and retry."; return 1; }
   else
     rm -f "$HOME/.local/share/applications/mercury.desktop"
@@ -1385,8 +1373,7 @@ ragtime::install() {
     return 1
   fi
   rm -rf "$tmp"
-  printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=%s\nTerminal=false\nCategories=HamRadio;Network;\n' \
-    "$name" "$desc" "$(_m_desktop_quote "$_M_APPIMAGE")" > "$_M_DESKTOP" \
+  desktop_app_entry ragtime "$name" "$desc" "$_M_APPIMAGE" \
     || { method_fail disk_full "Could not write the menu entry $_M_DESKTOP. Check free disk space and retry."; return 1; }
 }
 
@@ -1411,7 +1398,7 @@ yaac::install() {
   run_logged unzip -q -o "$_M_FILE" -d "$dir" \
     || { method_fail unknown "Could not unpack YAAC into $dir. Delete $_M_FILE and retry."; return 1; }
   if ! { _apps_write_launcher yaac "$dir" java -jar "$dir/YAAC.jar" \
-      && _apps_write_desktop yaac "YAAC" "APRS client with maps" "$(_apps_launcher_path yaac)"; }; then
+      && desktop_app_entry yaac "YAAC" "APRS client with maps" "$(_apps_launcher_path yaac)"; }; then
     method_fail disk_full "Could not write the YAAC launcher. Check free disk space and retry."
     return 1
   fi
@@ -1748,8 +1735,8 @@ conky::configure() {
   template_render "$(_tpl_dir)/conky.conf.tmpl" "$conf" \
     || { method_fail unknown "Could not write the Conky config $conf. Read the message above, then run 'amrron setup --only conky' again."; return 1; }
   { mkdir -p "$(dirname "$auto")" \
-    && printf '[Desktop Entry]\nType=Application\nName=Conky status panel\nComment=AmRRON station status on the desktop\nExec=conky -c %s\nX-GNOME-Autostart-Delay=10\nX-GNOME-Autostart-enabled=true\nTerminal=false\n' \
-      "$(_m_desktop_quote "$conf")" > "$auto"; } \
+    && desktop_entry_write "$auto" Type=Application "Name=Conky status panel" "Comment=AmRRON station status on the desktop" \
+      "Exec=conky -c $(_m_desktop_quote "$conf")" X-GNOME-Autostart-Delay=10 X-GNOME-Autostart-enabled=true Terminal=false; } \
     || { method_fail unknown "Could not write the autostart entry $auto. Check free disk space and permissions on ~/.config."; return 1; }
   _apps_amcon_timer "$amcon"
   if [ -n "${DISPLAY:-}" ] && ! pgrep -u "$(id -u)" -f "conky.*$XX_NAME.conf" >/dev/null 2>&1; then
@@ -2013,7 +2000,7 @@ uad-ng::install() {
   m_tarball_install uad-ng || return 1
   ln -sfn "$HOME/.local/bin/uad-ng-noselfupdate-linux" "$HOME/.local/bin/uad-ng" \
     || { method_fail unknown "Could not add the short 'uad-ng' command in ~/.local/bin. Check permissions and retry."; return 1; }
-  _apps_write_desktop uad-ng "Universal Android Debloater" "Remove unwanted apps from an Android phone" "$HOME/.local/bin/uad-ng-noselfupdate-linux" \
+  desktop_app_entry uad-ng "Universal Android Debloater" "Remove unwanted apps from an Android phone" "$HOME/.local/bin/uad-ng-noselfupdate-linux" \
     || { method_fail disk_full "Could not write the UAD menu entry. Check free disk space and retry."; return 1; }
 }
 
@@ -2123,8 +2110,9 @@ vicinae::install() {
   fi
   f="$(_apps_vicinae_autostart)"
   if ! { mkdir -p "${f%/*}" \
-      && printf '[Desktop Entry]\nType=Application\nName=Vicinae launcher\nComment=Starts the Vicinae launcher in the background (added by %s)\nExec=%s server --replace\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n' \
-           "$XX_PREFIX" "$(_apps_vicinae_exec)" > "$f"; }; then
+      && desktop_entry_write "$f" Type=Application "Name=Vicinae launcher" \
+           "Comment=Starts the Vicinae launcher in the background (added by $XX_PREFIX)" \
+           "Exec=$(_apps_vicinae_exec) server --replace" NoDisplay=true X-GNOME-Autostart-enabled=true; }; then
     method_fail disk_full "Could not add Vicinae to the programs that start at login. Check free disk space and retry."
     return 1
   fi

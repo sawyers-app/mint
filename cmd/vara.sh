@@ -454,17 +454,8 @@ _vara_write_desktop() {
   local d
   d="$(_vara_tool_desktop "$1")"
   mkdir -p "$(dirname "$d")" || return 1
-  cat > "$d" <<EOF || return 1
-[Desktop Entry]
-Type=Application
-Name=$2 (Wine)
-Comment=$3, installed by ${XX_PREFIX} vara
-Exec="$(_vara_tool_launcher "$1")"
-Terminal=false
-StartupNotify=false
-Icon=applications-internet
-Categories=Network;HamRadio;
-EOF
+  desktop_entry_write "$d" Type=Application "Name=$2 (Wine)" "Comment=$3, installed by ${XX_PREFIX} vara" \
+    "Exec=\"$(_vara_tool_launcher "$1")\"" Terminal=false StartupNotify=false Icon=applications-internet "Categories=Network;HamRadio;"
 }
 
 # _vara_write_entry <name> <label> <comment> <program-path>: launcher + menu entry.

@@ -590,7 +590,28 @@ m_flatpak_remove() {
   rm -f "$f" || log_warn "Could not delete $f; it is only a list and can be deleted by hand."
 }
 
-# --- appimage -------------------------------------------------------------
+# --- appimage and menu entries ---------------------------------------------
+
+# desktop_entry_write <file> <Key=Value>...: a .desktop (or .directory) file: the
+# [Desktop Entry] line, then each argument as its own line, in order. Values go in as
+# given: quote an Exec program with _m_desktop_quote first. rc 1 when it cannot be written.
+desktop_entry_write() {
+  local f="$1"
+  shift
+  printf '%s\n' '[Desktop Entry]' "$@" > "$f"
+}
+
+# desktop_app_entry <id> <Name> <comment> <command> [icon file]: the app-menu entry
+# ~/.local/share/applications/<id>.desktop, Exec quoted.
+desktop_app_entry() {
+  local dir="$HOME/.local/share/applications"
+  local -a icon=()
+  # Icon= takes a plain path (no quoting rules), so only one without a line break.
+  if [ -n "${5:-}" ] && [[ "$5" != *$'\n'* ]]; then icon=("Icon=$5"); fi
+  mkdir -p "$dir" || return 1
+  desktop_entry_write "$dir/$1.desktop" Type=Application "Name=$2" "Comment=$3" "Exec=$(_m_desktop_quote "$4")" \
+    Terminal=false "Categories=HamRadio;Network;" "${icon[@]}"
+}
 
 # _m_desktop_quote <path>: a quoted Exec argument per the Desktop Entry spec
 # (the backslash is doubled once more for the .desktop string layer).
@@ -620,7 +641,7 @@ _m_appimage_paths() { # <id>: sets _M_APPIMAGE and _M_DESKTOP
 }
 
 m_appimage_install() {
-  local id="$1" name desc exec_q
+  local id="$1" name desc
   _m_fetch "$id" || return 1
   _m_apt_ensure libfuse2t64 || return 1
   _m_appimage_paths "$id" || return 1
@@ -632,9 +653,7 @@ m_appimage_install() {
     method_fail disk_full "Could not save $name into $HOME/Applications. Check free disk space and retry."
     return 1
   fi
-  exec_q="$(_m_desktop_quote "$_M_APPIMAGE")"
-  printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=%s\nTerminal=false\nCategories=HamRadio;Network;\n' \
-    "$name" "$desc" "$exec_q" > "$_M_DESKTOP" \
+  desktop_app_entry "$id" "$name" "$desc" "$_M_APPIMAGE" \
     || { method_fail disk_full "Could not write the menu entry $_M_DESKTOP. Check free disk space and retry."; return 1; }
 }
 

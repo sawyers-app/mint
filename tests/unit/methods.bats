@@ -764,3 +764,21 @@ bm_cat() {
   [ "$(fail_file_class)" = network ]
   assert_output --partial "Could not get X (download step failed, code 10). Check your internet connection and retry."
 }
+
+@test "desktop_entry_write: [Desktop Entry] then each line as given, in order" {
+  f="$BATS_TEST_TMPDIR/x.directory"
+  desktop_entry_write "$f" Type=Directory "Name=A · B" "Comment=c 100%" Icon=i
+  [ "$(cat "$f")" = "$(printf '[Desktop Entry]\nType=Directory\nName=A · B\nComment=c 100%%\nIcon=i')" ]
+  run desktop_entry_write "$BATS_TEST_TMPDIR/no/such/dir/x.desktop" Type=Application
+  assert_failure
+}
+
+@test "desktop_app_entry: an app-menu entry with Exec quoted, and Icon only when given without a line break" {
+  desktop_app_entry demo "Demo App" "Does things" "$HOME/bin/my \$app"
+  f="$HOME/.local/share/applications/demo.desktop"
+  [ "$(cat "$f")" = "$(printf '[Desktop Entry]\nType=Application\nName=Demo App\nComment=Does things\nExec="%s/bin/my \\\\$app"\nTerminal=false\nCategories=HamRadio;Network;' "$HOME")" ]
+  desktop_app_entry demo "Demo App" "Does things" /bin/demo /icons/demo.png
+  [ "$(tail -n 1 "$f")" = "Icon=/icons/demo.png" ]
+  desktop_app_entry demo "Demo App" "Does things" /bin/demo $'/icons/a\nb.png'
+  [ "$(tail -n 1 "$f")" = "Categories=HamRadio;Network;" ]
+}

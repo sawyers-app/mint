@@ -149,7 +149,7 @@ _menu_dirdir() { printf '%s/desktop-directories\n' "${XDG_DATA_HOME:-$HOME/.loca
 
 # _menu_directory <file> <name> <comment> <icon>: write one .directory file.
 _menu_directory() {
-  printf '[Desktop Entry]\nType=Directory\nName=%s\nComment=%s\nIcon=%s\n' "$2" "$3" "$4" > "$1"
+  desktop_entry_write "$1" Type=Directory "Name=$2" "Comment=$3" "Icon=$4"
 }
 
 # _menu_clean: remove our merge file and our .directory files (nothing else).
