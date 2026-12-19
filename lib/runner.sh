@@ -463,7 +463,7 @@ run_install() {
 
   _RUNNER_DIR="$(mktemp -d "${TMPDIR:-/tmp}/${XX_PREFIX}-run.XXXXXX")" \
     || { log_error "Could not create a temporary folder. Check free disk space and retry."; return 1; }
-  run_sudo_hold || { _runner_cleanup; return 1; }
+  run_sudo_hold installed || { _runner_cleanup; return 1; }
   if [ -n "${XX_FAIL_FILE+x}" ]; then
     had_ff=1
     saved_ff="$XX_FAIL_FILE"
