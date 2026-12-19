@@ -1973,7 +1973,7 @@ pgp_keys() {
   moto_phone
   pgp_keys
   printf 'org.sufficientlysecure.keychain\n' >> "$P/packages"
-  run -0 android --step copy < <(printf '\n1\n')
+  run -0 android --step copy < <(printf '\n1\n1\n')
   grep -qx 'am start -a android.intent.action.VIEW -d file:///sdcard/Download/amrron/pgp-keys/a.asc -p org.sufficientlysecure.keychain' "$P/am-started"
   grep -qx 'am start -a android.intent.action.VIEW -d file:///sdcard/Download/amrron/pgp-keys/b.asc -p org.sufficientlysecure.keychain' "$P/am-started"
   [[ "$output" != *"the + button"* ]]
@@ -1987,6 +1987,15 @@ pgp_keys() {
   export ADB_STUB_FAIL_CMD='am start*'
   run -0 android --step copy < <(printf '\n')
   [[ "$output" == *"In OpenKeychain: the + button"* ]]
+}
+
+@test "copy: OpenKeychain showed an error -> manual instructions, no more keys opened" {
+  moto_phone
+  pgp_keys
+  printf 'org.sufficientlysecure.keychain\n' >> "$P/packages"
+  run -0 android --step copy < <(printf '\n2\n')
+  [[ "$output" == *"In OpenKeychain: the + button"* ]]
+  run -1 grep -q 'b.asc' "$P/am-started"
 }
 
 # --- Google Play-only apps through Aurora Store -----------------------------------------

@@ -917,19 +917,18 @@ _android_public_keys() {
 # rc 0 when every key was opened for import; rc 1 when OpenKeychain is missing or one
 # could not be opened (the caller then shows the manual steps).
 _android_import_keys() {
-  local okc=org.sufficientlysecure.keychain f n total=$# i=0 out pick rc=0
+  local okc=org.sufficientlysecure.keychain f n out pick rc=0
   and_has_pkg "$okc" || return 1
   ui_note "Opening OpenKeychain for each key. Tap Import, then come back here."
   for f in "$@"; do
-    i=$((i + 1))
     n="${f##*/}"
     if [[ ! "$n" =~ ^[A-Za-z0-9._-]+\.asc$ ]]; then rc=1; continue; fi
     out="$(and_sh "am start -a android.intent.action.VIEW -d file:///sdcard/Download/amrron/pgp-keys/$n -p $okc")" || out="Error"
     if [[ "$out" == *Error* ]]; then rc=1; continue; fi
-    if [ "$i" -lt "$total" ]; then
-      pick="$(ui_choose "Imported $n in OpenKeychain?" "Done, next key" "Skip the rest")" || pick=""
-      case "$pick" in Done*) ;; *) rc=1; break ;; esac
-    fi
+    # am start succeeds even when OpenKeychain then cannot read the file (newer Android
+    # limits file access), so the user says how it went; anything but Done shows the manual steps.
+    pick="$(ui_choose "Did OpenKeychain import $n?" "Done" "It showed an error" "Skip the rest")" || pick=""
+    case "$pick" in Done) ;; *) rc=1; break ;; esac
   done
   return "$rc"
 }
