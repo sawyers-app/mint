@@ -793,3 +793,29 @@ all_dests() { _tpl_derive >/dev/null 2>&1; _tpl_table | cut -d'|' -f3; }
   grep -qx 'MyGrid=CN87' "$HOME/.config/JS8Call.ini"
   grep -qx 'gridsq=CN87' "$HOME/arim/arim.ini"
 }
+
+@test "nocall M3: JS8Call's auto-reply is put back only while it still holds our false" {
+  prep_nocall
+  template_render_all
+  sed -i 's/^AutoreplyOnAtStartup=false$/AutoreplyOnAtStartup=maybe/' "$HOME/.config/JS8Call.ini"
+  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87\n' > "$XX_CONFIG_DIR/user.conf"
+  template_render_all
+  grep -qx 'AutoreplyOnAtStartup=maybe' "$HOME/.config/JS8Call.ini"
+  [ ! -e "$XX_STATE_DIR/nocall-off/js8call" ]
+}
+
+@test "nocall M3: JS8Call open while the callsign is saved: told to close it, put back on the next run" {
+  prep_nocall
+  template_render_all
+  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87\n' > "$XX_CONFIG_DIR/user.conf"
+  PGREP_STUB_RUNNING=js8call run template_render_all
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Close JS8Call"* ]]
+  [ -e "$XX_STATE_DIR/nocall-off/js8call" ]
+  # JS8Call closing writes its own settings back over ours.
+  sed -i 's/^AutoreplyOnAtStartup=true$/AutoreplyOnAtStartup=false/; s/^MyCall=KD7ABC$/MyCall=NOCALL/' "$HOME/.config/JS8Call.ini"
+  run template_render_all
+  grep -qx 'AutoreplyOnAtStartup=true' "$HOME/.config/JS8Call.ini"
+  grep -qx 'MyCall=KD7ABC' "$HOME/.config/JS8Call.ini"
+  [ ! -e "$XX_STATE_DIR/nocall-off/js8call" ]
+}

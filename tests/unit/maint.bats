@@ -898,3 +898,12 @@ date_origin() { # make_origin, plus date tags on new commits: v26.12.18, v26.12.
   run -0 cmd_main
   [[ "$output" != *"No callsign set"* ]]
 }
+
+@test "nocall I1: doctor says a blank grid makes ARIM send a made-up grid" {
+  load_cmd doctor
+  state_set wsjtx float apt ok
+  write_radio_conf
+  printf 'XX_CALL=KD7ABC\nXX_GRID=\n' > "$XX_CONFIG_DIR/user.conf"
+  run -0 cmd_main
+  [[ "$output" == *"No grid square set: ARIM, gARIM and vARIM send a made-up grid (DM65)"* ]]
+}

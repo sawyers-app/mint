@@ -259,11 +259,42 @@ _setup_have_identity() {
   ( unset XX_CALL XX_GRID XX_NAME_OP; id_load; [ "$XX_CALL" = "$XX_NOCALL" ] || id_valid_call "$XX_CALL" >/dev/null )
 }
 
-# _setup_nocall_note: the listen-only note, while there is no callsign.
-_setup_nocall_note() {
-  local c
-  c="$( unset XX_CALL XX_GRID XX_NAME_OP; id_load; printf '%s' "$XX_CALL" )"
-  if [ "$c" = "$XX_NOCALL" ]; then id_nocall_note; fi
+# _setup_saved_notes: the listen-only and grid notes for what user.conf holds.
+_setup_saved_notes() {
+  local c g
+  c="$(_kv_get "$XX_CONFIG_DIR/user.conf" XX_CALL)" || c=""
+  g="$(_kv_get "$XX_CONFIG_DIR/user.conf" XX_GRID)" || g=""
+  id_notes "$c" "$g"
+}
+
+# _setup_env_upgrade: under --yes, a callsign in XX_CALL replaces a saved NOCALL (with
+# XX_GRID, when given, replacing the grid). Otherwise the apps would get the callsign
+# from the environment while user.conf still said NOCALL. rc 1 on a bad value.
+_setup_env_upgrade() {
+  local call grid
+  [ "${XX_YES:-}" = 1 ] && [ -n "${XX_CALL:-}" ] || return 0
+  [ "$(_kv_get "$XX_CONFIG_DIR/user.conf" XX_CALL)" = "$XX_NOCALL" ] || return 0
+  if ! call="$(id_norm_call "$XX_CALL")" || ! grid="$(id_norm_grid "${XX_GRID:-}")"; then
+    _setup_env_bad
+    return 1
+  fi
+  id_is_nocall "$call" && return 0
+  ( unset XX_CALL XX_GRID; id_load
+    XX_CALL="$call"
+    [ -z "$grid" ] || XX_GRID="$grid"
+    id_save ) || return 1
+  # The environment wins in id_load: keep it the normalized value the apps should get.
+  XX_CALL="$call"
+  [ -z "$grid" ] || XX_GRID="$grid"
+  ui_ok "Saved your callsign ($call) from XX_CALL."
+  id_winlink_hint "$XX_NOCALL" "$call"
+}
+
+# _setup_env_bad: XX_CALL or XX_GRID did not check out.
+_setup_env_bad() {
+  ui_fail "XX_CALL or XX_GRID is not valid."
+  # shellcheck disable=SC2016  # the backticks are shown to the user, not run
+  printf '    Fix: run `%s user --edit` first or pass identity via `XX_CALL`/`XX_GRID` (leave either out if you do not have it yet), for example:\n         XX_CALL=KD7ABC XX_GRID=CN87 %s setup --easy --yes\n' "$XX_PREFIX" "$XX_PREFIX" >&2
 }
 
 # _setup_winlink_password: optional, hidden; Enter skips. Stored with secret_set (the
@@ -309,15 +340,17 @@ _setup_amrronnet() {
 # _setup_identity: first run only (no user.conf): ask for callsign, grid and name.
 _setup_identity() {
   local call grid name="" conf="$XX_CONFIG_DIR/user.conf" existed=0
-  if _setup_have_identity; then _setup_nocall_note; return 0; fi
+  if _setup_have_identity; then
+    _setup_env_upgrade || return 1
+    _setup_saved_notes
+    return 0
+  fi
   [ ! -f "$conf" ] || existed=1
   if [ "${XX_YES:-}" = 1 ]; then
     # No XX_CALL means no callsign yet (NOCALL); no XX_GRID means no grid yet.
     id_load
     if ! call="$(id_norm_call "${XX_CALL:-}")" || ! grid="$(id_norm_grid "${XX_GRID:-}")"; then
-      ui_fail "XX_CALL or XX_GRID is not valid."
-      # shellcheck disable=SC2016  # the backticks are shown to the user, not run
-      printf '    Fix: run `%s user --edit` first or pass identity via `XX_CALL`/`XX_GRID` (leave either out if you do not have it yet), for example:\n         XX_CALL=KD7ABC XX_GRID=CN87 %s setup --easy --yes\n' "$XX_PREFIX" "$XX_PREFIX" >&2
+      _setup_env_bad
       return 1
     fi
     if [ -n "${XX_NAME_OP:-}" ]; then name="$(id_valid_name "$XX_NAME_OP")" || name=""; fi
@@ -333,7 +366,7 @@ _setup_identity() {
     # A file this run created (the GPS step saves the grid) must not survive a cancel.
     [ "$existed" = 1 ] || rm -f "$conf"
     ui_fail "Nothing was saved, and nothing was installed."
-    printf "    Fix: run '%s setup' again when you have your callsign and grid square handy.\n" "$XX_PREFIX" >&2
+    printf "    Fix: run '%s setup' again (you can leave the callsign and grid blank).\n" "$XX_PREFIX" >&2
     return 1
   fi
   id_save || return 1
@@ -343,12 +376,12 @@ _setup_identity() {
   _setup_amrronnet
 }
 
-# _setup_identity_saved: say what was saved (and the listen-only note without a callsign).
+# _setup_identity_saved: say what was saved (and the listen-only / grid notes).
 _setup_identity_saved() {
   local call="$XX_CALL" grid="${XX_GRID:-not set yet}"
   if id_is_nocall "$call"; then call="no callsign yet"; fi
   ui_ok "Saved: $call, grid $grid. Change them any time with: $XX_PREFIX user --edit"
-  if id_is_nocall "$XX_CALL"; then id_nocall_note; fi
+  id_notes "$XX_CALL" "${XX_GRID:-}"
 }
 
 # --------------------------------------------------------------- Linux Mint update

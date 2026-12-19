@@ -31,6 +31,7 @@ cmd_main() {
       ;;
     --edit)
       id_load
+      local was="$XX_CALL"
       if ! id_prompt; then
         printf 'Nothing was saved. Run %s user --edit again when you are ready.\n' "$XX_PREFIX" >&2
         return 1
@@ -40,7 +41,8 @@ cmd_main() {
       if declare -F template_render_all >/dev/null; then
         template_render_all || return 1
       fi
-      if id_is_nocall "$XX_CALL"; then id_nocall_note; fi
+      id_notes "$XX_CALL" "$XX_GRID"
+      id_winlink_hint "$was" "$XX_CALL"
       ;;
     --set-winlink-password)
       secret_set winlink || return 1

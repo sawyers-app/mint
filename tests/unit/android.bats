@@ -1469,6 +1469,7 @@ no_bigfiles() { bash -c 'trap "" XFSZ; ulimit -f 100; exec "$@"' no_bigfiles "$@
   [[ "$output" != *"Kept by the phone"* ]]
   [ -s "$ST/inflight.tsv" ]
   run -1 grep -qx debloat "$ST/steps"
+}
 
 @test "nocall: the station card says no callsign yet and has no Winlink address" {
   moto_phone

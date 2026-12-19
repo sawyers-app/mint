@@ -416,3 +416,28 @@ mode_of() { stat -c %a "$1"; }
   [[ "$output" == *"Callsign: NOCALL (none yet: listen only)"* ]]
   [[ "$output" == *"Grid: (not set)"* ]]
 }
+@test "nocall M1: N0CALL (zero) is taken as no callsign too" {
+  run id_norm_call n0call; [ "$status" -eq 0 ]; [ "$output" = NOCALL ]
+}
+@test "nocall: typing none at the grid question clears a saved grid" {
+  XX_CALL=KD7ABC XX_GRID=CN87 XX_NAME_OP=Pat
+  run id_prompt <<< $'\nnone\n\n'
+  [[ "$output" == *"type none to clear it"* ]]
+  id_prompt <<< $'\n NONE \n\n' >/dev/null 2>&1
+  [ "$XX_CALL" = KD7ABC ]; [ -z "$XX_GRID" ]
+}
+@test "nocall M8: going from NOCALL to a real callsign points at the Winlink password" {
+  printf 'XX_CALL=NOCALL\nXX_GRID=CN87\nXX_NAME_OP=Pat\n' > "$XX_CONFIG_DIR/user.conf"
+  run "$REPO_ROOT/bin/dispatch" user --edit <<< $'kd7abc\n\n\n'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"amrron user --set-winlink-password"* ]]
+  run "$REPO_ROOT/bin/dispatch" user --edit <<< $'w1aw\n\n\n'
+  [[ "$output" != *"set-winlink-password"* ]]
+}
+@test "nocall I1: a blank grid gets the made-up-grid note from user --edit" {
+  run "$REPO_ROOT/bin/dispatch" user --edit <<< $'kd7abc\n\nPat'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No grid square set: ARIM, gARIM and vARIM send a made-up grid (DM65)"* ]]
+  run "$REPO_ROOT/bin/dispatch" user --edit <<< $'\ncn87\n\n'
+  [[ "$output" != *"No grid square set"* ]]
+}

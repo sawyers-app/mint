@@ -560,3 +560,15 @@ ots_home() {
   [ "$(stat -c %a "$HOME/ots/config.yml")" = 600 ]
   [ "$(stat -c %a "$HOME/ots")" = 700 ]
 }
+
+@test "nocall M2: the put-back-once records (nocall-off) are in a default backup and come back" {
+  mkdir -p "$XX_STATE_DIR/nocall-off"
+  : > "$XX_STATE_DIR/nocall-off/js8call"; : > "$XX_STATE_DIR/nocall-off/arim"
+  run -0 backup_create "$OUT" 0 0
+  local rel="${XX_STATE_DIR#"$HOME"/}/nocall-off"
+  members "$OUT" | grep -qx "$rel/js8call"
+  members "$OUT" | grep -qx "$rel/arim"
+  rm -rf "$XX_STATE_DIR/nocall-off"
+  run -0 backup_restore "$OUT" 1
+  [ -f "$XX_STATE_DIR/nocall-off/js8call" ]
+}

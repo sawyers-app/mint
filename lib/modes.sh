@@ -626,30 +626,44 @@ _mode_nocall() {
   id_is_nocall "$c"
 }
 
-# _mode_pat_listens: rc 0 when Pat's config has a non-empty "listen" list (Pat then answers
-# incoming connections, and sends its packet beacon, by itself).
-_mode_pat_listens() {
+# _mode_pat_auto: print what makes Pat transmit by itself, rc 0 if anything does:
+#   "listen"   a radio listener in its "listen" list: Pat v1.1.0 app/listen.go enables ardop,
+#              ax25 (ax25+agwpe, ax25+linux), varahf, varafm and pactor listeners, which answer
+#              incoming connections (ax25 also sends its beacon). "telnet" is internet only.
+#   "schedule" a non-empty "schedule" (cfg/config.go: cron-like commands, e.g. connect).
+# Without jq (needed for Pat's settings anyway) nothing can be read: rc 1.
+_mode_pat_auto() {
   local f="${XDG_CONFIG_HOME:-$HOME/.config}/pat/config.json"
   [ -f "$f" ] || return 1
   command -v jq >/dev/null 2>&1 || return 1
-  jq -e '(.listen // []) | length > 0' "$f" >/dev/null 2>&1
+  jq -er '[ (if ([(.listen // [])[] | ascii_downcase | split(",")[] | select(. != "" and . != "telnet")] | length) > 0 then "listen" else empty end),
+            (if ((.schedule // {}) | length) > 0 then "schedule" else empty end) ]
+          | if length > 0 then join(" and ") else error("none") end' "$f" 2>/dev/null
 }
 
 # _mode_nocall_gate <mode>: without a callsign, refuse a mode that would transmit by itself.
 _mode_nocall_gate() {
   _mode_nocall || return 0
+  local why
   case " $(mode_units_for "$1" | tr '\n' ' ') " in
     *" pat "*)
-      if _mode_pat_listens; then
-        ui_fail "No callsign set, and Pat is set to answer other stations by itself (\"listen\" in its settings), which would transmit. Nothing was started."
-        printf '    Fix: empty the "listen" list in %s (Pat web page > Config), or save your callsign with: %s user --edit\n' "${XDG_CONFIG_HOME:-$HOME/.config}/pat/config.json" "$XX_PREFIX" >&2
+      if why="$(_mode_pat_auto)"; then
+        ui_fail "No callsign set, and Pat is set to transmit by itself (\"$why\" in its settings: answering other stations over the radio, or connecting on a timer). Nothing was started."
+        printf '    Fix: empty "listen" (telnet may stay) and "schedule" in %s (Pat web page > Config), or save your callsign with: %s user --edit\n' "${XDG_CONFIG_HOME:-$HOME/.config}/pat/config.json" "$XX_PREFIX" >&2
         return 1
       fi ;;
   esac
 }
 
-# _mode_nocall_notes <mode>: the listen-only note, plus what to leave alone in this mode.
+# _mode_nocall_notes <mode>: the listen-only note, plus what to leave alone in this mode;
+# the grid note for the modes ARIM, gARIM and vARIM use (ARDOP or VARA) when no grid is saved.
 _mode_nocall_notes() {
+  local g
+  case " $(mode_units_for "$1" | tr '\n' ' ') " in
+    *" ardop "*|*" vara-hf "*)
+      g="$(_kv_get "$XX_CONFIG_DIR/user.conf" XX_GRID)" || g=""
+      [ -n "$g" ] || id_nogrid_note ;;
+  esac
   _mode_nocall || return 0
   id_nocall_note
   case "$1" in

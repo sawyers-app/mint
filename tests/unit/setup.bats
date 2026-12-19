@@ -1379,3 +1379,29 @@ F
   [ "$status" -eq 0 ]
   [[ "$output" == *"Using version v26.12.18.2."* ]]
 }
+
+@test "nocall M6: under --yes a callsign in XX_CALL replaces a saved NOCALL" {
+  installed conky gum
+  mkdir -p "$CONF"
+  printf 'XX_CALL=NOCALL\nXX_GRID=\nXX_NAME_OP=Pat\n' > "$CONF/user.conf"
+  XX_CALL=kd7abc XX_GRID=cn87 run amrron setup --only wsjtx --yes
+  [ "$status" -eq 0 ]
+  grep -qx 'XX_CALL=KD7ABC' "$CONF/user.conf"
+  grep -qx 'XX_GRID=CN87' "$CONF/user.conf"
+  grep -qx 'XX_NAME_OP=Pat' "$CONF/user.conf"
+  [[ "$output" != *"No callsign set"* ]]
+  [[ "$output" == *"set-winlink-password"* ]]
+}
+
+@test "nocall M7: cancelling the first questions says blanks are fine" {
+  installed conky gum
+  run amrron setup < /dev/null
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"you can leave the callsign and grid blank"* ]]
+}
+
+@test "nocall I1: a blank grid gets the made-up-grid note in setup" {
+  installed conky gum
+  run amrron setup --only wsjtx --yes
+  [[ "$output" == *"No grid square set"*"DM65"* ]]
+}

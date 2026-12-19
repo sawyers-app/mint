@@ -23,6 +23,20 @@
 
 _TPL_BAUDS="300 600 1200 2400 4800 9600 19200 38400 57600 115200 230400 460800"
 
+# A managed key the template turns off ({{~VAR}} with VAR empty) is kept in an ini file as
+# a comment: this tag plus the original line. A later render with a value replaces it.
+_TPL_OFF='#amrron-off: '
+
+# _tpl_drop_off: remove the "off" lines from _TPL_OUT.
+_tpl_drop_off() {
+  local line out=""
+  [[ "$_TPL_OUT" == *"$_TPL_OFF"* ]] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" == "$_TPL_OFF"* ]] || out+="$line"$'\n'
+  done <<< "$_TPL_OUT"
+  _TPL_OUT="$out"
+}
+
 _tpl_dir() { printf '%s\n' "${XX_TEMPLATE_DIR:-$XX_REPO_DIR/config/templates}"; }
 
 # ---- placeholder expansion ----
@@ -274,14 +288,26 @@ _tpl_ini_flush() {
   done
 }
 
+# _tpl_ini_key <text>: print the key of a "key = value" text (trailing blanks trimmed).
+_tpl_ini_key() {
+  local k="${1%%=*}"
+  printf '%s\n' "${k%"${k##*[![:space:]]}"}"
+}
+
 # _tpl_ini_merge <existing-file> <rendered-text>
+# Rendered "off" lines (_TPL_OFF + key=...) comment that key out in their section; a line
+# we commented out earlier comes back as the managed line once the key has a value again.
 _tpl_ini_merge() {
-  local line k i cur="" hit s
+  local line k i cur="" hit s inner
   local re_sec='^\[([^]]*)\][[:space:]]*$'
-  local -A seen=()
+  local -A seen=() off=()
   _TI_S=(); _TI_K=(); _TI_L=(); _TI_D=()
   while IFS= read -r line || [ -n "$line" ]; do
     if [[ "$line" =~ $re_sec ]]; then cur="${BASH_REMATCH[1]}"; continue; fi
+    if [[ "$line" == "$_TPL_OFF"* ]]; then
+      off["$cur|$(_tpl_ini_key "${line#"$_TPL_OFF"}")"]=1
+      continue
+    fi
     [[ "$line" == *=* ]] || continue
     k="${line%%=*}"
     case "$k" in '#'*|';'*) continue ;; esac
@@ -297,9 +323,23 @@ _tpl_ini_merge() {
       continue
     fi
     hit=""
-    if [[ "$line" == *=* ]]; then
-      k="${line%%=*}"
-      k="${k%"${k##*[![:space:]]}"}"
+    if [[ "$line" == "$_TPL_OFF"* ]]; then
+      # Ours, commented out earlier: back as the managed line when the key is managed again.
+      inner="$(_tpl_ini_key "${line#"$_TPL_OFF"}")"
+      for i in "${!_TI_K[@]}"; do
+        if [ "${_TI_S[i]}" = "$cur" ] && [ "${_TI_K[i]}" = "$inner" ]; then
+          printf '%s\n' "${_TI_L[i]}" || return 1
+          _TI_D[i]=1
+          hit=1
+          break
+        fi
+      done
+    elif [[ "$line" == *=* ]]; then
+      k="$(_tpl_ini_key "$line")"
+      if [ -n "${off["$cur|$k"]+x}" ]; then
+        printf '%s%s\n' "$_TPL_OFF" "$line" || return 1
+        continue
+      fi
       for i in "${!_TI_K[@]}"; do
         if [ "${_TI_S[i]}" = "$cur" ] && [ "${_TI_K[i]}" = "$k" ]; then
           printf '%s\n' "${_TI_L[i]}" || return 1
@@ -408,6 +448,7 @@ template_render() {
   if [ "$kind" = json ] && [ -f "${tmpl%.tmpl}.defaults" ]; then defs="${tmpl%.tmpl}.defaults"; fi
   text=""
   local re_cond='^\{\{\?([A-Za-z_][A-Za-z0-9_]*)\}\}(.*)$' cv cn
+  local re_off='^\{\{~([A-Za-z_][A-Za-z0-9_]*)\}\}(.*)$'
   while IFS= read -r line || [ -n "$line" ]; do
     if [[ "$line" == '{{!'* ]]; then continue; fi
     # {{?VAR}}rest: keep the line (as "rest") only when VAR is set, non-empty and not 0.
@@ -417,9 +458,19 @@ template_render() {
       cv="${!cn:-}"
       if [ -z "$cv" ] || [ "$cv" = 0 ]; then continue; fi
     fi
+    # {{~VAR}}key=...: like {{?VAR}}, but when VAR is empty an existing "key = ..." line is
+    # commented out (ini only, see _TPL_OFF) instead of left as it was.
+    if [[ "$line" =~ $re_off ]]; then
+      cn="${BASH_REMATCH[1]}"
+      line="${BASH_REMATCH[2]}"
+      cv="${!cn:-}"
+      if [ -z "$cv" ]; then line="$_TPL_OFF$line"; fi
+    fi
     text+="$line"$'\n'
   done < "$tmpl"
   _tpl_expand "$text" "$emode" || return 1
+  # Only an ini merge acts on "off" lines; anywhere else (and in a new file) they are dropped.
+  if [ "$kind" != ini ] || [ ! -f "$dest" ]; then _tpl_drop_off; fi
   mkdir -p "$(dirname "$dest")" || { log_error "Could not create the folder for $dest. Check permissions on your home folder."; return 1; }
   tmp="$(umask 077; mktemp "$dest.XXXXXX")" || { log_error "Could not create a temporary file next to $dest. Check free disk space and permissions."; return 1; }
   if [ -f "$dest" ]; then
@@ -498,11 +549,82 @@ _tpl_table() {
     varim.ini.tmpl varim "$HOME/varim/varim.ini"
 }
 
-# JS8Call answers some calls by itself when its auto-reply is on, which JS8Call 2.3.1
-# turns on at start by default (Configuration.cpp: AutoreplyOnAtStartup, default true).
-# Without a callsign (NOCALL) it is written off, and this marker remembers that we did
-# it, so once a callsign is saved it is put back to JS8Call's default (on) exactly once.
-_tpl_js8_marker() { printf '%s/js8-autoreply-off\n' "$XX_STATE_DIR"; }
+# ---- no callsign yet (NOCALL): automatic answers off, put back once ----
+# Settings that make an app transmit by itself are written off while there is no callsign,
+# and a marker in $XX_STATE_DIR/nocall-off/<app> remembers that we did it. Once a callsign
+# is saved they are put back to the app's own default exactly once, and only where the
+# file still holds the value we wrote (an operator's own later choice is left alone).
+#   js8call  AutoreplyOnAtStartup  false/true  (JS8Call 2.3.1 Configuration.cpp, default true:
+#            auto-replies and heartbeat acks go out by themselves)
+#   arim, garim  listen, enpingack  FALSE/TRUE  (ARIM 2.12 arim(5)/ini.h, both default TRUE:
+#            answers ARQ connects and pings addressed to its call, and NOCALL is shared by
+#            every station set up without one)
+#   varim    listen  OFF/ON  (vARIM 1.14 model varim.ini)
+_tpl_nocall_dir() { printf '%s/nocall-off\n' "$XX_STATE_DIR"; }
+
+# _tpl_nocall_keys <app>: "VAR key off on" per line for that app (none: not one of them).
+_tpl_nocall_keys() {
+  case "$1" in
+    js8call) printf '%s\n' "XX_T_JS8_AUTOREPLY AutoreplyOnAtStartup false true" ;;
+    arim|garim) printf '%s\n' "XX_T_ARIM_LISTEN listen FALSE TRUE" "XX_T_ARIM_PINGACK enpingack FALSE TRUE" ;;
+    varim) printf '%s\n' "XX_T_ARIM_LISTEN listen OFF ON" ;;
+  esac
+}
+
+# _tpl_ini_has <file> <key> <value>: rc 0 when some "key = value" line (spaces around = and
+# case of the value ignored) is in the file.
+_tpl_ini_has() {
+  local line k v
+  [ -f "$1" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" == *=* ]] || continue
+    k="${line%%=*}"; k="${k%"${k##*[![:space:]]}"}"
+    [ "$k" = "$2" ] || continue
+    v="${line#*=}"; v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+    [ "${v,,}" = "${3,,}" ] && return 0
+  done < "$1"
+  return 1
+}
+
+# _tpl_nocall_vars <app> <dest> <nocall 0|1>: set that app's XX_T_* switches (empty = the
+# line is left out of the render, so the file keeps what it has).
+_tpl_nocall_vars() {
+  local var key off on
+  unset XX_T_JS8_AUTOREPLY XX_T_ARIM_LISTEN XX_T_ARIM_PINGACK
+  while read -r var key off on; do
+    [ -n "$var" ] || continue
+    if [ "$3" = 1 ]; then
+      printf -v "$var" '%s' "$off"
+    elif [ -e "$(_tpl_nocall_dir)/$1" ] && _tpl_ini_has "$2" "$key" "$off"; then
+      printf -v "$var" '%s' "$on"
+    else
+      printf -v "$var" '%s' ""
+    fi
+  done < <(_tpl_nocall_keys "$1")
+}
+
+# _tpl_nocall_mark <app> <nocall 0|1>: after the app's file was written, set or clear its marker.
+# JS8Call writes its own settings back when it closes: while it runs, the marker stays (and
+# the operator is told), so the next render puts the value back again.
+_tpl_nocall_mark() {
+  local d m
+  [ -n "$(_tpl_nocall_keys "$1")" ] || return 0
+  d="$(_tpl_nocall_dir)"; m="$d/$1"
+  if [ "$2" = 1 ]; then
+    [ -e "$m" ] && return 0
+    mkdir -p "$d" && : > "$m" && return 0
+    log_error "Could not write $m. Check free disk space."
+    return 1
+  fi
+  [ -e "$m" ] || return 0
+  if [ "$1" = js8call ] && pgrep -x js8call >/dev/null 2>&1; then
+    ui_note "JS8Call is open: it writes its own settings back when it closes, over the new ones. Close JS8Call, then run: ${XX_PREFIX:-amrron} user --edit (press Enter to keep each answer)."
+    return 0
+  fi
+  rm -f "$m" && return 0
+  log_error "Could not remove $m. Check permissions on $d."
+  return 1
+}
 
 _tpl_render_all() {
   local tmpl app dest st failed=0 done_n=0 nocall=0
@@ -512,13 +634,7 @@ _tpl_render_all() {
     log_info "templates: nothing rendered yet, no callsign saved. Run '${XX_PREFIX:-amrron} user' first."
     return 0
   fi
-  if [ "$XX_CALL" = "${XX_NOCALL:-NOCALL}" ]; then
-    nocall=1; XX_T_JS8_AUTOREPLY=false
-  elif [ -e "$(_tpl_js8_marker)" ]; then
-    XX_T_JS8_AUTOREPLY=true
-  else
-    XX_T_JS8_AUTOREPLY=""
-  fi
+  if [ "$XX_CALL" = "${XX_NOCALL:-NOCALL}" ]; then nocall=1; fi
   _tpl_load_radio
   _tpl_derive || return 1
   if [ "$XX_PTT_METHOD" = cat ] && { [ "${XX_RIG_MODEL:-1}" = 1 ] || [ "${XX_CAT_DEV:-none}" = none ]; }; then
@@ -538,10 +654,11 @@ _tpl_render_all() {
       log_info "templates: skipped $dest ($app is not installed)"
       continue
     fi
+    _tpl_nocall_vars "$app" "$dest" "$nocall"
     if template_render "$(_tpl_dir)/$tmpl" "$dest"; then
       log_info "templates: rendered $dest"
       done_n=$((done_n + 1))
-      if [ "$app" = js8call ]; then _tpl_js8_mark "$nocall" || failed=$((failed + 1)); fi
+      _tpl_nocall_mark "$app" "$nocall" || failed=$((failed + 1))
     else
       log_error "templates: could not update $dest (see the message above)."
       failed=$((failed + 1))
@@ -554,22 +671,6 @@ _tpl_render_all() {
     log_error "$failed app config file(s) could not be updated, $done_n were. Fix the problem named above, then run '${XX_PREFIX:-amrron} user' again."
     return 1
   fi
-}
-
-# _tpl_js8_mark <nocall 0|1>: after JS8Call.ini was written, set or clear the marker.
-_tpl_js8_mark() {
-  local m
-  m="$(_tpl_js8_marker)"
-  if [ "$1" = 1 ]; then
-    [ -e "$m" ] && return 0
-    mkdir -p "$XX_STATE_DIR" && : > "$m" && return 0
-    log_error "Could not write $m. Check free disk space."
-    return 1
-  fi
-  [ -e "$m" ] || return 0
-  rm -f "$m" && return 0
-  log_error "Could not remove $m. Check permissions on $XX_STATE_DIR."
-  return 1
 }
 
 # template_render_all: render every template whose app has state ok. Attempts all of

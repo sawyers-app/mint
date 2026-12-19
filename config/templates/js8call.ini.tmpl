@@ -2,7 +2,7 @@
 {{! Keys managed here: MyCall MyGrid Rig CATSerialPort CATSerialRate CATNetworkPort PTTMethod PTTport SoundInName SoundOutName. PTTMethod is the enum key name PTT_method_VOX|CAT|DTR|RTS. }}
 {{! CAT goes through rigctld: Rig is "Hamlib NET rigctl" (Hamlib model 2) at CATNetworkPort 127.0.0.1:4532 when the radio has CAT, else "None". Sound names are PipeWire/PulseAudio node names (Qt's pulse backend); no name found = the line is left out, so the app keeps its own choice. }}
 {{! Everything else in ~/.config/JS8Call.ini is left alone when this file is merged into an existing one. }}
-{{! AutoreplyOnAtStartup (v2.3.1 Configuration.cpp, default true): written false while there is no callsign (NOCALL), so JS8Call never answers by itself; set back to true once, when a callsign is saved (lib/template.sh _tpl_js8_marker). Otherwise left alone. }}
+{{! AutoreplyOnAtStartup (v2.3.1 Configuration.cpp, default true): written false while there is no callsign (NOCALL), so JS8Call never answers by itself; set back to true once, when a callsign is saved and the file still says false (lib/template.sh _tpl_nocall_keys). Otherwise left alone. Heartbeats (TxBeacon, default 30 minutes) only go out once the HB button is switched on, which is never on at start. }}
 [Configuration]
 MyCall={{XX_CALL}}
 MyGrid={{XX_GRID}}

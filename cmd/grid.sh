@@ -4,9 +4,10 @@
 
 _grid_usage() {
   cat <<U
-Usage: ${XX_PREFIX} grid [<grid> | --gps | --gps-time [<port>] | --gps-time-off]
+Usage: ${XX_PREFIX} grid [<grid> | --clear | --gps | --gps-time [<port>] | --gps-time-off]
   (no options)     show your saved grid
   <grid>           save it, e.g. CN87 or CN87up
+  --clear          forget the saved grid (the apps are written without one)
   --gps            read your position from gpsd (gpspipe) and offer to save it
   --gps-time       keep this computer's clock right from the GPS (for FT8/JS8 without internet);
                    <port> is its name in /dev/serial/by-id, if it is not found by itself
@@ -14,12 +15,12 @@ Usage: ${XX_PREFIX} grid [<grid> | --gps | --gps-time [<port>] | --gps-time-off]
 U
 }
 
-# _grid_save <grid>: store it in user.conf, then refresh the app configs.
+# _grid_save <grid|"">: store it in user.conf ("" clears it), then refresh the app configs.
 _grid_save() {
   id_load
   XX_GRID="$1"
   id_save || return 1
-  ui_ok "Saved your grid: $1"
+  if [ -n "$1" ]; then ui_ok "Saved your grid: $1"; else ui_ok "Cleared your grid."; id_nogrid_note; fi
   if declare -F template_render_all >/dev/null; then template_render_all || return 1; fi
 }
 
@@ -55,6 +56,7 @@ cmd_main() {
       fi
       ;;
     -h|--help) _grid_usage ;;
+    --clear) _grid_save "" ;;
     --gps)
       fix="$(gps_fix)" || rc=$?
       if [ "$rc" -eq 1 ]; then
