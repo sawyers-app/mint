@@ -298,3 +298,24 @@ rows() { journal_list "${1:-}" | wc -l | tr -d ' '; }
   [ "$(rows radio)" = 1 ]
   [ -f "$SB/two" ]
 }
+
+@test "undo replays every row even when an undo command reads its standard input" {
+  local m="$SB/marks"
+  journal_cmd harden "true 1" "echo 1 >> '$m'"
+  journal_cmd harden "true 2" "echo 2 >> '$m'"
+  journal_cmd harden "true 3" "cat >/dev/null; echo 3 >> '$m'"
+  journal_undo harden
+  [ "$(tr '\n' ' ' < "$m")" = "3 2 1 " ]
+  [ "$(rows)" = 0 ]
+}
+
+@test "journal_cmd and file_uninstall give their commands no standard input" {
+  local m="$SB/seen"
+  printf 'leak\n' | journal_cmd harden "cat > '$m'" "true"
+  [ ! -s "$m" ]
+  printf 'new' > "$SB/src.conf"
+  journal_file_install radio "$SB/src.conf" "$SB/t.conf" 0644
+  _journal_undo_one() { cat > "$m"; command rm -f "$SB/t.conf"; }
+  printf 'leak\n' | journal_file_uninstall radio "$SB/t.conf"
+  [ ! -s "$m" ]
+}

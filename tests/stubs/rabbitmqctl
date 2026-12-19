@@ -1,0 +1,29 @@
+#!/bin/bash
+# rabbitmqctl stub: logs argv. Keeps its users in "$STUB_LOG.rmq-users" (starts with guest).
+# add_user/change_password <user> read the password from stdin (appended to
+# "$STUB_LOG.rmq-stdin"); delete_user <user> fails (69) for an unknown user;
+# list_users prints "<user>\t[tags]". RMQCTL_STUB_RC=n makes every call fail with n.
+printf 'rabbitmqctl %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+[ -z "${RMQCTL_STUB_RC:-}" ] || exit "$RMQCTL_STUB_RC"
+users="${STUB_LOG:-/dev/null}.rmq-users"
+[ -e "$users" ] || printf 'guest\n' > "$users"
+args=()
+for a in "$@"; do case "$a" in -q|--quiet|--no-table-headers|-s|--silent) ;; *) args+=("$a") ;; esac; done
+case "${args[0]:-}" in
+  list_users) awk '{ printf "%s\t[]\n", $1 }' "$users" ;;
+  add_user)
+    [ "${#args[@]}" -eq 2 ] || { echo "stub: password on the command line" >&2; exit 64; }
+    IFS= read -r pw || exit 64
+    printf '%s %s\n' "${args[1]}" "$pw" >> "${STUB_LOG:-/dev/null}.rmq-stdin"
+    grep -qx -- "${args[1]}" "$users" && { echo "user exists" >&2; exit 70; }
+    printf '%s\n' "${args[1]}" >> "$users" ;;
+  change_password)
+    [ "${#args[@]}" -eq 2 ] || { echo "stub: password on the command line" >&2; exit 64; }
+    IFS= read -r pw || exit 64
+    printf '%s %s\n' "${args[1]}" "$pw" >> "${STUB_LOG:-/dev/null}.rmq-stdin"
+    grep -qx -- "${args[1]}" "$users" || exit 69 ;;
+  delete_user)
+    grep -qx -- "${args[1]}" "$users" || exit 69
+    grep -vx -- "${args[1]}" "$users" > "$users.new"; mv -f "$users.new" "$users" ;;
+esac
+exit 0

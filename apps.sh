@@ -598,7 +598,7 @@ app opentakserver \
   name="OpenTAK Server" cat=comms platform=messaging easy=no \
   method=config ver=1.8.4 \
   desc="Your own TAK server: phones and tablets running ATAK or iTAK share map positions, chat, photos and video over your local network, with no internet needed." \
-  note="A server: it runs in the background all the time and opens network ports (to your home network only, if your firewall is on). It also installs PostgreSQL, RabbitMQ, nginx and MediaMTX (about 1 GB). Its web page logs in as 'administrator' with password 'password': change that at once."
+  note="A server: it runs in the background all the time and opens network ports (to your local network only, if your firewall is on). It also installs PostgreSQL, RabbitMQ, nginx and MediaMTX (about 1 GB). Its web page login is 'administrator' with a random password made at install: see it with 'amrron opentak password'."
 
 # --- Email --------------------------------------------------------------------
 
@@ -1983,6 +1983,28 @@ amrron-keys::check() {
   done
 }
 
+# amrron-keys::doctor: for `amrron doctor` (changes nothing). Rows "ok|info|bad<TAB>message<TAB>fix":
+# a bundled key that expires within 90 days, or has expired, means the bundle needs refreshing.
+amrron-keys::doctor() {
+  local e file exp now day d warned=0
+  now="${XX_NOW:-$(date +%s)}"
+  day=86400
+  for e in "${_AMRRON_KEYS[@]}"; do
+    file="$(_amrron_key_file "$e")"
+    exp="$(gpg --show-keys --with-colons "$file" 2>/dev/null | awk -F: '$1 == "pub" { print $7; exit }')" || continue
+    case "$exp" in ''|*[!0-9]*) continue ;; esac
+    d="$(date -u -d "@$exp" +%Y-%m-%d)"
+    if [ "$exp" -le "$now" ]; then
+      printf "bad\tAmRRON's key %s expired on %s, so new messages signed with it cannot be checked.\trun '%s update' for a refreshed copy; if it is still expired, get AmRRON's current key from AmRRON\n" "${file##*/}" "$d" "$XX_PREFIX"
+      warned=1
+    elif [ "$exp" -le $((now + 90 * day)) ]; then
+      printf "info\tAmRRON's key %s expires on %s (within 90 days). Once AmRRON renews it, run '%s update' to get the renewed copy.\t\n" "${file##*/}" "$d" "$XX_PREFIX"
+      warned=1
+    fi
+  done
+  [ "$warned" = 1 ] || printf "ok\tAmRRON's keys are all current\t\n"
+}
+
 amrron-keys::remove() {
   local f fpr
   f="$(_m_pkgs_file amrron-keys)"
@@ -2012,30 +2034,42 @@ amrron-keys::remove() {
 # journaled, and listed in $XX_STATE_DIR/opentakserver.journal, so removing OpenTAK Server
 # undoes exactly those changes (newest first). Your data (~/ots: settings, certificates,
 # recordings) and the 'ots' database are kept on remove.
+# Safer than theirs: the web login 'administrator' gets a random password (theirs is
+# 'password'), and so does the certificate (.p12) password (theirs is 'atakatak'); both are
+# saved as secrets and shown by `amrron opentak password`. RabbitMQ's well-known 'guest' login
+# is deleted and OpenTAK Server gets its own; MQTT never lets anyone in without a login, and
+# AMQP and plain MQTT listen on this computer only. The plain, unencrypted
+# ports with no login (8080 Marti API, 8088 TAK) are off unless you run `amrron opentak plain on`.
 # Not done (their installer asks about them): ZeroTier and Mumble. pgloader (only for
-# moving an old SQLite database) is left out. The AMQP port is bound to this computer.
-# Test/path overrides: XX_SYSTEMD_DIR, XX_NGINX_DIR, XX_RABBITMQ_DIR, XX_WWW_DIR.
-_OTS_APT=(python3-venv python3-dev build-essential curl openssl ffmpeg nginx libnginx-mod-stream
-  rabbitmq-server postgresql postgresql-16-postgis-3)
+# moving an old SQLite database) is left out.
+# Test/path overrides: XX_SYSTEMD_DIR, XX_NGINX_DIR, XX_RABBITMQ_DIR, XX_WWW_DIR, XX_UFW_CONF,
+# XX_UFW_DEFAULTS, XX_OTS_WAIT (how many 2-second waits for the server to answer, default 60).
+# Tools it needs, which other apps share: installed, but never removed with OpenTAK Server.
+_OTS_TOOLS=(python3-venv python3-dev build-essential curl openssl ffmpeg)
+# The server programs themselves: removed again with OpenTAK Server if it added them.
+_OTS_APT=(nginx libnginx-mod-stream rabbitmq-server postgresql postgresql-16-postgis-3)
 _OTS_MTX_URL="https://github.com/bluenviron/mediamtx/releases/download/v1.13.0/mediamtx_v1.13.0_linux_amd64.tar.gz"
 _OTS_MTX_SHA=a5d54f97265f2caf5822877b31f5ea86afedf17f489566dab5a8dd6c43f5acda
 _OTS_YML_URL="https://raw.githubusercontent.com/brian7704/OpenTAKServer-Installer/0381aac9f9b62fe536a110b39746191163501a63/mediamtx.yml"
 _OTS_YML_SHA=5ddcd005301601b8128141c17c642175a6b73e02880757c1abf31c389630e9ea
 _OTS_UI_URL="https://github.com/brian7704/OpenTAKServer-UI/releases/download/v1.8.2/OpenTAKServer-UI-v1.8.2.zip"
 _OTS_UI_SHA=1978133347ff92a7ef3c4ad8fba62683417729e50a8a75f7136d636a0656322c
-_OTS_UNITS=(mediamtx opentakserver cot_parser eud_handler eud_handler_ssl)
+# eud_handler (plain TCP 8088) is not here: only `amrron opentak plain on` installs it.
+_OTS_UNITS=(mediamtx opentakserver cot_parser eud_handler_ssl)
 _OTS_SITES=(ots_http ots_https ots_certificate_enrollment)
 _OTS_STREAMS=(rabbitmq mediamtx)
 # Libraries that only exist as source code (built with the pinned setuptools/wheel).
 _OTS_SDIST=flask-apscheduler,flask-principal,simplekml,unishox2-py3
-# Firewall (only when ufw is on): these ports, from private (home) IPv4 networks only.
-# TCP: web page 80/443, TAK 8080/8088/8089/8443, certificate enrollment 8446, MQTT over TLS
-# 8883, video RTMP 1935/1936, RTSP 8554/8322, HLS 8888, WebRTC 8889. UDP: RTP/RTCP
-# 8000/8001, WebRTC 8189, RTSP 8554, SRT 8890. (Plain MQTT 1883, AMQP 5672 and the MediaMTX
-# API 9997 stay closed.)
+# Firewall (only when ufw is on): these ports, from private IPv4 addresses (your local network)
+# only. TCP: web page 80/443, TAK 8089 (SSL) and 8443, certificate enrollment 8446, MQTT over
+# TLS 8883, video RTMP 1935/1936, RTSP 8554/8322, HLS 8888, WebRTC 8889. UDP: RTP/RTCP
+# 8000/8001, WebRTC 8189, RTSP 8554, SRT 8890. Plain MQTT 1883, AMQP 5672, Erlang 4369/25672
+# and the MediaMTX API 9997 listen on this computer only and stay closed. The plain ports
+# 8080/8088 open only while `amrron opentak plain on` is in effect.
 _OTS_LAN=(192.168.0.0/16 10.0.0.0/8 172.16.0.0/12)
-_OTS_TCP=80,443,8080,8088,8089,8443,8446,8883,1935,1936,8322,8554,8888,8889
+_OTS_TCP=80,443,8089,8443,8446,8883,1935,1936,8322,8554,8888,8889
 _OTS_UDP=8000,8001,8189,8554,8890
+_OTS_PLAIN_TCP=8080,8088
 
 _ots_paths() {
   _OTS_HOME="$HOME/ots"
@@ -2045,7 +2079,17 @@ _ots_paths() {
   _OTS_RMQ="${XX_RABBITMQ_DIR:-/etc/rabbitmq}"
   _OTS_WWW="${XX_WWW_DIR:-/var/www/html}/opentakserver"
   _OTS_REC="$XX_STATE_DIR/opentakserver.journal"
+  # The rows of `amrron opentak plain on` (also in _OTS_REC), so `plain off` undoes just those.
+  _OTS_PLAIN_REC="$XX_STATE_DIR/opentakserver-plain.journal"
+  # Written as the install's last step: a half-finished install is not "installed".
+  _OTS_DONE="$XX_STATE_DIR/opentakserver.done"
   _OTS_USER="${USER:-$(id -un)}"
+}
+
+# _ots_rec_add <journal row>: list it in our record (and in _OTS_ALSO when set).
+_ots_rec_add() {
+  printf '%s\n' "$1" >> "$_OTS_REC" || return 1
+  [ -z "${_OTS_ALSO:-}" ] || printf '%s\n' "$1" >> "$_OTS_ALSO"
 }
 
 # _ots_j <journal function> <args...>: run it; a journal row it adds is listed in our
@@ -2054,9 +2098,35 @@ _ots_j() {
   _JOURNAL_LAST=""
   "$@" || return 1
   [ -n "$_JOURNAL_LAST" ] || return 0
-  printf '%s\n' "$_JOURNAL_LAST" >> "$_OTS_REC" \
+  _ots_rec_add "$_JOURNAL_LAST" \
     || { log_error "Could not write $_OTS_REC. Check free disk space, then retry."; return 1; }
 }
+
+# _ots_replay <record> [<keep>]: undo the record's rows newest first, all but its first <keep>
+# rows, then shorten the record to those. Rows already undone are skipped. The list is read on
+# fd 3 and every undo gets no stdin: some programs (rabbitmq-plugins) read their stdin and
+# would otherwise swallow the rest of the list. On failure _OTS_UNDO_FAILED names the step.
+_ots_replay() {
+  local rec="$1" keep="${2:-0}" jf line action a1 a2
+  _OTS_UNDO_FAILED=""
+  [ -s "$rec" ] || return 0
+  jf="$(_journal_file)"
+  while IFS= read -r line <&3; do
+    if [ -z "$line" ] || [ ! -f "$jf" ] || ! grep -qxF -- "$line" "$jf"; then continue; fi   # already undone
+    IFS=$'\t' read -r _ _ action a1 a2 <<< "$line"
+    if ! _journal_undo_one "$action" "$a1" "$a2" < /dev/null; then
+      _OTS_UNDO_FAILED="$action $a1"
+      return 1
+    fi
+    _journal_remove_line "$line" || { _OTS_UNDO_FAILED="(updating the journal)"; return 1; }
+  done 3< <(tail -n +"$((keep + 1))" "$rec" | tac)
+  if [ "$keep" -gt 0 ]; then
+    head -n "$keep" "$rec" > "$rec.tmp" && mv -f "$rec.tmp" "$rec"
+  fi
+}
+
+# _ots_lines <file>: its line count (0 when missing).
+_ots_lines() { if [ -f "$1" ]; then wc -l < "$1"; else echo 0; fi; }
 
 # _ots_render <template> <out>: fill {{HOME}}, {{USER}} and {{VENV}} (values checked safe first).
 _ots_render() {
@@ -2091,6 +2161,24 @@ _ots_file() {
 _ots_cmd() {
   _ots_j journal_cmd install "$1" "$2" \
     || { method_fail dependency "$3 Details are in the log (latest.log); fix the cause and retry."; return 1; }
+}
+
+# _ots_block <file> <line>...: add our lines to a system settings file, between two marker
+# lines (journaled). The undo deletes exactly those lines, so edits you make to the file later
+# are kept; a file that did not exist before is deleted again if nothing else is in it.
+_ots_block() {
+  local f="$1" q b e l body="" undo
+  shift
+  b="# >>> $XX_NAME: OpenTAK Server (removing OpenTAK Server takes this out again)"
+  e="# <<< $XX_NAME: OpenTAK Server"
+  ! grep -qxF -- "$b" "$f" 2>/dev/null || return 0
+  printf -v q '%q' "$f"
+  # A file whose last line has no line break gets one first, so our lines start on their own.
+  if [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ]; then body=" ''"; fi
+  for l in "$b" "$@" "$e"; do printf -v l '%q' "$l"; body+=" $l"; done
+  undo="sudo sed -i '/^# >>> $XX_NAME: OpenTAK Server /,/^# <<< $XX_NAME: OpenTAK Server\$/d' $q"
+  [ -e "$f" ] || undo+=" && if [ ! -s $q ]; then sudo rm -f $q; fi"
+  _ots_cmd "printf '%s\n'$body | sudo tee -a $q >/dev/null" "$undo" "Could not add OpenTAK Server's settings to $f."
 }
 
 # _ots_dl <url> <sha256> <name>: a pinned download; the cached path lands in _OTS_FILE.
@@ -2176,10 +2264,39 @@ _ots_newpw() {
   printf '%s\n' "${b:0:24}"
 }
 
-# _ots_config: ~/ots, its settings file (made by OpenTAK Server itself) and the database password.
+# _ots_secret <name> <value>: save a password with the installer's secrets (never logged).
+_ots_secret() {
+  local err
+  err="$(printf '%s\n' "$2" | XX_UI=plain secret_set "$1" 2>&1 >/dev/null)" && return 0
+  method_fail disk_full "Could not save a password for OpenTAK Server (${err##*Error: }). Check free disk space, then retry."
+}
+
+# _ots_yml_get <key>: a top-level setting from ~/ots/config.yml.
+_ots_yml_get() { XX_T_K="$1" awk 'index($0, ENVIRON["XX_T_K"] ": ") == 1 { print substr($0, length(ENVIRON["XX_T_K"]) + 3); exit }' "$_OTS_HOME/config.yml"; }
+
+# _ots_yml_set <key> <value>: change a top-level setting in ~/ots/config.yml (it stays mode 600).
+_ots_yml_set() {
+  local cfg="$_OTS_HOME/config.yml"
+  if ! grep -q "^$1: " "$cfg"; then
+    method_fail unsupported "$cfg has no '$1' line, so it does not look like OpenTAK Server's settings file. Move it aside, then retry (OpenTAK Server makes a new one)."
+    return 1
+  fi
+  if ! { ( umask 077; XX_T_K="$1" XX_T_V="$2" awk 'index($0, ENVIRON["XX_T_K"] ": ") == 1 { print ENVIRON["XX_T_K"] ": " ENVIRON["XX_T_V"]; next } { print }' "$cfg" > "$cfg.tmp" ) \
+      && chmod 600 "$cfg.tmp" && mv -f "$cfg.tmp" "$cfg"; }; then
+    rm -f "$cfg.tmp"
+    method_fail disk_full "Could not update $cfg. Check free disk space and retry."
+    return 1
+  fi
+}
+
+# _ots_config: ~/ots (private), its settings file (made by OpenTAK Server itself) and the
+# passwords in it. On a first install (the file is new) the certificate password becomes
+# random and the plain TCP port is marked off. OpenTAK Server always gets its own RabbitMQ
+# login (user 'ots', random password), never RabbitMQ's well-known 'guest'.
 _ots_config() {
   local cfg="$_OTS_HOME/config.yml" pw
-  if ! { mkdir -p "$_OTS_HOME/logs" "$_OTS_HOME/mediamtx/recordings" && touch "$_OTS_HOME/logs/opentakserver.log"; }; then
+  if ! { mkdir -p "$_OTS_HOME/logs" "$_OTS_HOME/mediamtx/recordings" && chmod 700 "$_OTS_HOME" \
+      && touch "$_OTS_HOME/logs/opentakserver.log"; }; then
     method_fail disk_full "Could not create $_OTS_HOME. Check free disk space and retry."
     return 1
   fi
@@ -2189,13 +2306,26 @@ _ots_config() {
   fi
   chmod 600 "$cfg" || { method_fail unknown "Could not make $cfg private (chmod 600). Check its owner, then retry."; return 1; }
   if grep -q POSTGRESQL_PASSWORD "$cfg"; then
+    pw="$(_ots_newpw)" || { method_fail unknown "Could not make a random password. Retry."; return 1; }
+    _ots_secret opentakserver_ca "$pw" || return 1
+    _ots_yml_set OTS_CA_PASSWORD "$pw" || return 1
+    # OpenTAK Server 1.8.4 itself does not read this; whether plain port 8088 runs is decided by
+    # its service (eud_handler), which only `amrron opentak plain on` installs. Kept in step.
+    _ots_yml_set OTS_ENABLE_TCP_STREAMING_PORT false || return 1
+    # Last: once the placeholder is gone, this is no longer a first install.
     pw="$(_ots_newpw)" || { method_fail unknown "Could not make a random database password. Retry."; return 1; }
-    if ! { XX_T_PW="$pw" awk '{ gsub(/POSTGRESQL_PASSWORD/, ENVIRON["XX_T_PW"]); print }' "$cfg" > "$cfg.tmp" \
+    if ! { ( umask 077; XX_T_PW="$pw" awk '{ gsub(/POSTGRESQL_PASSWORD/, ENVIRON["XX_T_PW"]); print }' "$cfg" > "$cfg.tmp" ) \
         && chmod 600 "$cfg.tmp" && mv -f "$cfg.tmp" "$cfg"; }; then
       rm -f "$cfg.tmp"
       method_fail disk_full "Could not update $cfg. Check free disk space and retry."
       return 1
     fi
+  fi
+  _OTS_RMQ_PW="$(_ots_yml_get OTS_RABBITMQ_PASSWORD)"
+  if [ "$(_ots_yml_get OTS_RABBITMQ_USERNAME)" != ots ] || ! [[ "$_OTS_RMQ_PW" =~ ^[A-Za-z0-9]{24,}$ ]]; then
+    _OTS_RMQ_PW="$(_ots_newpw)" || { method_fail unknown "Could not make a random RabbitMQ password. Retry."; return 1; }
+    _ots_yml_set OTS_RABBITMQ_USERNAME ots || return 1
+    _ots_yml_set OTS_RABBITMQ_PASSWORD "$_OTS_RMQ_PW" || return 1
   fi
   _OTS_PW="$(sed -n 's#^SQLALCHEMY_DATABASE_URI: postgresql+psycopg://ots:\([A-Za-z0-9]*\)@127\.0\.0\.1/ots$#\1#p' "$cfg" | head -n 1)"
   [ -n "$_OTS_PW" ] || { method_fail unsupported "$cfg no longer points at the local 'ots' database this installer sets up. Put back the line 'SQLALCHEMY_DATABASE_URI: postgresql+psycopg://ots:<password>@127.0.0.1/ots' (letters and digits only), then retry."; return 1; }
@@ -2214,6 +2344,7 @@ _ots_database() {
   if [ "$db" != 1 ]; then
     printf 'CREATE DATABASE ots OWNER ots;\n' | _ots_psql -d postgres \
       || { method_fail dependency "Could not create the database 'ots'. $fix"; return 1; }
+    _OTS_NEWDB=1
   fi
   printf 'GRANT ALL PRIVILEGES ON DATABASE ots TO ots;\nGRANT ALL ON SCHEMA public TO ots;\nCREATE EXTENSION IF NOT EXISTS postgis;\n' \
     | _ots_psql -d ots || { method_fail dependency "Could not prepare the 'ots' database (PostGIS). $fix"; return 1; }
@@ -2262,31 +2393,47 @@ _ots_units() {
     || { method_fail dependency "systemd did not reload its service list. Run 'sudo systemctl daemon-reload' yourself, then retry."; return 1; }
 }
 
-_ots_nginx() {
-  local n="$_OTS_NGINX" conf="$_OTS_NGINX/nginx.conf" tmp s qa qe
-  if ! grep -q 'streams-enabled' "$conf"; then
-    tmp="$(mktemp "$XX_CACHE_DIR/ots.XXXXXX")" || { method_fail disk_full "Could not create a temporary file in $XX_CACHE_DIR. Check free disk space and retry."; return 1; }
-    if ! { cat "$conf" && printf '\n# Added by %s for OpenTAK Server; removing OpenTAK Server takes it out again.\nstream {\n        include %s/streams-enabled/*;\n}\n' "$XX_NAME" "$n"; } > "$tmp"; then
-      rm -f "$tmp"
-      method_fail dependency "Could not read $conf. Check that nginx is installed, then retry."
-      return 1
-    fi
-    if ! _ots_j journal_file_install install "$tmp" "$conf" 0644; then
-      rm -f "$tmp"
-      method_fail dependency "Could not update $conf. Check that sudo works ('sudo -v') and retry."
-      return 1
-    fi
-    rm -f "$tmp"
+# _ots_site <name>: install an nginx site and switch it on (both journaled).
+_ots_site() {
+  local n="$_OTS_NGINX" qa qe
+  _ots_file "nginx-site-$1" "$n/sites-available/$1" || return 1
+  printf -v qa '%q' "$n/sites-available/$1"; printf -v qe '%q' "$n/sites-enabled/$1"
+  _ots_cmd "sudo ln -sfn $qa $qe" "sudo rm -f $qe" "Could not switch on the nginx site $1."
+}
+
+# _ots_nginx_check <keep> <ports>: test nginx's settings; on failure take back every change
+# after the record's first <keep> rows, so nginx is never left broken for its next restart.
+_ots_nginx_check() {
+  run_logged sudo nginx -t && return 0
+  _ots_replay "$_OTS_REC" "$1" \
+    || log_warn "Could not take back every nginx change (stopped at: $_OTS_UNDO_FAILED). Remove OpenTAK Server to finish undoing them."
+  method_fail dependency "nginx refused the OpenTAK Server settings, so they were taken out again. Another website or program on this computer may already use port $2. Run 'sudo nginx -t' to see the problem, fix it, then retry."
+  return 1
+}
+
+_ots_nginx_restart() {
+  _ots_service_on nginx || return 1
+  run_logged sudo systemctl restart nginx \
+    || { method_fail dependency "nginx did not restart. Run 'sudo systemctl status nginx' to see why, then retry."; return 1; }
+}
+
+# _ots_nginx_files: OpenTAK Server's nginx settings (each change journaled).
+_ots_nginx_files() {
+  local n="$_OTS_NGINX" s qa qe qd
+  if ! grep -q 'streams-enabled' "$n/nginx.conf"; then
+    _ots_block "$n/nginx.conf" "stream {" "        include $n/streams-enabled/*;" "}" || return 1
   fi
   for s in "${_OTS_SITES[@]}"; do
-    _ots_file "nginx-site-$s" "$n/sites-available/$s" || return 1
-    printf -v qa '%q' "$n/sites-available/$s"; printf -v qe '%q' "$n/sites-enabled/$s"
-    _ots_cmd "sudo ln -sfn $qa $qe" "sudo rm -f $qe" "Could not switch on the nginx site $s." || return 1
+    _ots_site "$s" || return 1
   done
+  printf -v qd '%q' "$n/streams-enabled"
   for s in "${_OTS_STREAMS[@]}"; do
     _ots_file "nginx-stream-$s" "$n/streams-available/$s" || return 1
     printf -v qa '%q' "$n/streams-available/$s"; printf -v qe '%q' "$n/streams-enabled/$s"
-    _ots_cmd "sudo mkdir -p $(printf '%q' "$n/streams-enabled") && sudo ln -sfn $qa $qe" "sudo rm -f $qe" "Could not switch on the nginx stream $s." || return 1
+    # The undo also removes the streams-enabled folder once it is empty (it is ours).
+    _ots_cmd "sudo mkdir -p $qd && sudo ln -sfn $qa $qe" \
+      "sudo rm -f $qe && if [ -d $qd ]; then sudo rmdir --ignore-fail-on-non-empty $qd; fi" \
+      "Could not switch on the nginx stream $s." || return 1
   done
   # nginx's own welcome site also wants port 80: switch it off (undo switches it back on).
   if [ -L "$n/sites-enabled/default" ]; then
@@ -2296,11 +2443,17 @@ _ots_nginx() {
     method_fail dependency "$n/sites-enabled/default is a file (not a link), and it would clash with OpenTAK Server on port 80. Move it out of sites-enabled, then retry."
     return 1
   fi
-  run_logged sudo nginx -t \
-    || { method_fail dependency "nginx refused the OpenTAK Server settings. Another website on this computer may already use port 80, 443, 8080, 8443 or 8446. Run 'sudo nginx -t' to see the problem, fix it, then retry."; return 1; }
-  _ots_service_on nginx || return 1
-  run_logged sudo systemctl restart nginx \
-    || { method_fail dependency "nginx did not restart. Run 'sudo systemctl status nginx' to see why, then retry."; return 1; }
+}
+
+_ots_nginx() {
+  local keep
+  keep="$(_ots_lines "$_OTS_REC")"
+  if ! _ots_nginx_files; then
+    _ots_replay "$_OTS_REC" "$keep" || log_warn "Could not take back every nginx change (stopped at: $_OTS_UNDO_FAILED)."
+    return 1
+  fi
+  _ots_nginx_check "$keep" "80, 443, 8443, 8446 or 8883" || return 1
+  _ots_nginx_restart
 }
 
 _ots_webui() {
@@ -2320,6 +2473,39 @@ _ots_webui() {
   rm -rf "$tmp"
 }
 
+# _ots_rmq_users: OpenTAK Server's own RabbitMQ login ('ots', password from config.yml, given on
+# stdin so it is never on a command line or in the log), then RabbitMQ's built-in 'guest' login
+# is deleted. Removing OpenTAK Server deletes 'ots' again and never puts 'guest' back.
+_ots_rmq_users() {
+  local users fix="Run 'sudo systemctl status rabbitmq-server' to check RabbitMQ is running, then retry; details are in the log (latest.log)."
+  # RabbitMQ answers only once it has fully started (it can take a minute on a slow computer).
+  run_logged sudo rabbitmqctl -q await_startup --timeout 180 \
+    || { method_fail dependency "RabbitMQ did not finish starting. $fix"; return 1; }
+  users="$(sudo rabbitmqctl -q --no-table-headers list_users 2>>"${XX_LOG_FILE:-/dev/null}" | cut -f1)" \
+    || { method_fail dependency "Could not list RabbitMQ's logins. $fix"; return 1; }
+  if printf '%s\n' "$users" | grep -qx ots; then
+    printf '%s\n' "$_OTS_RMQ_PW" | run_logged sudo rabbitmqctl change_password ots \
+      || { method_fail dependency "Could not set the password of OpenTAK Server's RabbitMQ login 'ots'. $fix"; return 1; }
+  else
+    printf '%s\n' "$_OTS_RMQ_PW" | run_logged sudo rabbitmqctl add_user ots \
+      || { method_fail dependency "Could not create OpenTAK Server's RabbitMQ login 'ots'. $fix"; return 1; }
+    _JOURNAL_LAST=""
+    if ! { _journal_append install cmd "sudo rabbitmqctl add_user ots" \
+        "if command -v rabbitmqctl >/dev/null 2>&1 && sudo rabbitmqctl -q --no-table-headers list_users | cut -f1 | grep -qx ots; then sudo rabbitmqctl delete_user ots; fi" \
+        && _ots_rec_add "$_JOURNAL_LAST"; }; then
+      method_fail disk_full "Could not write the journal. Check free disk space; then delete the RabbitMQ login by hand if you remove OpenTAK Server: sudo rabbitmqctl delete_user ots"
+      return 1
+    fi
+  fi
+  run_logged sudo rabbitmqctl set_permissions -p / ots '.*' '.*' '.*' \
+    || { method_fail dependency "Could not give OpenTAK Server's RabbitMQ login its rights. $fix"; return 1; }
+  if printf '%s\n' "$users" | grep -qx guest; then
+    _ots_cmd "sudo rabbitmqctl delete_user guest" \
+      ": the RabbitMQ guest login is not put back, its password is public" \
+      "Could not delete RabbitMQ's built-in 'guest' login." || return 1
+  fi
+}
+
 _ots_rabbitmq() {
   local p="rabbitmq_mqtt rabbitmq_auth_backend_http"
   _ots_file rabbitmq.conf "$_OTS_RMQ/rabbitmq.conf" || return 1
@@ -2329,6 +2515,7 @@ _ots_rabbitmq() {
   _ots_service_on rabbitmq-server || return 1
   run_logged sudo systemctl restart rabbitmq-server \
     || { method_fail dependency "RabbitMQ did not restart. Run 'sudo systemctl status rabbitmq-server' to see why, then retry."; return 1; }
+  _ots_rmq_users
 }
 
 _ots_start() {
@@ -2338,6 +2525,37 @@ _ots_start() {
   done
   run_logged sudo systemctl restart mediamtx opentakserver \
     || { method_fail dependency "OpenTAK Server did not start. Run 'sudo systemctl status opentakserver' and read ~/ots/logs/opentakserver.log to see why, then retry."; return 1; }
+}
+
+# _ots_up: wait (up to XX_OTS_WAIT tries, 2 s apart) until OpenTAK Server answers on this computer.
+_ots_up() {
+  local i max="${XX_OTS_WAIT:-60}"
+  for ((i = 1; i <= max; i++)); do
+    curl -fsS --max-time 5 http://127.0.0.1:8081/api/health >/dev/null 2>&1 && return 0
+    [ "$i" -ge "$max" ] || sleep 2
+  done
+  return 1
+}
+
+# _ots_admin: on a first install (a new database, or no saved password yet), give the web login
+# 'administrator' a random password instead of OpenTAK Server's built-in 'password'. It runs
+# before nginx, so the web page is not reachable from the network while 'password' still works.
+# The password goes in on stdin, twice (entry and confirmation); setsid takes away the terminal,
+# so the prompt reads stdin. It is never on a command line, in the log or in a note.
+_ots_admin() {
+  local pw app
+  if [ -z "${_OTS_NEWDB:-}" ] && secret_get opentakserver_admin >/dev/null 2>&1; then return 0; fi
+  if ! _ots_up; then
+    method_fail dependency "OpenTAK Server did not answer on this computer (127.0.0.1:8081) within 2 minutes. Read ~/ots/logs/opentakserver.log and run 'sudo systemctl status opentakserver' to see why, then retry."
+    return 1
+  fi
+  pw="$(_ots_newpw)" || { method_fail unknown "Could not make a random password. Retry."; return 1; }
+  app="$(_ots_appdir)" || { method_fail dependency "OpenTAK Server's files are missing from $_OTS_VENV. Retry."; return 1; }
+  if ! ( cd "$app" && printf '%s\n%s\n' "$pw" "$pw" | run_logged setsid -w "$_OTS_VENV/bin/flask" users change_password administrator ); then
+    method_fail dependency "Could not set the password of the web login 'administrator'. Details are in the log (latest.log); retry."
+    return 1
+  fi
+  _ots_secret opentakserver_admin "$pw"
 }
 
 # _ots_ufw_rule <ufw args>: add it; journal its removal only if the rule list really changed
@@ -2353,32 +2571,99 @@ _ots_ufw_rule() {
   [ "$before" != "$after" ] || return 0
   _JOURNAL_LAST=""
   _journal_append install cmd "sudo ufw $*" "sudo ufw delete $*"
-  printf '%s\n' "$_JOURNAL_LAST" >> "$_OTS_REC" \
+  _ots_rec_add "$_JOURNAL_LAST" \
     || { method_fail disk_full "Could not write $_OTS_REC. Check free disk space; then remove the rule 'ufw $*' by hand if you remove OpenTAK Server."; return 1; }
 }
 
+# _ots_ports: the TCP ports open while OpenTAK Server runs (plus the plain ones when on).
+_ots_ports() {
+  local t="$_OTS_TCP"
+  [ ! -s "$_OTS_PLAIN_REC" ] || t="$t,$_OTS_PLAIN_TCP"
+  printf 'TCP %s and UDP %s\n' "$t" "$_OTS_UDP"
+}
+
+_ots_fw_fix() { printf "run '%s harden' and switch the firewall on, then run '%s opentak firewall'" "$XX_PREFIX" "$XX_PREFIX"; }
+
+# _ots_firewall: with ufw on, open OpenTAK Server's ports to private addresses only (your local
+# network). With ufw off or missing, a loud warning. _OTS_FW says which: open, off or none.
 _ots_firewall() {
-  local st net later
-  later="If you turn the firewall on later, run '$XX_PREFIX setup --reinstall --only opentakserver' to open OpenTAK Server's ports to your home network only."
-  if ! command -v ufw >/dev/null 2>&1; then
-    ui_note "No firewall (ufw) is installed, so phones and tablets on your network can reach OpenTAK Server. $later"
+  local st net msg
+  _OTS_FW=none
+  if command -v ufw >/dev/null 2>&1; then
+    st="$(sudo env LC_ALL=C ufw status 2>>"${XX_LOG_FILE:-/dev/null}")" \
+      || { method_fail dependency "Could not read the firewall status. Run 'sudo ufw status' to check ufw works, then retry."; return 1; }
+    _OTS_FW=off
+    case "$st" in *"Status: active"*) _OTS_FW=open ;; esac
+  fi
+  if [ "$_OTS_FW" != open ]; then
+    if [ "$_OTS_FW" = none ]; then msg="No firewall (ufw) is installed"; else msg="Your firewall (ufw) is off"; fi
+    msg="$msg, so OpenTAK Server's ports ($(_ots_ports)) are open to every network this computer joins, not just your own: a café or hotel Wi-Fi too. Fix: $(_ots_fw_fix)."
+    log_warn "$msg"
+    ui_note "WARNING: $msg"
     return 0
   fi
-  st="$(sudo env LC_ALL=C ufw status 2>>"${XX_LOG_FILE:-/dev/null}")" \
-    || { method_fail dependency "Could not read the firewall status. Run 'sudo ufw status' to check ufw works, then retry."; return 1; }
-  case "$st" in
-    *"Status: active"*) ;;
-    *) ui_note "Your firewall (ufw) is off, so phones and tablets on your network can reach OpenTAK Server. $later"; return 0 ;;
-  esac
   for net in "${_OTS_LAN[@]}"; do
     _ots_ufw_rule allow from "$net" to any port "$_OTS_TCP" proto tcp || return 1
     _ots_ufw_rule allow from "$net" to any port "$_OTS_UDP" proto udp || return 1
   done
-  ui_note "Firewall: OpenTAK Server's ports are open to your home network only (192.168.x.x, 10.x.x.x, 172.16-31.x.x), not to the internet."
+  if [ -s "$_OTS_PLAIN_REC" ]; then
+    _OTS_ALSO="$_OTS_PLAIN_REC"
+    for net in "${_OTS_LAN[@]}"; do
+      _ots_ufw_rule allow from "$net" to any port "$_OTS_PLAIN_TCP" proto tcp || { _OTS_ALSO=""; return 1; }
+    done
+    _OTS_ALSO=""
+  fi
+  ui_note "Firewall: OpenTAK Server's ports are open to your local network only (private addresses: 192.168.x.x, 10.x.x.x, 172.16-31.x.x), not to the internet."
+  if grep -qi '^IPV6=no' "${XX_UFW_DEFAULTS:-/etc/default/ufw}" 2>/dev/null; then
+    msg="your firewall does not filter IPv6 (IPV6=no in /etc/default/ufw), and OpenTAK Server also listens on IPv6, so over IPv6 its ports are open to every network. Fix: set IPV6=yes in /etc/default/ufw, then run 'sudo ufw reload'."
+    log_warn "OpenTAK Server: $msg"
+    ui_note "WARNING: $msg"
+  fi
+}
+
+# _ots_plain_on: the plain, unencrypted ports with no login, for old TAK apps that cannot use
+# certificates: TAK on 8088 (eud_handler) and the Marti API on 8080 (nginx site ots_plain).
+# Every change is listed in _OTS_PLAIN_REC too, so _ots_plain_off undoes exactly those.
+_ots_plain_on() {
+  local keep net
+  keep="$(_ots_lines "$_OTS_REC")"
+  _OTS_ALSO="$_OTS_PLAIN_REC"
+  if ! { _ots_file eud_handler.service "$_OTS_SYS/eud_handler.service" \
+      && run_logged sudo systemctl daemon-reload \
+      && _ots_cmd "sudo systemctl enable --now eud_handler" "sudo systemctl disable --now eud_handler" "Could not switch on the plain TAK service (eud_handler)." \
+      && _ots_site ots_plain && _ots_nginx_check "$keep" "8080 (Pat's web page uses 8080 too: if Pat runs, plain mode cannot)" \
+      && _ots_nginx_restart; }; then
+    _OTS_ALSO=""
+    _ots_replay "$_OTS_REC" "$keep" || log_warn "Could not take back every change (stopped at: $_OTS_UNDO_FAILED). Run: $XX_PREFIX opentak plain off"
+    rm -f "$_OTS_PLAIN_REC"
+    return 1
+  fi
+  if command -v ufw >/dev/null 2>&1 && sudo env LC_ALL=C ufw status 2>>"${XX_LOG_FILE:-/dev/null}" | grep -q 'Status: active'; then
+    for net in "${_OTS_LAN[@]}"; do
+      _ots_ufw_rule allow from "$net" to any port "$_OTS_PLAIN_TCP" proto tcp || { _OTS_ALSO=""; return 1; }
+    done
+  fi
+  _OTS_ALSO=""
+  _ots_yml_set OTS_ENABLE_TCP_STREAMING_PORT true
+}
+
+_ots_plain_off() {
+  if ! _ots_replay "$_OTS_PLAIN_REC"; then
+    method_fail unknown "Could not switch the plain ports off (stopped at: $_OTS_UNDO_FAILED). Fix the problem (see latest.log), then run '$XX_PREFIX opentak plain off' again."
+    return 1
+  fi
+  rm -f "$_OTS_PLAIN_REC"
+  run_logged sudo systemctl daemon-reload || log_warn "systemctl daemon-reload failed; it happens again at the next boot."
+  if systemctl is-active nginx >/dev/null 2>&1; then
+    run_logged sudo systemctl restart nginx || log_warn "nginx did not restart. Run 'sudo nginx -t' to see why."
+  fi
+  _ots_yml_set OTS_ENABLE_TCP_STREAMING_PORT false
 }
 
 opentakserver::install() {
   _ots_paths
+  _OTS_NEWDB=""
+  _OTS_ALSO=""
   if [ "$(id -u)" = 0 ]; then
     method_fail unsupported "OpenTAK Server must run as your own user, never as root. Run the installer without sudo."
     return 1
@@ -2392,8 +2677,9 @@ opentakserver::install() {
     return 1
   fi
   mkdir -p "$XX_CACHE_DIR" || { method_fail disk_full "Could not create $XX_CACHE_DIR. Check free disk space and retry."; return 1; }
+  rm -f "$_OTS_DONE"
   _m_missing_pkgs "${_OTS_APT[@]}"
-  _m_apt_install "${_OTS_APT[@]}" || return 1
+  _m_apt_install "${_OTS_TOOLS[@]}" "${_OTS_APT[@]}" || return 1
   _m_pkgs_record opentakserver "${_M_NEW[@]}"
   _ots_python || return 1
   _ots_config || return 1
@@ -2401,14 +2687,17 @@ opentakserver::install() {
   _ots_ca || return 1
   _ots_mediamtx || return 1
   _ots_units || return 1
-  _ots_nginx || return 1
-  _ots_webui || return 1
   _ots_rabbitmq || return 1
   _ots_start || return 1
+  _ots_admin || return 1
+  _ots_nginx || return 1
+  _ots_webui || return 1
   _ots_firewall || return 1
+  printf '%s\n' "$(cat_get opentakserver ver)" > "$_OTS_DONE" \
+    || { method_fail disk_full "Could not write $_OTS_DONE. Check free disk space and retry."; return 1; }
   ui_note "OpenTAK Server is running. Its web page: https://localhost on this computer, or https://<this computer's address> from another device on your network ('hostname -I' shows the address). Your browser warns about the certificate the first time: that is expected, it was made on this computer."
-  ui_note "OpenTAK Server: log in as 'administrator' with password 'password' and change that password at once; anyone on your network can try it until you do. Then add one user per person."
-  ui_note "OpenTAK Server: phones and tablets (ATAK on Android, iTAK on iPhone/iPad) must be on the same network. In ATAK: Settings > Network Preferences > TAK Servers > Add; address = this computer's address, port 8089, SSL, tick 'Enroll for Client Certificate' and use that person's user name and password. iTAK: Settings > Network > Servers > Add, the same address, port 8089, and sign in. Plain unencrypted TCP on port 8088 also works, but anyone on the network can read it."
+  ui_note "OpenTAK Server: the web page login is 'administrator', with a random password made for you. See it with: $XX_PREFIX opentak password. Then add one user per person on the web page."
+  ui_note "OpenTAK Server: phones and tablets (ATAK on Android, iTAK on iPhone/iPad) must be on the same network. In ATAK: Settings > Network Preferences > TAK Servers > Add; address = this computer's address, port 8089, SSL, tick 'Enroll for Client Certificate' and use that person's user name and password. iTAK: Settings > Network > Servers > Add, the same address, port 8089, and sign in. Old TAK apps that cannot use certificates need the plain ports 8080/8088, which are off because they are unencrypted and have no login; see: $XX_PREFIX opentak plain on"
   ui_note "OpenTAK Server keeps its settings, certificates and recordings in $_OTS_HOME. Back that folder up. Logs: $_OTS_HOME/logs/opentakserver.log."
 }
 
@@ -2416,27 +2705,49 @@ opentakserver::check() {
   local ver
   _ots_paths
   ver="$(cat_get opentakserver ver)" || return 1
-  [ -s "$_OTS_REC" ] && [ -f "$_OTS_SYS/opentakserver.service" ] || return 1
+  [ -s "$_OTS_DONE" ] && [ -s "$_OTS_REC" ] && [ -f "$_OTS_SYS/opentakserver.service" ] || return 1
   compgen -G "$_OTS_VENV/lib/python3.*/site-packages/opentakserver-$ver.dist-info" >/dev/null
 }
 
-opentakserver::remove() {
-  local line action a1 a2 jf
+# opentakserver::doctor: for `amrron doctor` (no sudo, changes nothing). Rows
+# "ok|info|bad<TAB>message<TAB>fix": is the firewall guarding OpenTAK Server's ports?
+opentakserver::doctor() {
+  local fix want=6 have=0 jf line
   _ots_paths
-  jf="$(_journal_file)"
-  if [ -s "$_OTS_REC" ]; then
-    # The list is read on fd 3 and each undo gets no stdin: some programs (sudo, rabbitmq-plugins)
-    # read their stdin and would otherwise swallow the rest of the list.
-    while IFS= read -r line <&3; do
-      if [ -z "$line" ] || [ ! -f "$jf" ] || ! grep -qxF -- "$line" "$jf"; then continue; fi   # already undone
-      IFS=$'\t' read -r _ _ action a1 a2 <<< "$line"
-      if ! _journal_undo_one "$action" "$a1" "$a2" < /dev/null; then
-        method_fail unknown "Could not undo an OpenTAK Server change ($action $a1). Fix the problem (see latest.log), then remove OpenTAK Server again; the remaining steps are kept."
-        return 1
-      fi
-      _journal_remove_line "$line" || { method_fail unknown "Could not update the journal. Check free disk space, then remove OpenTAK Server again."; return 1; }
-    done 3< <(tac "$_OTS_REC")
+  fix="$XX_PREFIX harden (switch the firewall on), then $XX_PREFIX opentak firewall"
+  if ! command -v ufw >/dev/null 2>&1; then
+    printf 'bad\tOpenTAK Server is open to every network: no firewall (ufw) is installed.\t%s\n' "$fix"
+    return 0
   fi
+  if ! grep -qx 'ENABLED=yes' "${XX_UFW_CONF:-/etc/ufw/ufw.conf}" 2>/dev/null; then
+    printf 'bad\tOpenTAK Server is open to every network: the firewall (ufw) is off.\t%s\n' "$fix"
+    return 0
+  fi
+  if grep -qi '^IPV6=no' "${XX_UFW_DEFAULTS:-/etc/default/ufw}" 2>/dev/null; then
+    printf "bad\tThe firewall does not filter IPv6 (IPV6=no in /etc/default/ufw), so OpenTAK Server is open over IPv6.\tset IPV6=yes in /etc/default/ufw, then run 'sudo ufw reload'\n"
+  fi
+  [ ! -s "$_OTS_PLAIN_REC" ] || want=9
+  jf="$(_journal_file)"
+  if [ -f "$_OTS_REC" ] && [ -f "$jf" ]; then
+    while IFS= read -r line; do
+      case "$line" in *$'\tcmd\tsudo ufw allow from '*) ! grep -qxF -- "$line" "$jf" || have=$((have + 1)) ;; esac
+    done < "$_OTS_REC"
+  fi
+  if [ "$have" -lt "$want" ]; then
+    printf "bad\tOpenTAK Server's firewall rules are not all in place, so phones on your network may not reach it.\t%s opentak firewall\n" "$XX_PREFIX"
+  else
+    printf "ok\tOpenTAK Server: the firewall is on and its ports are open to your local network only\t\n"
+  fi
+}
+
+opentakserver::remove() {
+  _ots_paths
+  rm -f "$_OTS_DONE"
+  if ! _ots_replay "$_OTS_REC"; then
+    method_fail unknown "Could not undo an OpenTAK Server change ($_OTS_UNDO_FAILED). Fix the problem (see latest.log), then remove OpenTAK Server again; the remaining steps are kept."
+    return 1
+  fi
+  rm -f "$_OTS_PLAIN_REC"
   run_logged sudo systemctl daemon-reload || log_warn "systemctl daemon-reload failed; it happens again at the next boot."
   if systemctl is-active nginx >/dev/null 2>&1; then
     run_logged sudo systemctl restart nginx || log_warn "nginx did not restart after OpenTAK Server's settings were taken out. Run 'sudo nginx -t' to see why."
@@ -2447,7 +2758,7 @@ opentakserver::remove() {
   _m_apt_remove_ours opentakserver "${_OTS_APT[@]}" || return 1
   rm -rf "$_OTS_VENV" || { method_fail unknown "Could not delete $_OTS_VENV. Delete it by hand."; return 1; }
   rm -f "$_OTS_REC" || log_warn "Could not delete $_OTS_REC; it is only a list and can be deleted by hand."
-  ui_note "OpenTAK Server was removed. Your data was kept: $_OTS_HOME (settings, certificates, recordings) and its database 'ots'. To delete them too (while PostgreSQL is still installed): rm -rf ~/ots; sudo -u postgres dropdb ots; sudo -u postgres dropuser ots"
+  ui_note "OpenTAK Server was removed. Kept: your data in $_OTS_HOME (settings, certificates, recordings) and its database 'ots': PostgreSQL 16 keeps running with it. RabbitMQ's built-in 'guest' login, deleted for safety, is not put back. To delete your OpenTAK data too, run: rm -rf ~/ots; sudo -u postgres dropdb ots; sudo -u postgres dropuser ots. Then 'sudo apt autoremove' removes the leftover database and RabbitMQ programs."
 }
 
 # === PGPony ===

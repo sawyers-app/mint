@@ -5,6 +5,9 @@
 server {
     listen     8883 ssl;
     proxy_pass 127.0.0.1:1883;
+    # Added (not in theirs): tell RabbitMQ the device's real address, so it never mistakes a
+    # device on the network for this computer.
+    proxy_protocol on;
 
     ssl_certificate {{HOME}}/ots/ca/certs/opentakserver/opentakserver.pem;
     ssl_certificate_key {{HOME}}/ots/ca/certs/opentakserver/opentakserver.nopass.key;

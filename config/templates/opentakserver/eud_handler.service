@@ -1,8 +1,9 @@
 # Adapted from OpenTAK Server's installer (github.com/brian7704/OpenTAKServer-Installer,
 # GPL-3.0, commit 0381aac). Written by amrron setup --only opentakserver. Runs as you
-# ({{USER}}), never as root. Removing OpenTAK Server switches it off and deletes this file.
+# ({{USER}}), never as root. Installed only by `amrron opentak plain on` (plain TCP 8088 is
+# unencrypted and has no login); `amrron opentak plain off` or removing OpenTAK Server deletes it.
 [Unit]
-Description=OpenTAK Server TAK client connections (TCP 8088)
+Description=OpenTAK Server plain TAK connections (unencrypted TCP 8088)
 Wants=network.target rabbitmq-server.service postgresql.service
 After=network.target rabbitmq-server.service postgresql.service
 PartOf=opentakserver.service

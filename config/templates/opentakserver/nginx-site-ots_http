@@ -1,9 +1,8 @@
 # Adapted from OpenTAK Server's installer (github.com/brian7704/OpenTAKServer-Installer,
 # GPL-3.0, commit 0381aac). Written by amrron setup --only opentakserver; {{HOME}} is your
 # home folder. Removing OpenTAK Server takes this file away again.
-# This enables insecure, unencrypted HTTP requests to ports 80 and 8080 For enhanced security,
-# this configuration should not be enabled. Due to the way ATAK and WinTAK work, enabling this configuration allows
-# any unauthenticated user who can access your server on port 8080 to interact with the Marti API.
+# Changed from theirs: port 80 only, which sends every browser on to https (443). Their port
+# 8080 (plain Marti API, no login) is in ots_plain, switched on only by `amrron opentak plain on`.
 server {
         # Redirect all HTTP requests on port 80 to HTTPS on port 443
         if ($server_port = 80) {
@@ -12,14 +11,12 @@ server {
 
         listen 80;
         listen [::]:80;
-        listen 8080 default_server;
-        listen [::]:8080 default_server;
 
         root /var/www/html/opentakserver;
 
         index index.html index.htm index.nginx-debian.html;
 
-        server_name opentakserver_8080;
+        server_name opentakserver_80;
 
         location ~ ^/(api|Marti) {
                  proxy_pass http://127.0.0.1:8081;

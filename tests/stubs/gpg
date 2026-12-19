@@ -6,8 +6,8 @@
 #     whose last field is $GPG_STUB_SIGNER (default $GPG_STUB_FPR).
 #   --import, --delete-keys: no-op.  --list-keys: exits $GPG_STUB_LISTKEYS_RC (default 0).
 #   --export --output <out> <fpr>: writes "exported <fpr>" to <out>.
-#   GPG_STUB_FPRS_FILE: lines "<file basename> <FPR>"; --show-keys/--import of a listed file use
-#     that FPR instead of $GPG_STUB_FPR.
+#   GPG_STUB_FPRS_FILE: lines "<file basename> <FPR> [<expiry epoch>]"; --show-keys/--import of a
+#     listed file use that FPR instead of $GPG_STUB_FPR (and --show-keys reports that expiry).
 #   GPG_STUB_KEYRING: a file acting as the keyring: --import adds the file's FPR (unless
 #     GPG_STUB_IMPORT_NOOP=1), --list-keys <fpr> exits 0 only for FPRs in it (GPG_STUB_LISTKEYS_RC
 #     still wins when set), --delete-keys <fpr> takes it out.
@@ -22,10 +22,14 @@ fpr_of() { # <file>: the FPR the stub reports for that file
   [ -z "${GPG_STUB_FPRS_FILE:-}" ] || f="$(awk -v b="$b" '$1 == b { print $2; exit }' "$GPG_STUB_FPRS_FILE")"
   printf '%s\n' "${f:-${GPG_STUB_FPR:-0000000000000000000000000000000000000000}}"
 }
+exp_of() { # <file>: the expiry epoch the stub reports for that file (empty: none)
+  [ -n "${GPG_STUB_FPRS_FILE:-}" ] || return 0
+  awk -v b="$(basename "$1")" '$1 == b { print $3; exit }' "$GPG_STUB_FPRS_FILE"
+}
 for a in "$@"; do
   case "$a" in
     --show-keys)
-      printf 'pub:-:255:22:AAAA:1700000000:::-:::scESC::::::23::0:\n'
+      printf 'pub:-:255:22:AAAA:1700000000:%s::-:::scESC::::::23::0:\n' "$(exp_of "$last")"
       printf 'fpr:::::::::%s:\n' "$(fpr_of "$last")"
       printf 'sub:-:255:18:BBBB:1700000000::::::e::::::23:\n'
       printf 'fpr:::::::::%s:\n' "${GPG_STUB_SUBFPR:-1111111111111111111111111111111111111111}"

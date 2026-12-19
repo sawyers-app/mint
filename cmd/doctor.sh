@@ -131,6 +131,20 @@ _doctor_vara() {
   esac
 }
 
+# _doctor_app_extra <id>: the app's own extra checks (<id>::doctor in apps.sh, which never
+# runs sudo or changes anything either), given as rows "ok|info|bad<TAB>message<TAB>fix".
+_doctor_app_extra() {
+  local lvl msg fix
+  cat_has_fn "$1" doctor || return 0
+  while IFS=$'\t' read -r lvl msg fix; do
+    case "$lvl" in
+      ok) _doctor_ok "$msg" ;;
+      info) _doctor_info "$msg" ;;
+      bad) _doctor_bad "$msg" "$fix" ;;
+    esac
+  done < <("$1::doctor" 2>>"$XX_LOG_FILE")
+}
+
 _doctor_apps() {
   local id status name skipped=0
   printf '\n%s\n' "Apps"
@@ -148,6 +162,7 @@ _doctor_apps() {
       ok)
         if ( method_check "$id" ) >> "$XX_LOG_FILE" 2>&1; then
           _doctor_ok "$name"
+          _doctor_app_extra "$id"
         else
           _doctor_bad "$name is installed but not working." "$XX_PREFIX setup --only $id"
         fi ;;
