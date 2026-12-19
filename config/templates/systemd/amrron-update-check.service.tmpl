@@ -3,9 +3,9 @@
 {{! amrron-update-check.timer; written by 'amrron setup', 'amrron update' and 'amrron update --notify on'. }}
 [Unit]
 Description=amrron: weekly check for a newer release
-After=network-online.target
-Wants=network-online.target
 
 [Service]
 Type=oneshot
+# A stalled download must not block next week's check (oneshot units have no start timeout).
+TimeoutStartSec=15min
 ExecStart="{{XX_UPDATE_DISPATCH}}" update --check --notify-only
