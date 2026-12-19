@@ -3,11 +3,15 @@
 # esptool 4.7 does. ESPTOOL_STUB_RC=n -> exit n for every call.
 # ESPTOOL_STUB_MOVE="<old> <new>": erase_flash renames that by-id link (a native-USB board
 # that comes back under another name after the erase).
+# ESPTOOL_STUB_CHIP_AFTER=<chip>: chip_id reports that chip once erase_flash has run.
 printf 'esptool %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 [ -z "${ESPTOOL_STUB_RC:-}" ] || exit "$ESPTOOL_STUB_RC"
 chip="${ESPTOOL_STUB_CHIP:-ESP32-S3}"
+erased="${STUB_LOG:-/tmp/esptool-stub}.erased"
+if [ -n "${ESPTOOL_STUB_CHIP_AFTER:-}" ] && [ -f "$erased" ]; then chip="$ESPTOOL_STUB_CHIP_AFTER"; fi
 case " $* " in
   *" erase_flash "*)
+    : > "$erased"
     if [ -n "${ESPTOOL_STUB_MOVE:-}" ]; then mv "${ESPTOOL_STUB_MOVE%% *}" "${ESPTOOL_STUB_MOVE#* }"; fi ;;
   *" chip_id "*)
     printf '%s\n' "esptool.py v4.7.0" "Serial port /dev/ttyACM0" "Connecting..." \

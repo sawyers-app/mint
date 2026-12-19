@@ -557,8 +557,14 @@ Install the tools first: `amrron setup --only meshcore-tools`.
   radio's control (CAT) port"; `amrron test` still keys the radio afterwards.
 - [ ] ESP32 with native USB (T-Deck, Xiao S3, Heltec V4...) with `--erase`. **Expect:** if
   the board comes back under another `/dev/serial/by-id` name after the erase, the command
-  says "The board came back as ..." and writes to the new port. **Record:** the port name
-  before and after: ______
+  says "The board came back as ...", reads the chip again, and writes to the new port.
+  **Record:** the port name before and after: ______
+- [ ] ESP32 with native USB and `--erase` while a SECOND MeshCore board is plugged in.
+  **Expect:** if the first board's port changes, the second board is never written ("cannot
+  be told apart ... Nothing was written"); otherwise the first board is flashed.
+- [ ] A Heltec or other board with a CH340/CP2102 chip while the radio's cable uses the same
+  chip. **Expect:** the board's port is not offered and the fix says to unplug the radio's
+  cable while flashing; with the radio's cable unplugged, the board flashes.
 - [ ] A RAK4631 (Board-ID `WisBlock-RAK4631-Board`, not "nRF52"). **Expect:** accepted
   and flashed.
 - [ ] Put an nRF52 board in bootloader mode BEFORE running the command, then run it with

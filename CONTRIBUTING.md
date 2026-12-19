@@ -131,8 +131,8 @@ board and role, made by `dev/bump-meshcore [version]` (default: the newest
 `companion-v<ver>` release; `repeater-v<ver>` must exist too). It pins GitHub's own sha256
 digest of each asset, skips room servers, takes the nRF52 eraser for each board from the
 web flasher's `config.json` (pinned from meshcore-dev/nRF52-Flash-Format when it is there;
-otherwise from `https://flasher.meshcore.io/firmware/`, MeshCore's own site, downloaded once
-to compute the sha256), and prints the diff. Never edit the list by hand: a row whose URL is
+otherwise from `https://flasher.meshcore.io/firmware/`, MeshCore's own site, downloaded once,
+checked to be an nRF52840 UF2 (magic and family ID) and hashed), and prints the diff. Never edit the list by hand: a row whose URL is
 not a meshcore-dev GitHub release download (or, for an `erase` row only, a `.uf2` under
 `https://flasher.meshcore.io/firmware/`) with a 64-hex sha256 makes `amrron meshcore` refuse
 the whole list.

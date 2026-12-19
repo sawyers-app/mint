@@ -403,8 +403,11 @@ have no eraser (none is needed).
 internet. Every file comes from MeshCore (its GitHub releases, or its web flasher for some
 erasers) and is checked against a pinned checksum before the board is erased and again
 right before it is written. Use a USB data cable (some only charge). Your station's own
-serial ports are never offered: the radio's control and keying ports (both ports of a
-dual-port radio cable), the Digirig, and the GPS. No room server firmware is offered.
+serial ports are never offered: the radio's control and keying ports (every port of the
+radio's USB cable), the Digirig, the GPS, and any board with the same USB chip as the
+radio's cable when nothing tells them apart (unplug the radio's cable to flash such a board).
+If your radio's port cannot be traced, the command asks which port is the board (or needs
+`--port`). No room server firmware is offered.
 Removing the tools keeps the saved firmware; delete that folder yourself to free the space.
 
 ## Updating

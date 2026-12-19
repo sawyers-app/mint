@@ -97,24 +97,32 @@ _mc_pick_role() {
   return 1
 }
 
-# _mc_pick_port: the board's USB serial port; prints it.
+# _mc_pick_port: the board's USB serial port; prints it. A port is picked by itself only when
+# it is the one free port and every station port could be traced to its USB device.
 _mc_pick_port() {
+  local unsure=0
   local -a ports=()
   mapfile -t ports < <(mc_serial_ports)
-  case "${#ports[@]}" in
-    0)
-      mc_fail "No USB serial port for a board was found (your radio's port is never used)." "Plug the board in with a USB data cable, wait 5 seconds, check with: ls -l $(_mc_byid_dir)   then run this again."
-      return 1 ;;
-    1)
-      ui_note "Using the board on ${ports[0]}" >&2
-      printf '%s\n' "${ports[0]}" ;;
-    *)
-      if [ "$MC_ASK" = 0 ]; then
-        mc_fail "More than one USB serial port could be the board: ${ports[*]}" "Say which with --port <path>, or unplug the others."
-        return 1
-      fi
-      ui_choose "Which USB port is the MeshCore board? (If unsure, unplug it, run this again and see which one is gone.)" "${ports[@]}" ;;
-  esac
+  if [ "${#ports[@]}" -gt 0 ] && mc_ports_unsure; then unsure=1; fi
+  if [ "${#ports[@]}" -eq 0 ]; then
+    mc_fail "No USB serial port for a board was found (your radio's port is never used)." "Plug the board in with a USB data cable, wait 5 seconds, check with: ls -l $(_mc_byid_dir)   then run this again. If the board uses the same USB chip as your radio's cable, unplug the radio's cable while you flash."
+    return 1
+  fi
+  if [ "${#ports[@]}" -eq 1 ] && [ "$unsure" = 0 ]; then
+    ui_note "Using the board on ${ports[0]}" >&2
+    printf '%s\n' "${ports[0]}"
+    return 0
+  fi
+  if [ "$MC_ASK" = 0 ]; then
+    if [ "$unsure" = 1 ]; then
+      mc_fail "Your radio's port could not be traced to its USB device, so no port is picked by itself (free ports: ${ports[*]})." "Say which port is the MeshCore board with --port <path> (see: ls -l $(_mc_byid_dir))."
+    else
+      mc_fail "More than one USB serial port could be the board: ${ports[*]}" "Say which with --port <path>, or unplug the others."
+    fi
+    return 1
+  fi
+  [ "$unsure" = 0 ] || ui_note "Your radio's port could not be traced to its USB device, so please say which port is the MeshCore board." >&2
+  ui_choose "Which USB port is the MeshCore board? (If unsure, unplug it, run this again and see which one is gone.)" "${ports[@]}"
 }
 
 # _mc_next_steps <role> <port>

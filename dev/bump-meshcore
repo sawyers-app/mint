@@ -128,8 +128,25 @@ awk -F'\t' -v FLASHER="$TMP/flasher-erasers" '
     }
   }' "$TMP/erasemap" "$TMP/erasers" "$TMP/rows" > "$TMP/body" 2> "$TMP/noerase"
 
+# pin_nrf52_uf2 <url>: download it (read and hashed only, never run), check that it is a UF2
+# for the nRF52840 (magic "UF2\n" at byte 0, family ID 0xADA52840 at byte 28, little-endian)
+# so an error page or a wrong file is never pinned, print its sha256 and delete it.
+pin_nrf52_uf2() {
+  local url="$1" file magic fam rc=0
+  file="$(dl_fetch "$url" float "${url##*/}" 3>/dev/null)" || return 1
+  magic="$(od -An -tx1 -N4 -- "$file" | tr -d ' \n')" || magic=""
+  fam="$(od -An -tx1 -j28 -N4 -- "$file" | tr -d ' \n')" || fam=""
+  if [ "$magic" != 5546320a ] || [ "$fam" != 4028a5ad ]; then
+    rm -f "$file" "$file.sha256"
+    dev_die "$url is not an nRF52840 UF2 file (UF2 magic $magic, family $fam); not pinned."
+  fi
+  dl_sha256 "$file" || rc=$?
+  rm -f "$file" "$file.sha256"
+  return "$rc"
+}
+
 # Erasers MeshCore publishes only on its own web flasher (controller ruling: allowed, https
-# and pinned): downloaded once each to compute the sha256 (hashed only, never run).
+# and pinned): downloaded once each, checked to be an nRF52840 UF2, and pinned by sha256.
 if [ -s "$TMP/flasher-erasers" ]; then
   static="$(jq -r '.staticPath // "/firmware"' "$TMP/flasher.json")"
   [[ "$static" =~ ^/[A-Za-z0-9._/-]*$ ]] || dev_die "The web flasher's staticPath ($static) looks wrong."
@@ -137,7 +154,7 @@ if [ -s "$TMP/flasher-erasers" ]; then
     [[ "$e" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*\.uf2$ ]] || dev_die "The web flasher names an odd eraser file: $e"
     url="https://flasher.meshcore.io${static%/}/$e"
     if [ ! -f "$TMP/sha-$e" ]; then
-      dev_sha_of_url "$url" > "$TMP/sha-$e" || dev_die "Could not download $url to pin it."
+      pin_nrf52_uf2 "$url" > "$TMP/sha-$e" || dev_die "Could not download $url to pin it."
     fi
     printf '%s\terase\tnrf52\t%s\t%s\t%s\n' "$board" "$e" "$url" "$(cat "$TMP/sha-$e")" >> "$TMP/body"
     printf 'eraser from the web flasher (%s): %s\n' "$e" "$board" >&2

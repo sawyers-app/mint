@@ -20,8 +20,11 @@ setup() {
   export XX_MC_RADIO_CAT="$T/dev/radio-cat" XX_MC_MEDIA_DIRS="$T/media/tester"
   export XX_MC_POLL=0.05 XX_MC_UF2_TIMEOUT=5 XX_MC_DIGIRIG="$T/dev/digirig" XX_GPSD_DEFAULT="$T/gpsd"
   export ID_STUB_GROUPS="tester dialout audio" SYSTEMCTL_STUB_INACTIVE="ModemManager.service"
+  export XX_SYSFS_DIR="$T/sys" XX_MC_RETURN_WAIT=0.3
   # Two USB serial ports: the radio's CAT cable (CP2102, also /dev/radio-cat) and a LoRa board.
   : > "$T/dev/ttyUSB0"; : > "$T/dev/ttyACM0"
+  sys_tty ttyUSB0 1-1 10c4 ea60 0001
+  sys_tty ttyACM0 1-2 303a 1001 F4:12:FA:00:00:01
   ln -s "$T/dev/ttyUSB0" "$T/byid/usb-Silicon_Labs_CP2102_USB_to_UART-if00-port0"
   ln -s "$T/dev/ttyACM0" "$T/byid/usb-Espressif_USB_JTAG_serial_debug_unit-if00"
   ln -s "$T/dev/ttyUSB0" "$T/dev/radio-cat"
@@ -31,6 +34,18 @@ setup() {
 }
 
 mc() { "$REPO_ROOT/bin/dispatch" meshcore "$@"; }
+
+# sys_tty <tty> <usb device> <vid> <pid> [serial] [interface]: a fake sysfs entry, as Linux has it:
+# /sys/class/tty/<tty>/device links into the USB device's interface folder; the USB device
+# folder holds idVendor, idProduct and (when the chip has one) serial.
+sys_tty() {
+  local d="$T/sys/bus/usb/devices/$2" i="$2:${6:-1.0}"
+  mkdir -p "$d/$i/$1" "$T/sys/class/tty/$1"
+  printf '%s\n' "$3" > "$d/idVendor"
+  printf '%s\n' "$4" > "$d/idProduct"
+  if [ -n "${5:-}" ]; then printf '%s\n' "$5" > "$d/serial"; fi
+  ln -sfn "$d/$i/$1" "$T/sys/class/tty/$1/device"
+}
 
 # web_put <url> <file>: the fake web serves <file> at <url>.
 web_put() {
@@ -497,6 +512,15 @@ asset() {
 
 api_put() { printf '%s' "$2" > "$FAKE_WEB/api.github.com_$1"; }
 
+# uf2_file <file> [family bytes]: one 512-byte UF2 block (magic "UF2\n"); the family ID defaults
+# to the nRF52840's 0xADA52840 (little-endian \x40\x28\xa5\xad).
+uf2_file() {
+  { printf 'UF2\n\x57\x51\x5d\x9e\x00\x20\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00'
+    printf '\x00\x00\x00\x00\x01\x00\x00\x00'"${2:-\x40\x28\xa5\xad}"
+    head -c 476 /dev/zero
+    printf '\x30\x6f\xb1\x0a'; } > "$1"
+}
+
 bump_fixture() {
   local c=companion-v9.9.10 r=repeater-v9.9.10 cfg
   api_put "repos_meshcore-dev_MeshCore_releases_tags_$c" "{\"tag_name\":\"$c\",\"assets\":[
@@ -517,7 +541,7 @@ bump_fixture() {
   api_put "repos_meshcore-dev_nRF52-Flash-Format_releases_latest" "{\"tag_name\":\"v1.1\",\"assets\":[
     $(asset FLASH_ERASE_nrf52_softdevice_v6.uf2 v1.1 nRF52-Flash-Format),
     $(asset FLASH_ERASE_nrf52_softdevice_v6.zip v1.1 nRF52-Flash-Format)]}"
-  printf 'qspi eraser' > "$T/qspi.uf2"
+  uf2_file "$T/qspi.uf2"
   web_put https://flasher.meshcore.io/firmware/Test_QSPIFlash_Format-v1.2.uf2 "$T/qspi.uf2"
   cfg='{"staticPath":"/firmware","device":[{"name":"Test QSPI","type":"nrf52","erase":"Test_QSPIFlash_Format-v1.2.zip",
     "firmware":[{"role":"companionBle","github":{"files":{"download":"Test_QSPI_companion_radio_ble.*?\\.uf2"}}}]},
@@ -799,4 +823,103 @@ bump_fixture() {
   assert_output --partial "Log out and back in"
   assert_output --partial "amrron meshcore flash"
   run -1 grep -q '^esptool' "$STUB_LOG"
+}
+
+# --- re-review round 2 (NEW-1, NEW-2, N-3) ------------------------------------------------
+
+@test "NEW-1 ports: every port of the radio's USB device is kept out, even with unrelated by-id names" {
+  source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/meshcore.sh"
+  # A dual-UART radio interface whose second port has a by-id name that does not share a base.
+  : > "$T/dev/ttyUSB1"
+  sys_tty ttyUSB1 1-1 10c4 ea60 0001 1.1
+  ln -s "$T/dev/ttyUSB1" "$T/byid/usb-Generic_Second_Port-if00-port0"
+  run mc_serial_ports
+  [ "$output" = "$LORA" ]
+  run mc flash --board "Test S3" --role companion-ble --port "$T/byid/usb-Generic_Second_Port-if00-port0"
+  [ "$status" -ne 0 ]
+  assert_output --partial "radio"
+  run -1 grep -q '^esptool' "$STUB_LOG"
+}
+
+@test "NEW-1 ports: a no-serial CH340 radio and a Heltec with the same vendor:product -> the radio is never offered or picked" {
+  source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/meshcore.sh"
+  rm -f "$T/byid"/* "$T/dev/radio-cat"
+  : > "$T/dev/ttyUSB1"; : > "$T/dev/ttyUSB2"
+  sys_tty ttyUSB1 1-3 1a86 7523            # the radio's CH340 cable (no serial number)
+  sys_tty ttyUSB2 1-4 1a86 7523            # a Heltec board with the same CH340 chip
+  # udev gave /dev/radio-cat to the wrong one; the shared by-id name points at the radio.
+  ln -s "$T/dev/ttyUSB2" "$T/dev/radio-cat"
+  ln -s "$T/dev/ttyUSB1" "$T/byid/usb-1a86_USB_Serial-if00-port0"
+  run mc_serial_ports
+  [ -z "$output" ]
+  run mc flash --board "Test S3" --role companion-usb < /dev/null
+  [ "$status" -ne 0 ]
+  run mc flash --board "Test S3" --role companion-usb --port "$T/byid/usb-1a86_USB_Serial-if00-port0"
+  [ "$status" -ne 0 ]
+  assert_output --partial "radio"
+  run -1 grep -q '^esptool' "$STUB_LOG"
+}
+
+@test "NEW-1 ports: a station port that cannot be traced to its USB device -> no port is picked by itself (non-interactive)" {
+  rm -rf "$T/sys/class/tty/ttyUSB0"
+  run mc flash --board "Test S3" --role companion-usb < /dev/null
+  [ "$status" -ne 0 ]
+  assert_output --partial "--port"
+  run -1 grep -q '^esptool' "$STUB_LOG"
+  # Naming the port is still allowed.
+  run mc flash --board "Test S3" --role companion-usb --port "$LORA" < /dev/null
+  [ "$status" -eq 0 ]
+  grep -q -- "--port $LORA write_flash" "$STUB_LOG"
+}
+
+@test "NEW-1 ports: a station port that cannot be traced -> the one free port is asked about (interactive)" {
+  export ESPTOOL_STUB_CHIP=ESP32-C3
+  rm -rf "$T/sys/class/tty/ttyUSB0"
+  run mc flash < <(printf 'C3\n\n1\ny\n')
+  [ "$status" -eq 0 ]
+  assert_output --partial "Which USB port is the MeshCore board?"
+  grep -q -- "--port $LORA write_flash" "$STUB_LOG"
+}
+
+@test "NEW-2 ESP32: after the erase, a second board that was already plugged in is never written" {
+  : > "$T/dev/ttyACM1"
+  sys_tty ttyACM1 1-5 303a 1001 F4:12:FA:00:00:02
+  ln -s "$T/dev/ttyACM1" "$T/byid/usb-Espressif_Second_Board-if00"
+  export ESPTOOL_STUB_MOVE="$LORA $T/gone"
+  run mc flash --board "Test S3" --role repeater --port "$LORA" --erase
+  [ "$status" -ne 0 ]
+  assert_output --partial "cannot be told apart"
+  run -1 grep -q 'write_flash' "$STUB_LOG"
+}
+
+@test "NEW-2 ESP32: a different chip after the erase -> stop, nothing written" {
+  export ESPTOOL_STUB_CHIP_AFTER=ESP32-C3
+  run mc flash --board "Test S3" --role repeater --port "$LORA" --erase
+  [ "$status" -ne 0 ]
+  assert_output --partial "ESP32-C3"
+  assert_output --partial "Nothing was written"
+  grep -q 'erase_flash' "$STUB_LOG"
+  run -1 grep -q 'write_flash' "$STUB_LOG"
+}
+
+@test "NEW-2 ESP32: the chip is read again after the erase, before the write" {
+  run mc flash --board "Test S3" --role repeater --port "$LORA" --erase
+  [ "$status" -eq 0 ]
+  run grep -c 'chip_id' "$STUB_LOG"
+  [ "$output" -eq 2 ]
+  a="$(grep -n 'erase_flash' "$STUB_LOG" | cut -d: -f1)"
+  b="$(grep -n 'chip_id' "$STUB_LOG" | sed -n 2p | cut -d: -f1)"
+  c="$(grep -n 'write_flash' "$STUB_LOG" | cut -d: -f1)"
+  [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]
+}
+
+@test "N-3 bump-meshcore: a web-flasher eraser that is a UF2 for another chip (RP2040) stops the bump, list unchanged" {
+  bump_fixture
+  uf2_file "$T/qspi.uf2" '\x56\xff\x8b\xe4'    # an RP2040 UF2 (family 0xE48BFF56)
+  web_put https://flasher.meshcore.io/firmware/Test_QSPIFlash_Format-v1.2.uf2 "$T/qspi.uf2"
+  cp "$XX_MC_MANIFEST" "$T/before.tsv"
+  run "$REPO_ROOT/dev/bump-meshcore" 9.9.10
+  [ "$status" -ne 0 ]
+  assert_output --partial "UF2"
+  cmp "$T/before.tsv" "$XX_MC_MANIFEST"
 }

@@ -8,8 +8,11 @@
 #
 # Safety: the radio station's serial ports are never offered or opened: /dev/radio-cat,
 # /dev/digirig, the ports in radio.conf, gpsd's DEVICES, every other port of the same USB
-# device as one of those (a dual-UART radio such as a CP2105 has two), and any port another
-# program such as rigctld has open. Only USB serial ports from /dev/serial/by-id are listed;
+# device as one of those (found in sysfs; a dual-UART radio such as a CP2105 has two), every
+# port of the same USB chip with no serial number to tell them apart, and any port another
+# program such as rigctld has open. When a station port cannot be traced to its USB device,
+# no port is picked by itself. After an ESP32 erase only the same port, or one that is new,
+# is used, and only when its chip reads the same as before. Only USB serial ports from /dev/serial/by-id are listed;
 # nothing runs with sudo; every file is checked against its pinned sha256 before an erase
 # and again right before it is written to a board.
 #
@@ -22,7 +25,9 @@
 # Test overrides: XX_MC_MANIFEST, XX_SERIAL_BYID_DIR (/dev/serial/by-id), XX_MC_RADIO_CAT
 # (/dev/radio-cat), XX_MC_DIGIRIG (/dev/digirig), XX_GPSD_DEFAULT (/etc/default/gpsd),
 # XX_MC_MEDIA_DIRS (colon-separated; /media/$USER:/run/media/$USER), XX_MC_UF2_TIMEOUT
-# (seconds to wait for a drive or a port, default 180), XX_MC_POLL (seconds, default 1).
+# (seconds to wait for a drive or a port, default 180), XX_MC_POLL (seconds, default 1),
+# XX_SYSFS_DIR (/sys), XX_MC_RETURN_WAIT (seconds the same port gets to come back after an
+# ESP32 erase, default 10).
 
 MC_ROLES="companion-ble companion-usb repeater"
 MC_FAMILIES="esp32 nrf52 rp2040 stm32"
@@ -90,7 +95,7 @@ mc_rows() {
 # mc_version: the MeshCore version the list is for ("# version: 1.19.0").
 mc_version() {
   local v
-  v="$(sed -n 's/^# version: *//p' "$(mc_manifest)" | head -n 1)" || return 1
+  v="$(sed -n 's/^# version: *//p' "$(mc_manifest)" | sed -n 1p)" || return 1
   [ -n "$v" ] || return 1
   printf '%s\n' "$v"
 }
@@ -227,45 +232,129 @@ _mc_byid_dir() { printf '%s\n' "${XX_SERIAL_BYID_DIR:-/dev/serial/by-id}"; }
 # every port of one USB device (the by-id name carries the device's serial number).
 _mc_usb_base() { printf '%s\n' "$1" | sed -E 's/-if[0-9]+(-port[0-9]+)?$//'; }
 
-# _mc_station_targets: the real device files of the station's own ports, never to be touched:
-# /dev/radio-cat, /dev/digirig, radio.conf's CAT and PTT ports, gpsd's DEVICES, and every
-# other port of the same USB device as one of those.
-_mc_station_targets() {
-  local p c v d n conf="${XX_CONFIG_DIR:-}/radio.conf" gps="${XX_GPSD_DEFAULT:-/etc/default/gpsd}"
-  local -a direct=() bases=()
+# _mc_sysfs: the sysfs root (XX_SYSFS_DIR in tests).
+_mc_sysfs() { printf '%s\n' "${XX_SYSFS_DIR:-/sys}"; }
+
+# _mc_usb_dev <device file>: the sysfs folder of the USB device a serial port belongs to
+# (/sys/class/tty/<tty>/device, then up to the folder that has idVendor). rc 1 when it
+# cannot be traced (not a USB port, or sysfs does not say).
+_mc_usb_dev() {
+  local t n d root
+  root="$(readlink -f -- "$(_mc_sysfs)")" || return 1
+  t="$(readlink -f -- "$1" 2>/dev/null)" || return 1
+  n="${t##*/}"
+  [ -n "$n" ] && [ -e "$root/class/tty/$n/device" ] || return 1
+  d="$(readlink -f -- "$root/class/tty/$n/device")" || return 1
+  while [ -n "$d" ] && [ "$d" != / ] && [ "$d" != "$root" ]; do
+    if [ -f "$d/idVendor" ]; then printf '%s\n' "$d"; return 0; fi
+    d="${d%/*}"
+  done
+  return 1
+}
+
+# _mc_usb_id <USB device folder>: vendor:product:serial (serial empty when the chip has none).
+_mc_usb_id() {
+  local v p s
+  v="$(cat -- "$1/idVendor" 2>/dev/null)" || v=""
+  p="$(cat -- "$1/idProduct" 2>/dev/null)" || p=""
+  s="$(cat -- "$1/serial" 2>/dev/null)" || s=""
+  printf '%s:%s:%s\n' "$v" "$p" "$s"
+}
+
+# _mc_station_direct: the real device files /dev/radio-cat, /dev/digirig, radio.conf's CAT
+# and PTT ports, and gpsd's DEVICES point at (those that exist).
+_mc_station_direct() {
+  local p c v conf="${XX_CONFIG_DIR:-}/radio.conf" gps="${XX_GPSD_DEFAULT:-/etc/default/gpsd}"
   for p in "${XX_MC_RADIO_CAT:-/dev/radio-cat}" "${XX_MC_DIGIRIG:-/dev/digirig}"; do
-    if [ -e "$p" ]; then direct+=("$(readlink -f -- "$p")"); fi
+    if [ -e "$p" ]; then readlink -f -- "$p"; fi
   done
   if [ -f "$conf" ]; then
     for c in XX_CAT_DEV XX_PTT_DEV; do
       p="$(sed -n "s/^$c=//p" "$conf" | tail -n 1)"
       p="${p#\"}"; p="${p%\"}"; p="${p#\'}"; p="${p%\'}"
-      case "$p" in /*) if [ -e "$p" ]; then direct+=("$(readlink -f -- "$p")"); fi ;; esac
+      case "$p" in /*) if [ -e "$p" ]; then readlink -f -- "$p"; fi ;; esac
     done
   fi
   if [ -f "$gps" ]; then
     v="$(sed -n 's/^DEVICES=//p' "$gps" | tail -n 1)"
     v="${v#\"}"; v="${v%\"}"
     for p in $v; do
-      case "$p" in /*) if [ -e "$p" ]; then direct+=("$(readlink -f -- "$p")"); fi ;; esac
+      case "$p" in /*) if [ -e "$p" ]; then readlink -f -- "$p"; fi ;; esac
     done
   fi
-  [ "${#direct[@]}" -gt 0 ] || return 0
-  printf '%s\n' "${direct[@]}"
+}
+
+# _mc_station_usb: one line per station port: "<USB device folder><TAB>vendor:product:serial",
+# or "?<TAB><device file>" when that port cannot be traced to a USB device.
+_mc_station_usb() {
+  local t u
+  while IFS= read -r t; do
+    [ -n "$t" ] || continue
+    if u="$(_mc_usb_dev "$t")"; then
+      printf '%s\t%s\n' "$u" "$(_mc_usb_id "$u")"
+    else
+      printf '?\t%s\n' "$t"
+    fi
+  done <<< "$(_mc_station_direct)"
+}
+
+# _mc_same_station <USB device folder> <station lines>: rc 0 when that USB device is one of
+# the station's, or cannot be told apart from one: the same vendor:product where either has
+# no serial number, or both have the same one (cheap clones all report 0001).
+_mc_same_station() {
+  local u="$1" id dev sid vp
+  id="$(_mc_usb_id "$u")"
+  vp="${id%:*}"
+  while IFS=$'\t' read -r dev sid; do
+    if [ -z "$dev" ] || [ "$dev" = "?" ]; then continue; fi
+    [ "$dev" != "$u" ] || return 0
+    [ "${sid%:*}" = "$vp" ] || continue
+    if [ -z "${sid##*:}" ] || [ -z "${id##*:}" ] || [ "${sid##*:}" = "${id##*:}" ]; then return 0; fi
+  done <<< "$2"
+  return 1
+}
+
+# _mc_station_targets: the real device files of the station's own ports, never to be touched:
+# the ports above, every port of the same USB device as one of those (by sysfs, and by the
+# by-id name's serial), and every port that cannot be told apart from one (see _mc_same_station).
+_mc_station_targets() {
+  local p t u n d direct station
+  local -a bases=()
+  direct="$(_mc_station_direct)"
+  [ -n "$direct" ] || return 0
+  printf '%s\n' "$direct"
+  station="$(_mc_station_usb)"
   d="$(_mc_byid_dir)"
   [ -d "$d" ] || return 0
   for p in "$d"/*; do
     [ -e "$p" ] || continue
-    if printf '%s\n' "${direct[@]}" | grep -qxF -- "$(readlink -f -- "$p")"; then
-      bases+=("$(_mc_usb_base "${p##*/}")")
-    fi
+    if has_line "$(readlink -f -- "$p")" "$direct"; then bases+=("$(_mc_usb_base "${p##*/}")"); fi
   done
-  [ "${#bases[@]}" -gt 0 ] || return 0
   for p in "$d"/*; do
     [ -e "$p" ] || continue
+    t="$(readlink -f -- "$p")" || continue
     n="$(_mc_usb_base "${p##*/}")"
-    if printf '%s\n' "${bases[@]}" | grep -qxF -- "$n"; then readlink -f -- "$p"; fi
+    if [ "${#bases[@]}" -gt 0 ] && has_line "$n" "$(printf '%s\n' "${bases[@]}")"; then
+      printf '%s\n' "$t"
+    elif u="$(_mc_usb_dev "$t")" && _mc_same_station "$u" "$station"; then
+      printf '%s\n' "$t"
+    fi
   done
+}
+
+# mc_ports_unsure: rc 0 when the station's ports cannot all be told apart from a board's: a
+# station port, or a port that would be offered, cannot be traced to its USB device. Then no
+# port is picked by itself (the user picks one, or names it with --port).
+mc_ports_unsure() {
+  local station p
+  station="$(_mc_station_usb)"
+  [ -n "$station" ] || return 1
+  has_line_prefix "?"$'\t' "$station" && return 0
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    _mc_usb_dev "$p" >/dev/null || return 0
+  done <<< "$(mc_serial_ports)"
+  return 1
 }
 
 # _mc_port_busy <device>: rc 0 when some program has it open (rigctld, a terminal, a modem
@@ -285,8 +374,8 @@ mc_serial_ports() {
   for p in "$d"/*; do
     [ -e "$p" ] || continue
     t="$(readlink -f -- "$p")" || continue
-    if [ -n "$radio" ] && grep -qxF -- "$t" <<< "$radio"; then
-      log_info "Not offering $p: it belongs to the radio station (radio, interface or GPS)."
+    if [ -n "$radio" ] && has_line "$t" "$radio"; then
+      log_info "Not offering $p: it belongs to the radio station (radio, interface or GPS), or is the same kind of USB adapter with nothing to tell them apart."
       continue
     fi
     if _mc_port_busy "$t"; then
@@ -302,8 +391,8 @@ mc_port_check() {
   local t p radio
   t="$(readlink -f -- "$1" 2>/dev/null)" || t=""
   radio="$(_mc_station_targets)" || radio=""
-  if [ -n "$t" ] && [ -n "$radio" ] && grep -qxF -- "$t" <<< "$radio"; then
-    mc_fail "$1 belongs to your radio station (the radio's control or keying port, its interface, or the GPS). It is never used for flashing." "Plug the MeshCore board in with its own USB cable and pick its port (see: ls -l $(_mc_byid_dir))."
+  if [ -n "$t" ] && [ -n "$radio" ] && has_line "$t" "$radio"; then
+    mc_fail "$1 belongs to your radio station (the radio's control or keying port, its interface, or the GPS), or uses the same USB chip as one of those with nothing to tell them apart. It is never used for flashing." "Plug the MeshCore board in with its own USB cable and pick its port (see: ls -l $(_mc_byid_dir)). If the board uses the same USB chip as your radio's cable, unplug the radio's cable while you flash."
     return 1
   fi
   while IFS= read -r p; do
@@ -385,7 +474,7 @@ mc_esp_detect() {
   fi
   line="$(printf '%s\n' "$out" | sed -n 's/^Detecting chip type\.\.\. *//p' | grep -E '^ESP32' | tail -n 1)" || line=""
   if [ -z "$line" ]; then
-    line="$(printf '%s\n' "$out" | sed -n 's/^Chip is \(ESP32[^ ]*\).*/\1/p' | head -n 1)" || line=""
+    line="$(printf '%s\n' "$out" | sed -n 's/^Chip is \(ESP32[^ ]*\).*/\1/p' | sed -n 1p)" || line=""
     [[ "$line" =~ ^ESP32-[A-Z][0-9]$ ]] || { [ -z "$line" ] || line=ESP32; }
   fi
   if [ -z "$line" ]; then
@@ -396,32 +485,47 @@ mc_esp_detect() {
   printf '%s\n' "${line//-/}"
 }
 
-# _mc_port_after_erase <port>: the board's port after an erase. Boards with native USB
-# (ESP32-S3/C3) can come back under another /dev/serial/by-id name; then the single free
-# port that appears is used. Prints the port.
+# _mc_port_after_erase <port> <ports before the erase>: the board's port after an erase.
+# Boards with native USB (ESP32-S3/C3) reset and can come back under another
+# /dev/serial/by-id name. Only the same port coming back (waited for XX_MC_RETURN_WAIT
+# seconds, default 10, before anything else is looked at) or a single port that was NOT
+# there before the erase is accepted: a board that was already plugged in is never taken.
 _mc_port_after_erase() {
-  local timeout="${XX_MC_UF2_TIMEOUT:-180}" poll="${XX_MC_POLL:-1}" end list n
-  if [ -e "$1" ]; then printf '%s\n' "$1"; return 0; fi
+  local port="$1" before="$2" timeout="${XX_MC_UF2_TIMEOUT:-180}" poll="${XX_MC_POLL:-1}"
+  local back="${XX_MC_RETURN_WAIT:-10}" end p list n tries i=0
+  tries="$(awk -v b="$back" -v p="$poll" 'BEGIN { t = (p > 0) ? int(b / p + 0.999) : 1; print (t < 1) ? 1 : t }')"
+  while [ "$i" -lt "$tries" ]; do
+    if [ -e "$port" ]; then printf '%s\n' "$port"; return 0; fi
+    i=$((i + 1))
+    sleep "$poll"
+  done
   end=$((SECONDS + timeout))
   while :; do
-    list="$(mc_serial_ports)"
+    if [ -e "$port" ]; then printf '%s\n' "$port"; return 0; fi
+    list=""
+    while IFS= read -r p; do
+      [ -n "$p" ] || continue
+      has_line "$p" "$before" || list="$list$p"$'\n'
+    done <<< "$(mc_serial_ports)"
+    list="${list%$'\n'}"
     n=0; [ -z "$list" ] || n="$(grep -c . <<< "$list")"
     if [ "$n" -eq 1 ]; then
-      ui_note "The board came back as $list after the erase; using that." >&2
+      ui_note "The board came back as $list after the erase; checking it is the same board." >&2
       printf '%s\n' "$list"
       return 0
     fi
     if [ "$n" -gt 1 ] || [ "$SECONDS" -ge "$end" ]; then
-      mc_fail "The board was erased, but its port $1 is gone and its new port cannot be told apart." "Run this again without --erase and pick the board's port (--port <path>; see: ls -l $(_mc_byid_dir))."
+      mc_fail "The board was erased, but its port $port is gone and its new port cannot be told apart from the others. Nothing was written." "Unplug the other USB serial devices, then run this again without --erase and pick the board's port (--port <path>; see: ls -l $(_mc_byid_dir))."
       return 1
     fi
     sleep "$poll"
   done
 }
 
-# mc_flash_esp32 <port> <file> <sha256> <erase 0|1>: check the chip, then (erase and) write.
+# mc_flash_esp32 <port> <file> <sha256> <erase 0|1>: check the chip, then (erase, find the
+# board again and check its chip again, and) write.
 mc_flash_esp32() {
-  local port="$1" file="$2" sha="$3" erase="$4" tool want got
+  local port="$1" file="$2" sha="$3" erase="$4" tool want got before
   tool="$(mc_esptool)" || return 1
   if ! want="$(mc_esp_image_chip "$file")"; then
     mc_fail "${file##*/} is not a full ESP32 image, so it was not written." "Run '$XX_PREFIX update'; if it repeats, report it."
@@ -435,11 +539,17 @@ mc_flash_esp32() {
   fi
   if [ "$erase" = 1 ]; then
     mc_verify "$file" "$sha" || return 1
+    before="$(mc_serial_ports)"
     ui_spin "Erasing the whole board (about 30 seconds)" run_logged "$tool" --chip "$want" --port "$port" erase_flash || {
       mc_fail "Erasing the board failed." "Unplug the board, plug it back in, and run this again. The details are in the log ($XX_PREFIX log)."
       return 1
     }
-    port="$(_mc_port_after_erase "$port")" || return 1
+    port="$(_mc_port_after_erase "$port" "$before")" || return 1
+    got="$(mc_esp_detect "$port")" || return 1
+    if [ "$got" != "$want" ]; then
+      mc_fail "After the erase, the board on $port reports an $(mc_chip_label "$got") chip, not the $(mc_chip_label "$want") it had before, so it may be a different board. Nothing was written." "Unplug the other boards, then run this again without --erase and pick the board's port (--port <path>)."
+      return 1
+    fi
   fi
   mc_verify "$file" "$sha" || return 1
   ui_spin "Writing MeshCore to the board (about a minute; do not unplug it)" \
@@ -519,8 +629,8 @@ mc_uf2_wait_gone() {
 mc_uf2_check() {
   local id model ok=0
   [ -f "$1/INFO_UF2.TXT" ] || { mc_fail "$1 is not a UF2 bootloader drive (it has no INFO_UF2.TXT)." "$(_mc_uf2_tip "$2")"; return 1; }
-  id="$(sed -n 's/^Board-ID: *//p' "$1/INFO_UF2.TXT" | head -n 1 | tr -d '\r')" || id=""
-  model="$(sed -n 's/^Model: *//p' "$1/INFO_UF2.TXT" | head -n 1 | tr -d '\r')" || model=""
+  id="$(sed -n 's/^Board-ID: *//p' "$1/INFO_UF2.TXT" | sed -n 1p | tr -d '\r')" || id=""
+  model="$(sed -n 's/^Model: *//p' "$1/INFO_UF2.TXT" | sed -n 1p | tr -d '\r')" || model=""
   if [ -z "$id" ]; then
     ui_note "The drive $1 does not say which board it is${model:+ (Model: $model)}; carrying on."
     return 0
