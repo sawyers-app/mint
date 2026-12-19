@@ -88,11 +88,9 @@ _android_pick_model() {
 
 _step_prep() {
   ui_header "Step 1 of 12: Get ready"
-  local missing="" p
+  local missing=""
   command -v adb >/dev/null 2>&1 || missing+="adb "
-  # shellcheck disable=SC2016  # ${db:Status-Abbrev} is dpkg-query's own format, not a shell variable
-  p="$(dpkg-query -W -f='${db:Status-Abbrev}' android-sdk-platform-tools-common 2>/dev/null)" || p=""
-  case "$p" in ii*) ;; *) missing+="android-sdk-platform-tools-common " ;; esac
+  pkg_installed android-sdk-platform-tools-common || missing+="android-sdk-platform-tools-common "
   command -v qrencode >/dev/null 2>&1 || missing+="qrencode "
   if [ -n "$missing" ]; then
     ui_note "Missing on this computer: $missing"

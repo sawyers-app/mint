@@ -69,7 +69,7 @@ _pat_jq() {
 
 # _pat_restart: a running amrron-pat service is restarted so it loads the change.
 _pat_restart() {
-  if [ -e "$(modes_unit_dir)/amrron-pat.service" ]; then
+  if [ -e "$(user_unit_dir)/amrron-pat.service" ]; then
     if systemctl --user try-restart amrron-pat.service >/dev/null 2>&1; then
       ui_ok "Restarted Pat so it uses the change."
     else

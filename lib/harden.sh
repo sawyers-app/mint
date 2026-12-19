@@ -6,17 +6,11 @@
 # Needs lib/core.sh, lib/ui.sh, lib/journal.sh, and xx_paths_init + log_init.
 # Test/path overrides: XX_HARDEN_NM_DIR, XX_HARDEN_F2B_DIR, XX_HARDEN_SSHD_DIR, XX_UFW_DEFAULTS, XX_LYNIS_REPORT.
 
-_harden_pkg_installed() {
-  local st
-  st="$(dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null)" || return 1
-  case "$st" in ii*) return 0 ;; *) return 1 ;; esac
-}
-
-_harden_ssh_installed() { _harden_pkg_installed openssh-server; }
+_harden_ssh_installed() { pkg_installed openssh-server; }
 
 # _harden_ensure_pkg <pkg>: install through the journal if missing (undo removes it).
 _harden_ensure_pkg() {
-  _harden_pkg_installed "$1" && return 0
+  pkg_installed "$1" && return 0
   ui_note "Installing $1 first (it is not on this computer yet)."
   journal_cmd harden "sudo apt-get install -y $1" "sudo apt-get remove -y $1"
 }
@@ -125,7 +119,7 @@ harden_fw_fix() { printf "Fix: turn on the firewall with '%s harden' (choose the
 # harden_fw_active: rc 0 when ufw is installed and switched on (asks ufw itself, via sudo).
 harden_fw_active() {
   local st
-  _harden_pkg_installed ufw || return 1
+  pkg_installed ufw || return 1
   st="$(_harden_ufwq status)" || return 1
   case "$st" in *"Status: active"*) return 0 ;; *) return 1 ;; esac
 }
@@ -134,7 +128,7 @@ harden_fw_active() {
 # incoming connections by default (deny or reject); rc 1 otherwise (or if ufw can't be read).
 _harden_fw_verbose() {
   local out def
-  _harden_pkg_installed ufw || return 1
+  pkg_installed ufw || return 1
   out="$(_harden_ufwq status verbose)" || return 1
   case "$out" in *"Status: active"*) ;; *) return 1 ;; esac
   def="$(printf '%s\n' "$out" | sed -n 's/^Default: //p')"

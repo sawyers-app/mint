@@ -855,7 +855,7 @@ _apps_venv() {
   _m_apt_ensure python3-venv || return 1
   mkdir -p "$(dirname "$venv")" || { method_fail disk_full "Could not create $(dirname "$venv"). Check free disk space and retry."; return 1; }
   run_logged python3 -m venv --clear "$@" "$venv" \
-    || { method_fail dependency "Could not create a Python environment for $(_m_name "$id"). Run 'sudo apt install python3-venv' and retry; details are in the log (latest.log)."; return 1; }
+    || { method_fail dependency "Could not create a Python environment for $(cat_name "$id"). Run 'sudo apt install python3-venv' and retry; details are in the log (latest.log)."; return 1; }
 }
 
 # _apps_pip_locked <id>: install exactly the hash-locked libraries in
@@ -866,12 +866,12 @@ _apps_pip_locked() {
   venv="$(_apps_data_dir)/venvs/$id"
   lock="$XX_REPO_DIR/requirements/$id.txt"
   if [ ! -s "$lock" ]; then
-    method_fail unsupported "The library list $lock is missing, so $(_m_name "$id") was not installed. Re-run the installer to restore it."
+    method_fail unsupported "The library list $lock is missing, so $(cat_name "$id") was not installed. Re-run the installer to restore it."
     return 1
   fi
   run_logged "$venv/bin/python" -m pip install --disable-pip-version-check \
     --require-hashes --only-binary=:all: --no-deps -r "$lock" \
-    || { method_fail network "Could not download the Python libraries $(_m_name "$id") needs, or one did not match its checksum. Check your internet connection and retry; details are in the log (latest.log)."; return 1; }
+    || { method_fail network "Could not download the Python libraries $(cat_name "$id") needs, or one did not match its checksum. Check your internet connection and retry; details are in the log (latest.log)."; return 1; }
 }
 
 # _apps_copy_keep <src> <dest> <names to keep...>: copy a folder over dest, but
@@ -928,26 +928,14 @@ _apps_install_bin() {
     || { method_fail dependency "Could not install $name into $(_apps_tgt)/bin. Check that sudo works ('sudo -v') and retry."; return 1; }
 }
 
-# _apps_unit_dir: where systemd user units go (the same folder the modes use).
-_apps_unit_dir() { printf '%s\n' "${XX_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}"; }
-
 # _apps_units_write <unit>...: render config/templates/systemd/<unit>.tmpl into the user
 # unit folder (the caller sets the template's {{XX_...}} values first).
 _apps_units_write() {
   local u
   for u in "$@"; do
-    template_render "$(_tpl_dir)/systemd/$u.tmpl" "$(_apps_unit_dir)/$u" \
-      || { method_fail unknown "Could not write the service file $(_apps_unit_dir)/$u. Read the message above, check free disk space, and retry."; return 1; }
+    template_render "$(_tpl_dir)/systemd/$u.tmpl" "$(user_unit_dir)/$u" \
+      || { method_fail unknown "Could not write the service file $(user_unit_dir)/$u. Read the message above, check free disk space, and retry."; return 1; }
   done
-}
-
-# _apps_session_ok: 0 when a systemd user manager answers (a desktop login, not sudo/ssh).
-_apps_session_ok() {
-  local out
-  [ -n "${XDG_RUNTIME_DIR:-}" ] || return 1
-  if out="$(systemctl --user is-system-running 2>&1)"; then return 0; fi
-  case "$out" in degraded|starting|initializing) return 0 ;; esac
-  return 1
 }
 
 # _apps_units_enable <unit>...: switch user units on now and at every login. Without a
@@ -955,7 +943,7 @@ _apps_session_ok() {
 # to switch them on; that never fails the app.
 _apps_units_enable() {
   local how="systemctl --user enable --now $*"
-  if _apps_session_ok && run_logged systemctl --user daemon-reload && run_logged systemctl --user enable --now "$@"; then
+  if user_session_ok && run_logged systemctl --user daemon-reload && run_logged systemctl --user enable --now "$@"; then
     return 0
   fi
   log_warn "Could not switch on $* now."
@@ -965,15 +953,15 @@ _apps_units_enable() {
 # _apps_units_remove <unit>...: switch our user units off and delete their files.
 _apps_units_remove() {
   local u dir
-  dir="$(_apps_unit_dir)"
+  dir="$(user_unit_dir)"
   for u in "$@"; do
     [ -e "$dir/$u" ] || continue
-    if _apps_session_ok; then
+    if user_session_ok; then
       run_logged systemctl --user disable --now "$u" || log_warn "Could not switch off $u; it stops at your next login."
     fi
     rm -f "$dir/$u" || { method_fail unknown "Could not delete $dir/$u. Delete it by hand."; return 1; }
   done
-  if _apps_session_ok; then run_logged systemctl --user daemon-reload || log_warn "systemctl --user daemon-reload failed; it is redone at your next login."; fi
+  if user_session_ok; then run_logged systemctl --user daemon-reload || log_warn "systemctl --user daemon-reload failed; it is redone at your next login."; fi
   return 0
 }
 
@@ -1279,7 +1267,7 @@ _apps_arim_install() {
   m_tarball_install "$id" || return 1
   _m_tarball_paths "$id" || return 1
   if ! mkdir -p "$home"; then
-    method_fail unknown "Could not create $home for $(_m_name "$id")'s settings and messages. Check free disk space and retry."
+    method_fail unknown "Could not create $home for $(cat_name "$id")'s settings and messages. Check free disk space and retry."
     return 1
   fi
   for item in "$id.ini" in.mbox out.mbox sent.mbox files arim-themes; do
@@ -1315,7 +1303,7 @@ _apps_arim_check() {
 _apps_arim_remove() {
   m_tarball_remove "$1" || return 1
   rm -f "$HOME/.local/share/applications/$1.desktop"
-  [ ! -d "$HOME/$1" ] || ui_note "Removed $(_m_name "$1"), but kept $HOME/$1: it holds your messages, files and $1.ini. Delete it yourself if you don't need it."
+  [ ! -d "$HOME/$1" ] || ui_note "Removed $(cat_name "$1"), but kept $HOME/$1: it holds your messages, files and $1.ini. Delete it yourself if you don't need it."
 }
 
 # === QtTermTCP ===
@@ -1379,7 +1367,7 @@ ragtime::install() {
   _m_fetch ragtime || return 1
   _m_apt_ensure unzip libfuse2t64 || return 1
   _m_appimage_paths ragtime || return 1
-  name="$(_m_name ragtime)" || return 1
+  name="$(cat_name ragtime)"
   desc="$(cat_get ragtime desc)" || return 1
   tmp="$(mktemp -d "$XX_CACHE_DIR/ragtime.XXXXXX")" || { method_fail disk_full "Could not create a temporary folder in $XX_CACHE_DIR. Check free disk space."; return 1; }
   if ! run_logged unzip -q "$_M_FILE" -d "$tmp"; then
@@ -1434,7 +1422,7 @@ yaac::install() {
 
 yaac::check() {
   [ -x "$(_apps_launcher_path yaac)" ] && [ -f "$(_apps_data_dir)/apps/yaac/YAAC.jar" ] \
-    && _m_pkg_installed default-jre
+    && pkg_installed default-jre
 }
 
 yaac::remove() {
@@ -1462,7 +1450,7 @@ _chirp_forget_apt() {
     fi
     [ -s "$f" ] || rm -f "$f"
     _CHIRP_HAD_APT=1
-    if _m_pkg_installed chirp; then
+    if pkg_installed chirp; then
       ui_note "CHIRP now comes from Flathub (the newest version). The older Linux Mint CHIRP this installer added earlier is still installed, so you may see CHIRP twice in the menu. Remove the old one with: sudo apt remove chirp"
     fi
   fi
@@ -1596,7 +1584,7 @@ reticulum_write_config() {
 reticulum::configure() {
   local dir
   reticulum_write_config || return 1
-  dir="$(_apps_unit_dir)"
+  dir="$(user_unit_dir)"
   if [ -e "$dir/rnsd.service" ] || [ -e /etc/systemd/system/rnsd.service ]; then
     ui_note "Reticulum: an rnsd.service from another setup script already runs rnsd, so it was left as it is and amrron-rnsd was not added."
     return 0
@@ -1656,7 +1644,7 @@ reticulum_set_amrronnet() {
       return 1
     fi
     ui_ok "Added AmRRONNet to $(_rns_cfg)."
-    if _apps_session_ok && [ -e "$(_apps_unit_dir)/amrron-rnsd.service" ]; then
+    if user_session_ok && [ -e "$(user_unit_dir)/amrron-rnsd.service" ]; then
       run_logged systemctl --user try-restart amrron-rnsd.service \
         || ui_note "Restart Reticulum to use it: systemctl --user restart amrron-rnsd"
     fi
@@ -1783,8 +1771,9 @@ conky::remove() {
 # amrron-amcon.timer user unit. Problems are warnings: the panel works without it
 # (the AmCON row then says how old its value is).
 _apps_amcon_timer() {
-  local dir="${XX_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}" out
+  local dir out
   local svc="amrron-amcon.service" tmr="amrron-amcon.timer"
+  dir="$(user_unit_dir)"
   if [ "$1" = on ]; then
     # shellcheck disable=SC2034  # read by template_render (indirect expansion)
     AMCON_FETCH="$XX_REPO_DIR/config/conky/amrron-amcon-fetch.sh"
@@ -1894,7 +1883,7 @@ protonmail::install() {
   _m_pkgs_record protonmail "${_M_NEW[@]}"
 }
 
-protonmail::check() { _m_pkg_installed proton-mail; }
+protonmail::check() { pkg_installed proton-mail; }
 protonmail::remove() { _m_apt_remove_ours protonmail proton-mail; }
 
 # === VeraCrypt ===

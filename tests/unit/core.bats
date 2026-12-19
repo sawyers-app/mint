@@ -146,3 +146,29 @@ fake_os() {
   [ -e "$XX_LOG_DIR/20200101-000002.log" ]
   [ -e "$XX_LOG_FILE" ]
 }
+
+@test "pkg_installed: true only for a package dpkg lists as ii" {
+  export DPKG_STUB_INSTALLED="ufw"
+  pkg_installed ufw
+  run pkg_installed openssh-server
+  [ "$status" -eq 1 ]
+}
+
+@test "user_unit_dir: XX_UNIT_DIR, else XDG_CONFIG_HOME/systemd/user" {
+  run -0 user_unit_dir
+  assert_output "$XDG_CONFIG_HOME/systemd/user"
+  XX_UNIT_DIR=/x/units run -0 user_unit_dir
+  assert_output "/x/units"
+}
+
+@test "user_session_ok: needs XDG_RUNTIME_DIR and a user manager (degraded counts), says nothing" {
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR"
+  run -0 user_session_ok
+  assert_output ""
+  SYSTEMCTL_STUB_SYSRUN_RC=1 run -1 user_session_ok
+  assert_output ""
+  printf '#!/bin/sh\necho degraded; exit 1\n' > "$BATS_TEST_TMPDIR/systemctl"; chmod +x "$BATS_TEST_TMPDIR/systemctl"
+  PATH="$BATS_TEST_TMPDIR:$PATH" run -0 user_session_ok
+  unset XDG_RUNTIME_DIR
+  run -1 user_session_ok
+}

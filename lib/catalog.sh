@@ -127,6 +127,14 @@ cat_get() {
   printf '%s\n' "${val//\{ver\}/$ver}"
 }
 
+# cat_name <id>: the display name, falling back to the id (also for an id not in the
+# catalog, where cat_get's error still goes to stderr). Always returns 0.
+cat_name() {
+  local n
+  n="$(cat_get "$1" name)" || n=""
+  printf '%s\n' "${n:-$1}"
+}
+
 # cat_ids_where <field> <value>: ids whose raw field equals value.
 cat_ids_where() {
   local id

@@ -49,21 +49,12 @@ _m_fail_finish() { # <what> <id> <rc>
 
 # --- helpers --------------------------------------------------------------
 
-_m_name() { local n; n="$(cat_get "$1" name)" || return 1; printf '%s\n' "${n:-$1}"; }
-
 _m_opt_dir() { printf '%s\n' "${XX_OPT_DIR:-/opt}"; }
-
-# _m_pkg_installed <pkg>: 0 when dpkg reports it as installed (ii).
-_m_pkg_installed() {
-  local out
-  out="$(dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null)" || return 1
-  [ "${out%% *}" = ii ]
-}
 
 _m_all_installed() {
   local p
   for p in "$@"; do
-    _m_pkg_installed "$p" || return 1
+    pkg_installed "$p" || return 1
   done
 }
 
@@ -142,7 +133,7 @@ _m_apt_install() {
 _m_apt_ensure() {
   local p missing=()
   for p in "$@"; do
-    _m_pkg_installed "$p" || missing+=("$p")
+    pkg_installed "$p" || missing+=("$p")
   done
   [ "${#missing[@]}" -eq 0 ] || _m_apt_install "${missing[@]}"
 }
@@ -160,7 +151,7 @@ _m_missing_pkgs() {
   local p
   _M_NEW=()
   for p in "$@"; do
-    _m_pkg_installed "$p" || _M_NEW+=("$p")
+    pkg_installed "$p" || _M_NEW+=("$p")
   done
 }
 
@@ -191,7 +182,7 @@ _m_apt_remove_ours() {
   local id="$1" f name p sim extra bases=" "
   local -a ours=() gone=() kept=()
   shift
-  name="$(_m_name "$id")" || return 1
+  name="$(cat_name "$id")"
   f="$(_m_pkgs_file "$id")"
   if [ -s "$f" ] && ! mapfile -t ours < "$f"; then
     method_fail unknown "Could not read $f, so nothing was removed. Check its permissions and retry."
@@ -209,7 +200,7 @@ _m_apt_remove_ours() {
       method_fail unsupported "The list of packages added for $name ($f) has an unsafe entry ('$p'), so nothing was removed. Delete that file and remove $name with Software Manager."
       return 1
     fi
-    if _m_pkg_installed "$p"; then
+    if pkg_installed "$p"; then
       gone+=("$p")
       bases+="${p%%:*} "
     fi
@@ -254,7 +245,7 @@ _m_fetch() {
   local id="$1" url sha rc=0 class name
   url="$(cat_get "$id" url)" || return 1
   sha="$(cat_get "$id" sha256)" || return 1
-  name="$(_m_name "$id")" || return 1
+  name="$(cat_name "$id")"
   _M_FILE=""
   _M_FILE="$(dl_fetch "$url" "$sha")" || rc=$?
   if [ "$rc" -ne 0 ]; then
@@ -472,7 +463,7 @@ _m_key_primary_fprs() {
 m_apt_repo_install() {
   local id="$1" url fpr src keyfile fprs nfpr workdir keyring sources_file content rc=0 pkgs name line gh
   local re='^[0-9A-F]{40}$'
-  name="$(_m_name "$id")" || return 1
+  name="$(cat_name "$id")"
   url="$(cat_get "$id" key_url)" || return 1
   fpr="$(cat_get "$id" key_fpr)" || return 1
   src="$(cat_get "$id" sources)" || return 1
@@ -543,7 +534,7 @@ m_apt_repo_remove() {
   m_apt_remove "$1" || return 1
   if ! { journal_file_uninstall install "$apt/sources.list.d/$1.sources" \
       && journal_file_uninstall install "$apt/keyrings/$1.gpg"; }; then
-    method_fail unknown "$(_m_name "$1") was removed, but its software source in $apt could not be. Check that sudo works ('sudo -v') and retry."
+    method_fail unknown "$(cat_name "$1") was removed, but its software source in $apt could not be. Check that sudo works ('sudo -v') and retry."
     return 1
   fi
   # The removed source's package list is still cached: refresh it on the next install.
@@ -565,9 +556,9 @@ m_flatpak_install() {
   before="$(_m_log_size)"
   if ! run_logged flatpak install --user -y --noninteractive flathub "$pkg"; then
     if _m_is_net_error "$(_m_log_since "$before")"; then
-      method_fail network "Flatpak could not download $(_m_name "$id"). $_M_NET_FIX"
+      method_fail network "Flatpak could not download $(cat_name "$id"). $_M_NET_FIX"
     else
-      method_fail dependency "Flatpak could not install $(_m_name "$id"). Retry; details are in the log (latest.log)."
+      method_fail dependency "Flatpak could not install $(cat_name "$id"). Retry; details are in the log (latest.log)."
     fi
     return 1
   fi
@@ -586,11 +577,11 @@ m_flatpak_remove() {
   pkg="$(_m_pkgs "$1" flatpak)" || return 1
   f="$(_m_pkgs_file "$1")"
   if [ ! -s "$f" ] || ! grep -qxF -- "$pkg" "$f"; then
-    ui_note "$(_m_name "$1"): $pkg — this was already on your system, so it was left alone."
+    ui_note "$(cat_name "$1"): $pkg — this was already on your system, so it was left alone."
     return 0
   fi
   run_logged flatpak uninstall --user -y --noninteractive "$pkg" \
-    || { method_fail dependency "Flatpak could not remove $(_m_name "$1"). Retry, or run 'flatpak uninstall --user $pkg'."; return 1; }
+    || { method_fail dependency "Flatpak could not remove $(cat_name "$1"). Retry, or run 'flatpak uninstall --user $pkg'."; return 1; }
   rm -f "$f" || log_warn "Could not delete $f; it is only a list and can be deleted by hand."
 }
 
@@ -616,7 +607,7 @@ _m_desktop_quote() {
 
 _m_appimage_paths() { # <id>: sets _M_APPIMAGE and _M_DESKTOP
   local name
-  name="$(_m_name "$1")" || return 1
+  name="$(cat_name "$1")"
   name="${name// /}"
   name="${name//\//}"
   _M_APPIMAGE="$HOME/Applications/$name.AppImage"
@@ -628,7 +619,7 @@ m_appimage_install() {
   _m_fetch "$id" || return 1
   _m_apt_ensure libfuse2t64 || return 1
   _m_appimage_paths "$id" || return 1
-  name="$(_m_name "$id")" || return 1
+  name="$(cat_name "$id")"
   desc="$(cat_get "$id" desc)" || return 1
   if ! { mkdir -p "$HOME/Applications" "$HOME/.local/share/applications" \
       && cp -f "$_M_FILE" "$_M_APPIMAGE" \
@@ -670,12 +661,12 @@ m_tarball_install() {
   _m_tarball_paths "$id" || return 1
   bin="$(cat_get "$id" bin)" || return 1
   if ! { mkdir -p "$HOME/.local/opt" "$HOME/.local/bin" && _m_extract "$_M_FILE" "$_M_TDIR"; }; then
-    method_fail unknown "Could not unpack $(_m_name "$id") into $_M_TDIR. Check free disk space and retry."
+    method_fail unknown "Could not unpack $(cat_name "$id") into $_M_TDIR. Check free disk space and retry."
     return 1
   fi
   [ -n "$bin" ] || return 0
   target="$(_m_find_bin "$_M_TDIR" "$bin")" \
-    || { method_fail dependency "Unpacked $(_m_name "$id") but could not find the program '$bin' inside it. Report this."; return 1; }
+    || { method_fail dependency "Unpacked $(cat_name "$id") but could not find the program '$bin' inside it. Report this."; return 1; }
   if ! { chmod +x "$target" && ln -sfn "$target" "$_M_TLINK"; }; then
     method_fail unknown "Could not link $bin into $HOME/.local/bin. Check permissions and retry."
     return 1
@@ -705,9 +696,9 @@ m_pipx_install() {
   before="$(_m_log_size)"
   if ! run_logged pipx install "$pkg==$ver"; then
     if _m_is_net_error "$(_m_log_since "$before")"; then
-      method_fail network "pipx could not download $(_m_name "$id"). $_M_NET_FIX"
+      method_fail network "pipx could not download $(cat_name "$id"). $_M_NET_FIX"
     else
-      method_fail dependency "pipx could not install $(_m_name "$id"). Retry; details are in the log (latest.log)."
+      method_fail dependency "pipx could not install $(cat_name "$id"). Retry; details are in the log (latest.log)."
     fi
     return 1
   fi
@@ -726,7 +717,7 @@ m_pipx_remove() {
   local pkg
   pkg="$(_m_pkgs "$1" pipx)" || return 1
   run_logged pipx uninstall "$pkg" \
-    || { method_fail dependency "pipx could not remove $(_m_name "$1"). Retry, or run 'pipx uninstall $pkg'."; return 1; }
+    || { method_fail dependency "pipx could not remove $(cat_name "$1"). Retry, or run 'pipx uninstall $pkg'."; return 1; }
 }
 
 # --- source ---------------------------------------------------------------
@@ -779,30 +770,30 @@ m_source_install() {
   mkdir -p "$stage"
   if ! _m_extract "$_M_FILE" "$src"; then
     rm -rf "$tmp"
-    method_fail build "Could not unpack the source code for $(_m_name "$id"). The download may be damaged; delete ~/.cache/$XX_NAME/downloads and retry."
+    method_fail build "Could not unpack the source code for $(cat_name "$id"). The download may be damaged; delete ~/.cache/$XX_NAME/downloads and retry."
     return 1
   fi
   log_info "Building $id in $src (PREFIX=$prefix)"
   ( cd "$src" && run_logged env PREFIX="$prefix" DESTDIR="$stage" bash -c "$build" ) || rc=$?
   if [ "$rc" -ne 0 ]; then
     rm -rf "$tmp"
-    method_fail build "Building $(_m_name "$id") from source failed (code $rc). The build log is in latest.log; fix the cause or skip this app and report it."
+    method_fail build "Building $(cat_name "$id") from source failed (code $rc). The build log is in latest.log; fix the cause or skip this app and report it."
     return 1
   fi
   if [ ! -d "$stage$prefix" ]; then
     rm -rf "$tmp"
-    method_fail build "The build of $(_m_name "$id") finished but installed nothing under \$DESTDIR\$PREFIX. This is a catalog bug; report it."
+    method_fail build "The build of $(cat_name "$id") finished but installed nothing under \$DESTDIR\$PREFIX. This is a catalog bug; report it."
     return 1
   fi
   if ! _m_source_deploy "$stage$prefix"; then
     rm -rf "$tmp"
-    method_fail build "Could not install $(_m_name "$id") into $_M_STARGET. Check free disk space and that sudo works ('sudo -v'), then retry."
+    method_fail build "Could not install $(cat_name "$id") into $_M_STARGET. Check free disk space and that sudo works ('sudo -v'), then retry."
     return 1
   fi
   rm -rf "$tmp"
   # Libraries stowed into /usr/local/lib are only found once the linker cache is refreshed.
   if ! run_logged sudo ldconfig; then
-    method_fail build "$(_m_name "$id") was installed, but 'sudo ldconfig' (which makes its libraries findable) failed. Run 'sudo ldconfig' yourself, then retry."
+    method_fail build "$(cat_name "$id") was installed, but 'sudo ldconfig' (which makes its libraries findable) failed. Run 'sudo ldconfig' yourself, then retry."
     return 1
   fi
 }
@@ -861,7 +852,7 @@ _m_bm_fields() {
     return 1
   fi
   _M_BMURL="$raw"
-  _M_BMNAME="$(_m_name "$1")" || return 1
+  _M_BMNAME="$(cat_name "$1")"
 }
 
 # _m_bm_add <url> <name>: add one bookmark to bookmarks.html (once per url).

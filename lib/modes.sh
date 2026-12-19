@@ -36,7 +36,6 @@ MODE_ORDER=(winlink-ardop winlink-vara js8 fldigi ft8 trimode aprs packet)
 # Every unit a mode may use (also the ones `mode off` cleans up).
 MODE_ALL_UNITS=(rigctld ardop-cat ardop pat direwolf vara-hf vara-fm)
 
-modes_unit_dir() { printf '%s\n' "${XX_UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}"; }
 _mode_file() { printf '%s\n' "$XX_STATE_DIR/mode"; }
 _mode_conf() { _kv_get "$XX_CONFIG_DIR/radio.conf" "$1"; }
 
@@ -103,13 +102,10 @@ _mode_safe() { [[ "${1:-}" =~ ^[A-Za-z0-9._:,=/+-]+$ ]]; }
 _mode_dw_conf() { printf '%s/direwolf/direwolf.conf\n' "${XDG_CONFIG_HOME:-$HOME/.config}"; }
 _mode_has_dev() { [ -n "${1:-}" ] && [ "$1" != none ]; }
 
-# _mode_session_ok: a systemd user manager must be reachable (desktop session, normal user).
+# mode_session_ok: user_session_ok, saying what to do when there is no user manager.
 mode_session_ok() {
-  local out="" msg="Run this from your desktop session as your normal user (not with sudo or over ssh)."
-  if [ -z "${XDG_RUNTIME_DIR:-}" ]; then ui_fail "$msg"; return 1; fi
-  if out="$(systemctl --user is-system-running 2>&1)"; then return 0; fi
-  case "$out" in degraded|starting|initializing) return 0 ;; esac
-  ui_fail "$msg"
+  user_session_ok && return 0
+  ui_fail "Run this from your desktop session as your normal user (not with sudo or over ssh)."
   return 1
 }
 
@@ -232,7 +228,7 @@ _mode_gui_refusal() {
 # files unchanged since amrron last checked); a changed rule file counts as a problem.
 # shellcheck disable=SC2120  # the optional --no-sudo comes from cmd/doctor.sh
 mode_gui_check() {
-  grep -q -- ' -G ' "$(modes_unit_dir)/$(_mode_unit_name ardop)" 2>/dev/null || return 0
+  grep -q -- ' -G ' "$(user_unit_dir)/$(_mode_unit_name ardop)" 2>/dev/null || return 0
   if [ "${1:-}" = --no-sudo ]; then
     _mode_gui_allowed_nosudo && return 0
   else
@@ -431,7 +427,7 @@ mode_render() {
     local u dir keyed=0
     case " $* " in *" ardop-cat "*) keyed=1 ;; esac
     XX_ARDOP_KEYED="$keyed"
-    dir="$(modes_unit_dir)"
+    dir="$(user_unit_dir)"
     mkdir -p "$dir" || { ui_fail "Could not create $dir. Check permissions on your home folder."; exit 1; }
     _tpl_load_radio
     XX_RIGCTLD_BIN="${XX_RIGCTLD_BIN:-/usr/local/bin/rigctld}"
@@ -475,7 +471,7 @@ _mode_systemctl() {
 mode_stop_units() {
   local u dir names=() f
   [ $# -gt 0 ] || return 0
-  dir="$(modes_unit_dir)"
+  dir="$(user_unit_dir)"
   for u in "$@"; do names+=("$(_mode_unit_name "$u")"); done
   _mode_systemctl stop "${names[@]}" || return 1
   for u in "${names[@]}"; do
@@ -627,7 +623,7 @@ mode_start() {
   mode_check "$m" "${new[@]}" || return 1
   # What is running now comes from the unit files we wrote, not from the mode file.
   for u in "${MODE_ALL_UNITS[@]}"; do
-    f="$(modes_unit_dir)/$(_mode_unit_name "$u")"
+    f="$(user_unit_dir)/$(_mode_unit_name "$u")"
     if [ -e "$f" ]; then
       present+=("$u")
       before[$u]="$(cat "$f")"
@@ -671,7 +667,7 @@ mode_start() {
     _mode_systemctl daemon-reload || return 1
     for u in "${new[@]}"; do
       names+=("$(_mode_unit_name "$u")")
-      if [ -n "${before[$u]+x}" ] && [ "${before[$u]}" != "$(cat "$(modes_unit_dir)/$(_mode_unit_name "$u")")" ]; then
+      if [ -n "${before[$u]+x}" ] && [ "${before[$u]}" != "$(cat "$(user_unit_dir)/$(_mode_unit_name "$u")")" ]; then
         restart+=("$(_mode_unit_name "$u")")
       fi
     done
@@ -724,7 +720,7 @@ _mode_print_note() { printf '  Note: %s\n' "$1"; }
 # is restarted through mode_start so ardopcf gets (or loses) -G.
 mode_gui() {
   local act="${1:-on}" url m="" unit
-  unit="$(modes_unit_dir)/$(_mode_unit_name ardop)"
+  unit="$(user_unit_dir)/$(_mode_unit_name ardop)"
   m="$(mode_active)" || m=""
   case "$act" in
     off)
@@ -759,7 +755,7 @@ mode_gui() {
 # mode_off: stop everything we started and clear the mode.
 mode_off() {
   local m="" u dir have=() apps=() app running=()
-  dir="$(modes_unit_dir)"
+  dir="$(user_unit_dir)"
   m="$(mode_active)" || m=""
   for u in "${MODE_ALL_UNITS[@]}"; do
     if [ -e "$dir/$(_mode_unit_name "$u")" ]; then have+=("$u"); fi
@@ -812,7 +808,7 @@ mode_status() {
   if [ -n "${MODE_APPS[$m]}" ]; then printf '  apps: %s\n' "${MODE_APPS[$m]}"; fi
   case " $(mode_units_for "$m" | tr '\n' ' ') " in
     *" ardop "*)
-      if grep -q -- ' -G ' "$(modes_unit_dir)/$(_mode_unit_name ardop)" 2>/dev/null; then
+      if grep -q -- ' -G ' "$(user_unit_dir)/$(_mode_unit_name ardop)" 2>/dev/null; then
         printf '  ARDOP screen: %s (open it with: %s mode gui)\n' "$(_mode_ardop_url || printf 'see ardop.env')" "$XX_PREFIX"
         mode_gui_check || true  # allow-fail: a warning in the status, not a failure of it
       else

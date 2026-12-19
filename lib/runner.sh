@@ -61,13 +61,6 @@ run_app_ver() {
   fi
 }
 
-# _runner_name <id>: display name, falling back to the id.
-_runner_name() {
-  local n
-  n="$(cat_get "$1" name)" || n=""
-  printf '%s\n' "${n:-$1}"
-}
-
 # _runner_record <id> <installed|failed|skipped|current> [class] [detail]
 # Updates the in-memory results and (except for current) state.tsv.
 _runner_record() {
@@ -155,8 +148,8 @@ _runner_bad_dep() {
   d="$(cat_get "$1" deps)" || return 2
   for dep in $d; do
     case "${RUN_STATUS[$dep]:-}" in
-      failed) printf '%s, which failed — fix %s first, then retry\n' "$(_runner_name "$dep")" "$(_runner_name "$dep")"; return 0 ;;
-      skipped) printf '%s, which was skipped — install %s first, then retry\n' "$(_runner_name "$dep")" "$(_runner_name "$dep")"; return 0 ;;
+      failed) printf '%s, which failed — fix %s first, then retry\n' "$(cat_name "$dep")" "$(cat_name "$dep")"; return 0 ;;
+      skipped) printf '%s, which was skipped — install %s first, then retry\n' "$(cat_name "$dep")" "$(cat_name "$dep")"; return 0 ;;
     esac
   done
   return 1
@@ -195,7 +188,7 @@ _runner_check() {
 # _runner_one <id> <n> <N>: handle one app.
 _runner_one() {
   local id="$1" n="$2" total="$3" name ver bad rc=0 brc=0
-  name="$(_runner_name "$id")"
+  name="$(cat_name "$id")"
 
   bad="$(_runner_bad_dep "$id")" || brc=$?
   case "$brc" in
@@ -383,7 +376,7 @@ run_summary() {
     [ -n "$id" ] || continue
     [ "${RUN_STATUS[$id]:-}" = failed ] || continue
     failed+=("$id")
-    ui_fail "$(_runner_name "$id") — ${RUN_DETAIL[$id]:-${RUNNER_REASON[${RUN_CLASS[$id]}]}}"
+    ui_fail "$(cat_name "$id") — ${RUN_DETAIL[$id]:-${RUNNER_REASON[${RUN_CLASS[$id]}]}}"
     printf '    Retry: %s setup --only %s\n' "$XX_PREFIX" "$id" >&2
   done
   for kind in installed skipped current; do
@@ -392,15 +385,15 @@ run_summary() {
       [ "${RUN_STATUS[$id]:-}" = "$kind" ] || continue
       case "$kind" in
         installed)
-          ui_ok "$(_runner_name "$id") — installed"
+          ui_ok "$(cat_name "$id") — installed"
           note="$(cat_get "$id" note 2>/dev/null)" || note=""
           [ -z "$note" ] || printf '    %s\n' "$note"
           ;;
         skipped)
-          ui_skip "$(_runner_name "$id") — skipped — you can run it later"
+          ui_skip "$(cat_name "$id") — skipped — you can run it later"
           printf '    Retry: %s setup --only %s\n' "$XX_PREFIX" "$id"
           ;;
-        current) ui_skip "$(_runner_name "$id") — already current" ;;
+        current) ui_skip "$(cat_name "$id") — already current" ;;
       esac
     done
   done
@@ -419,7 +412,7 @@ run_summary() {
       [ -n "$id" ] || continue
       [ -z "${RUN_STATUS[$id]:-}" ] || continue
       left+=("$id")
-      leftnames+=("$(_runner_name "$id")")
+      leftnames+=("$(cat_name "$id")")
     done
     if [ "${#left[@]}" -gt 0 ]; then
       printf '\nNot started: %s\n' "$(IFS=,; printf '%s' "${leftnames[*]}" | sed 's/,/, /g')"

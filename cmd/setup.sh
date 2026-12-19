@@ -72,12 +72,6 @@ _setup_app_label() {
   printf '%s\n' "${l//,/;}"
 }
 
-_setup_name() {
-  local n
-  n="$(cat_get "$1" name)" || n=""
-  printf '%s\n' "${n:-$1}"
-}
-
 _setup_is_core() { [ "$(cat_get "$1" core)" = yes ]; }
 
 # _setup_installed <id>: 0 when our state says it is installed.
@@ -520,7 +514,7 @@ _setup_remove_check() {
   mapfile -t inst < <(_setup_installed_ids)
   for id in "$@"; do
     if _setup_is_core "$id"; then
-      ui_fail "$(_setup_name "$id") is part of the basic setup and can't be removed."
+      ui_fail "$(cat_name "$id") is part of the basic setup and can't be removed."
       refused=1
       continue
     fi
@@ -528,9 +522,9 @@ _setup_remove_check() {
       if [ -z "$other" ] || [ -n "${going[$other]:-}" ]; then continue; fi
       for dep in $(cat_get "$other" deps 2>/dev/null); do
         [ "$dep" = "$id" ] || continue
-        ui_fail "$(_setup_name "$id") is needed by $(_setup_name "$other"), so it was not removed."
+        ui_fail "$(cat_name "$id") is needed by $(cat_name "$other"), so it was not removed."
         printf '    Fix: remove both together (%s setup --remove %s,%s), or keep %s.\n' \
-          "$XX_PREFIX" "$other" "$id" "$(_setup_name "$id")" >&2
+          "$XX_PREFIX" "$other" "$id" "$(cat_name "$id")" >&2
         refused=1
       done
     done
@@ -547,7 +541,7 @@ _setup_keep_installed() {
     if _setup_installed "$id"; then
       keep+=("$id")
     else
-      ui_skip "$(_setup_name "$id") — not installed by $XX_PREFIX, so there is nothing to remove"
+      ui_skip "$(cat_name "$id") — not installed by $XX_PREFIX, so there is nothing to remove"
     fi
   done
   _ids=("${keep[@]}")
@@ -567,7 +561,7 @@ _setup_remove() {
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/${XX_PREFIX}-remove.XXXXXX")" \
     || { ui_fail "Could not create a temporary folder, so nothing was removed. Check free disk space and retry."; return 3; }
   for id in "$@"; do
-    name="$(_setup_name "$id")"
+    name="$(cat_name "$id")"
     if ! _setup_installed "$id"; then
       ui_skip "$name — not installed by $XX_PREFIX, so there is nothing to remove"
       continue
@@ -603,7 +597,7 @@ _setup_remove() {
 _setup_confirm_remove() {
   local id
   local -a names=()
-  for id in "$@"; do names+=("$(_setup_name "$id")"); done
+  for id in "$@"; do names+=("$(cat_name "$id")"); done
   printf '\nThese apps will be REMOVED from this computer:\n' >&2
   printf '    %s\n' "${names[@]}" >&2
   [ "${XX_YES:-}" != 1 ] || return 0
@@ -651,7 +645,7 @@ _setup_desktop_candidates() {
     f="$(menu_app_entry "$id")" || continue
     if [ -n "${seen[$f]:-}" ] || [ -n "${done_src[$f]:-}" ] || [ -e "$desk/${f##*/}" ]; then continue; fi
     seen[$f]=1
-    printf '%s\t%s\n' "$(_setup_name "$id")" "$f"
+    printf '%s\t%s\n' "$(cat_name "$id")" "$f"
   done < <(_setup_installed_ids)
   for n in "${!_SD_NAME[@]}"; do
     case "$n" in

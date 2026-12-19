@@ -30,6 +30,17 @@ setup() {
   assert_output "make PREFIX=/opt/zed-9.1"
 }
 
+@test "cat_name: the display name, else the id (also for an id not in the catalog)" {
+  cat_load "$MINI"
+  run -0 cat_name wsjtx
+  assert_output "WSJT-X"
+  app noname cat=digital platform=none easy=no method=apt pkg=x desc=d
+  run -0 cat_name noname
+  assert_output "noname"
+  run -0 --separate-stderr cat_name nope
+  assert_output "nope"
+}
+
 @test "cat_get on unknown id fails naming the id; unset field is empty" {
   cat_load "$MINI"
   run cat_get nope name

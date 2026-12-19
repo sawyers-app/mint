@@ -157,8 +157,8 @@ _doctor_updates() {
 # Information only (lib/updatecheck.sh).
 _doctor_update_notice() {
   local tag timer
-  timer="$(_uc_unit_dir)/$_UC_TIMER"
-  if uc_enabled && [ -e "$timer" ] && { ! _uc_session_ok || systemctl --user is-enabled "$_UC_TIMER" >/dev/null 2>&1; }; then
+  timer="$(user_unit_dir)/$_UC_TIMER"
+  if uc_enabled && [ -e "$timer" ] && { ! user_session_ok || systemctl --user is-enabled "$_UC_TIMER" >/dev/null 2>&1; }; then
     _doctor_info "The weekly update check is on (turn it off with: $XX_PREFIX update --notify off)"
   else
     _doctor_info "The weekly update check is off — turn it on with: $XX_PREFIX update --notify on"
