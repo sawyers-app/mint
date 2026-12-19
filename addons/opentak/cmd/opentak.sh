@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # summary: OpenTAK Server: show its login, open its firewall ports, plain ports on/off
-# amrron opentak: sourced by bin/dispatch (which has loaded the catalog, apps.sh, where the
-# OpenTAK Server install lives). Passwords are printed on your screen only, never logged.
+# amrron opentak: sourced by bin/dispatch, which has loaded the catalog with this add-on's
+# catalog.sh (where the OpenTAK Server install lives). Passwords are printed on your screen
+# only, never logged.
 
 _opentak_usage() {
   cat <<U
@@ -84,7 +85,7 @@ cmd_main() {
   # Help answers before anything else (bin/dispatch shows it before loading the catalog).
   case "${1:-}" in -h|--help) _opentak_usage; return 0 ;; esac
   if ! declare -F _ots_paths >/dev/null; then
-    printf 'Internal error: the OpenTAK Server part of the catalog (apps.sh) is not loaded. Reinstall or update %s.\n' "$XX_NAME" >&2
+    printf 'Internal error: the OpenTAK Server part of the catalog (addons/opentak/catalog.sh) is not loaded. Reinstall or update %s.\n' "$XX_NAME" >&2
     return 70
   fi
   case "${1:-}" in

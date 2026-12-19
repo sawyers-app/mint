@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Lint: ShellCheck on shell files, then forbid "|| true" without "# allow-fail:".
-# Usage: dev/lint [file...]   (no args: lib/ apps.sh bin/ cmd/ dev/ config/ install.sh; tests/ exempt)
+# Usage: dev/lint [file...]   (no args: lib/ apps.sh bin/ cmd/ dev/ config/ addons/ install.sh;
+# tests/ and addons/*/tests/ exempt)
 set -Eeuo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,11 +16,11 @@ files=()
 if (($# > 0)); then
   files=("$@")
 else
-  for p in lib apps.sh bin cmd dev config install.sh; do
+  for p in lib apps.sh bin cmd dev config addons install.sh; do
     if [[ -d $p ]]; then
       while IFS= read -r f; do
         is_shell "$f" && files+=("$f")
-      done < <(find "$p" -type f | sort)
+      done < <(find "$p" -path 'addons/*/tests' -prune -o -type f -print | sort)
     elif [[ -f $p ]]; then
       files+=("$p")
     fi

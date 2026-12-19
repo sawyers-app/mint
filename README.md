@@ -172,7 +172,7 @@ VARA at a time. From 2027-01-01 Winlink gateways need the newer VARA.
 You only need `amrron setup` to start. Run `amrron help` any time for this list.
 
 <!-- commands:start -->
-<!-- Generated from the "# summary:" lines in cmd/*.sh by dev/gen-readme-easy. Do not edit between these markers. -->
+<!-- Generated from the "# summary:" lines in cmd/*.sh and addons/*/cmd/*.sh by dev/gen-readme-easy. Do not edit between these markers. -->
 
 | Command | What it does |
 |---|---|

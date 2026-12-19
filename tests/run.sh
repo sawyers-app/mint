@@ -64,12 +64,14 @@ fi
 # bats runs files and tests in parallel when GNU parallel is in the image.
 bats_cmd='bats -r'
 [ "$mode" = unit ] && bats_cmd='bats -r $(command -v parallel >/dev/null 2>&1 && echo "--jobs $(nproc)")'
+# Unit tests: tests/unit and each add-on's tests (addons/<name>/tests).
+unit_dirs='d=tests/unit; for a in addons/*/tests; do if [ -d "$a" ]; then d="$d $a"; fi; done'
 
 
 case $mode in
-  unit)        run="$bats_cmd tests/unit" ;;
+  unit)        run="$unit_dirs; $bats_cmd \$d" ;;
   integration) run='ls tests/integration/*.bats >/dev/null 2>&1 || { echo "no integration tests yet"; exit 0; }; bats -r tests/integration' ;;
-  all)         run='d=tests/unit; ls tests/integration/*.bats >/dev/null 2>&1 && d="$d tests/integration"; bats -r $d' ;;
+  all)         run="$unit_dirs"'; ls tests/integration/*.bats >/dev/null 2>&1 && d="$d tests/integration"; bats -r $d' ;;
   lint)        run='dev/lint' ;;
   smoke)       run='bash tests/integration/smoke.sh "$@"'
                [ -n "$ids" ] || { echo "run.sh: smoke needs at least one app id, e.g. tests/run.sh smoke flwrap" >&2; exit 2; } ;;

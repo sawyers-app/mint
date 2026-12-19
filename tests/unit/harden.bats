@@ -466,19 +466,3 @@ _ssh_setup() {
   [ "$status" -eq 0 ]
   [ -e "$SSHDROP" ]
 }
-
-# ---- final whole-branch review (slice B m2) ----
-
-@test "final B-m2: undo warns that OpenTAK Server's ports become open to every network, with the fix" {
-  harden_apply ufw
-  printf '1.8.4\n' > "$XX_STATE_DIR/opentakserver.done"
-  run harden_undo
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"WARNING"*"OpenTAK Server"*"every network"* ]]
-  [[ "$output" == *"$XX_PREFIX opentak plain off"* ]]
-  [[ "$output" == *"$XX_PREFIX harden"* ]]
-  rm -f "$XX_STATE_DIR/opentakserver.done"
-  harden_apply ufw
-  run harden_undo
-  [[ "$output" != *"OpenTAK"* ]]
-}

@@ -468,15 +468,20 @@ harden_apply() {
 }
 
 harden_undo() {
-  local msg
+  local msg id
   journal_undo harden || return 1
   ui_ok "Hardening changes undone."
-  # OpenTAK Server's ports were open to the local network only because the firewall was on.
-  if [ -s "$XX_STATE_DIR/opentakserver.done" ]; then
-    msg="OpenTAK Server is installed, and with the firewall off its ports are open to every network this computer joins (a café or hotel Wi-Fi too). Fix: turn the firewall back on with '$XX_PREFIX harden' (choose the firewall), or switch the plain ports off ('$XX_PREFIX opentak plain off') and remove OpenTAK Server if you no longer use it ('$XX_PREFIX setup --remove opentakserver')."
+  # An app whose ports were open to the local network only because the firewall was on
+  # says so (<id>::harden_undo_note prints the warning, or nothing).
+  for id in $(cat_ids_with_fn harden_undo_note); do
+    if ! msg="$("$id::harden_undo_note")"; then
+      log_warn "$id: its check after undoing the hardening failed (see the lines above in the log)."
+      continue
+    fi
+    [ -n "$msg" ] || continue
     log_warn "$msg"
     ui_note "WARNING: $msg"
-  fi
+  done
 }
 
 # _harden_explain <item>: what it does / why / what could break, in plain English.
