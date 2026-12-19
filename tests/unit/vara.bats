@@ -621,3 +621,22 @@ vara_desk_env() {
   grep -q "<Filename>${XX_PREFIX}-varac.desktop</Filename>" "$MENU"
   [ -f "$XX_DESKTOP_DIR/${XX_PREFIX}-varac.desktop" ]
 }
+
+# --- cleanup area 8: shared find patterns and launcher path --------------------------
+
+@test "a8: _vara_inames builds find's -iname list joined by -o" {
+  source "$REPO_ROOT/cmd/vara.sh"
+  _vara_inames "RMS Express.exe" "Winlink Express.exe"
+  [ "${#_VARA_INAMES[@]}" -eq 5 ]
+  [ "${_VARA_INAMES[*]}" = "-iname RMS Express.exe -o -iname Winlink Express.exe" ]
+  [ "${_VARA_INAMES[1]}" = "RMS Express.exe" ]
+  _vara_inames VarAC.exe
+  [ "${_VARA_INAMES[*]}" = "-iname VarAC.exe" ]
+}
+
+@test "a8: vara_launcher <hf|fm> is the vara-hf / vara-fm tool launcher" {
+  source "$REPO_ROOT/cmd/vara.sh"
+  XX_DATA_DIR="$BATS_TEST_TMPDIR/data"
+  [ "$(vara_launcher hf)" = "$XX_DATA_DIR/bin/amrron-vara-hf" ]
+  [ "$(vara_launcher fm)" = "$(_vara_tool_launcher vara-fm)" ]
+}

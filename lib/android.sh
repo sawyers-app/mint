@@ -619,7 +619,8 @@ _and_keep() {
 # A package named by hand that is not in removed.tsv (method "any") is enabled when it is on
 # the phone, else brought back with install-existing. Rows that came back leave removed.tsv.
 and_restore() {
-  local removed="$AND_DIR/removed.tsv" inflight="$AND_DIR/inflight.tsv" p reason method rc=0 out line now="" off="" good
+  local removed="$AND_DIR/removed.tsv" inflight="$AND_DIR/inflight.tsv" p reason method rc=0 out line now="" off=""
+  local here already cmd want
   local -a rows=()
   if [ "$1" = --all ]; then
     # An interrupted removal left its batch here: bring those back too.
@@ -632,8 +633,10 @@ and_restore() {
     fi
   else
     for p in "$@"; do
-      if [ -f "$removed" ] && awk -F'\t' -v p="$p" '$1 == p { f = 1 } END { exit !f }' "$removed"; then
-        rows+=("$(awk -F'\t' -v p="$p" '$1 == p { print; exit }' "$removed")")
+      line=""
+      [ ! -f "$removed" ] || line="$(awk -F'\t' -v p="$p" '$1 == p { print; exit }' "$removed")"
+      if [ -n "$line" ]; then
+        rows+=("$line")
       else
         ui_note "$p was not switched off by ${XX_PREFIX} android on this phone; trying to bring it back anyway."
         rows+=("$p"$'\t'"by hand"$'\t'0$'\t'0$'\t'any)
@@ -652,29 +655,28 @@ and_restore() {
   for line in "${rows[@]}"; do
     IFS=$'\t' read -r p reason _ _ method <<< "$line"
     and_valid_pkg "$p" || { log_warn "Skipping '$p': not a valid package name."; continue; }
+    here=0; [ -z "$now" ] || ! printf '%s\n' "$now" | grep -qxF -- "$p" || here=1
+    # A package named by hand: on the phone -> enable it; gone from it -> install-existing.
     if [ "$method" = any ]; then
-      if [ -n "$now" ] && printf '%s\n' "$now" | grep -qxF -- "$p"; then method=disable; else method=uninstall; fi
+      if [ "$here" = 1 ]; then method=disable; else method=uninstall; fi
     fi
+    # Already back (on the phone and, for a disabled one, not switched off): only the record goes.
+    already=""
     if [ "$method" = disable ]; then
-      if [ -n "$now" ] && printf '%s\n' "$now" | grep -qxF -- "$p" && ! printf '%s\n' "$off" | grep -qxF -- "$p"; then
-        _and_tsv_drop "$removed" "$p" || return 1
-        log_info "$p is already on; nothing to restore."
-        [ "$1" = --all ] || _and_keep "$p" || return 1
-        continue
-      fi
-      out="$(and_sh "pm enable --user 0 $p")" || true  # allow-fail: judged by the output below
-      good=0; [[ "$out" == *"new state: enabled"* ]] && good=1
+      [ "$here" = 0 ] || printf '%s\n' "$off" | grep -qxF -- "$p" || already="is already on"
+      cmd="pm enable --user 0 $p"; want="new state: enabled"
     else
-      if [ -n "$now" ] && printf '%s\n' "$now" | grep -qxF -- "$p"; then
-        _and_tsv_drop "$removed" "$p" || return 1
-        log_info "$p is already on the phone; nothing to restore."
-        [ "$1" = --all ] || _and_keep "$p" || return 1
-        continue
-      fi
-      out="$(and_sh "cmd package install-existing --user 0 $p")" || true  # allow-fail: judged by the output below
-      good=0; [[ "$out" == *"installed for user"* ]] && good=1
+      [ "$here" = 0 ] || already="is already on the phone"
+      cmd="cmd package install-existing --user 0 $p"; want="installed for user"
     fi
-    if [ "$good" = 1 ]; then
+    if [ -n "$already" ]; then
+      _and_tsv_drop "$removed" "$p" || return 1
+      log_info "$p $already; nothing to restore."
+      [ "$1" = --all ] || _and_keep "$p" || return 1
+      continue
+    fi
+    out="$(and_sh "$cmd")" || true  # allow-fail: judged by the output below
+    if [[ "$out" == *"$want"* ]]; then
       _and_tsv_drop "$removed" "$p" || return 1
       ui_ok "Restored $p"
       [ "$1" = --all ] || _and_keep "$p" || return 1

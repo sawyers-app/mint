@@ -94,15 +94,8 @@ _step_prep() {
   command -v qrencode >/dev/null 2>&1 || missing+="qrencode "
   if [ -n "$missing" ]; then
     ui_note "Missing on this computer: $missing"
-    if ui_confirm "Install ADB (Android tools), its USB rules and the QR code tool now?" --default-yes; then
-      run_install adb qrencode || {
-        and_fail "The Android tools did not install (see above)." "Run: sudo apt install adb android-sdk-platform-tools-common qrencode   then: ${XX_PREFIX} android --step prep"
-        return 1
-      }
-    else
-      and_fail "These are needed and missing: $missing" "Run: sudo apt install adb android-sdk-platform-tools-common qrencode   then: ${XX_PREFIX} android --step prep"
-      return 1
-    fi
+    _android_offer_install "Install ADB (Android tools), its USB rules and the QR code tool now?" "The Android tools" \
+      "These are needed and missing: $missing" prep "adb android-sdk-platform-tools-common qrencode" adb qrencode || return 1
   fi
   ui_ok "ADB, the USB rules for phones, and the QR code tool are installed."
   ui_note "You need: the phone charged above half, a USB DATA cable (some cables only charge), and a Wi-Fi network name and password."
@@ -323,7 +316,7 @@ _step_snapshot() {
 
 _step_obtainium() {
   ui_header "Step 7 of 12: Obtainium and your app list"
-  local abi apk rc=0 out presets="${AND_PRESETS:-$AND_FILES/obtainium-presets.json}"
+  local abi apk rc=0 presets="${AND_PRESETS:-$AND_FILES/obtainium-presets.json}"
   abi="$(and_getprop ro.product.cpu.abi)" || abi=""
   if [ -n "$abi" ] && [ "$abi" != arm64-v8a ]; then
     and_fail "This phone's processor ($abi) is not the 64-bit ARM type this Obtainium download is for." \
@@ -336,10 +329,7 @@ _step_obtainium() {
       "Check this computer's internet connection, then run: ${XX_PREFIX} android --step obtainium"
     return 1
   fi
-  out="$(adb -s "$AND_SERIAL" install -r "$apk" < /dev/null 2>&1)" || rc=$?
-  _log_write CMD "adb -s $AND_SERIAL install -r $apk (exit $rc)"
-  if [ "$rc" -ne 0 ] || [[ "$out" != *Success* ]] || ! and_has_pkg "$AND_OBTAINIUM_PKG"; then
-    log_info "adb install said: $out"
+  if ! _android_install_apk "$apk" || ! and_has_pkg "$AND_OBTAINIUM_PKG"; then
     and_fail "Obtainium did not install on the phone." "Unlock the phone, keep it plugged in, then run: ${XX_PREFIX} android --step obtainium   Details: ${XX_PREFIX} log"
     return 1
   fi
@@ -530,16 +520,17 @@ _step_debloat() {
   and_mark_done debloat
 }
 
-# _android_install_apk <file> <label>: adb install -r; rc 0 on Success.
+# _android_install_apk <file> [label]: adb install -r; rc 0 on Success. With a label it
+# says so itself (installed, or not and why); without one the caller does the talking.
 _android_install_apk() {
   local out rc=0
   out="$(adb -s "$AND_SERIAL" install -r "$1" < /dev/null 2>&1)" || rc=$?
   _log_write CMD "adb -s $AND_SERIAL install -r $1 (exit $rc): ${out//$'\n'/ }"
   if [ "$rc" -eq 0 ] && [[ "$out" == *Success* ]]; then
-    ui_ok "Installed $2"
+    [ -z "${2:-}" ] || ui_ok "Installed $2"
     return 0
   fi
-  ui_fail "$2 did not install: $(printf '%s\n' "$out" | tail -n 1)"
+  [ -z "${2:-}" ] || ui_fail "$2 did not install: $(printf '%s\n' "$out" | tail -n 1)"
   return 1
 }
 
@@ -554,17 +545,24 @@ _android_push() {
   return 1
 }
 
+# _android_offer_install <question> <name> <refusal> <step> <apt packages> <catalog id>...:
+# offer to install what is missing on this computer. rc 0 once it is installed; else rc 1
+# with "<name> did not install" (or the refusal, when the offer is declined) and an apt fix.
+_android_offer_install() {
+  local fix="Run: sudo apt install $5   then: ${XX_PREFIX} android --step $4"
+  if ui_confirm "$1" --default-yes; then
+    run_install "${@:6}" && return 0
+    and_fail "$2 did not install (see above)." "$fix"
+  else
+    and_fail "$3" "$fix"
+  fi
+}
+
 # _android_need_apksigner <what>: make sure apksigner is here (offer to install it).
 _android_need_apksigner() {
   command -v apksigner >/dev/null 2>&1 && return 0
-  if ui_confirm "Install apksigner (Android's signature checker) to check $1 before it goes on the phone?" --default-yes; then
-    run_install apksigner && return 0
-    and_fail "apksigner did not install (see above)." "Run: sudo apt install apksigner   then: ${XX_PREFIX} android --step atak"
-    return 1
-  fi
-  and_fail "$1 cannot be checked without apksigner, so it was not installed." \
-    "Run: sudo apt install apksigner   then: ${XX_PREFIX} android --step atak"
-  return 1
+  _android_offer_install "Install apksigner (Android's signature checker) to check $1 before it goes on the phone?" \
+    apksigner "$1 cannot be checked without apksigner, so it was not installed." atak apksigner apksigner
 }
 
 # _android_apk_cert <apk> <record file>: verify the APK's signature with apksigner, append
