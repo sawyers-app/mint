@@ -377,18 +377,22 @@ _step_defaults() {
     kbd="Settings > General management > Keyboard list and default: turn HeliBoard on and pick it as the default keyboard"
     web="Settings > Apps > Choose default apps > Browser app: pick it"
   fi
+  local third missing pick
   while :; do
-    bad=0
+    missing=()
     ime="$(and_ime_pkg)" || ime=""; browser="$(and_browser_pkg)" || browser=""
-    if [ -z "$ime" ] || grep -qxF -- "$ime" "$before"; then
+    # Apps the user installed themselves count too, even if they were there before step 5.
+    # An unreadable list gives no such credit (fail closed).
+    third="$(and_pkgs -3)" || third=""
+    if [ -z "$ime" ] || { grep -qxF -- "$ime" "$before" && ! has_line "$ime" "$third"; }; then
       ui_fail "Keyboard: the phone still types with ${ime:-its original keyboard}. Install HeliBoard with Obtainium, then $kbd, and type a few words to test."
-      bad=1
+      missing+=(keyboard)
     else
       ui_ok "Keyboard: $ime"
     fi
-    if [ -z "$browser" ] || grep -qxF -- "$browser" "$before"; then
+    if [ -z "$browser" ] || { grep -qxF -- "$browser" "$before" && ! has_line "$browser" "$third"; }; then
       ui_fail "Browser: no new default browser yet. Install Fennec or Privacy Browser, then $web. Open a web page to test."
-      bad=1
+      missing+=(browser)
     else
       ui_ok "Browser: $browser"
     fi
@@ -396,18 +400,36 @@ _step_defaults() {
       ui_ok "Files: Material Files"
     else
       ui_fail "Files: install Material Files with Obtainium and open a folder in it to test."
-      bad=1
+      missing+=(files)
     fi
-    if [ "$bad" = 0 ]; then
+    if [ "${#missing[@]}" -eq 0 ]; then
+      rm -f "$AND_DIR/defaults-skipped" || { log_error "Could not remove $AND_DIR/defaults-skipped."; return 1; }
       ui_ok "Your replacements are in place. The originals can now be switched off safely."
       and_mark_done defaults
       return 0
     fi
-    ui_confirm "Fix those on the phone, then check again?" --default-yes || {
-      and_fail "The replacement apps are not set up yet, so switching off the original apps would leave you without them." \
-        "Set them up as shown above, then run: ${XX_PREFIX} android --step defaults"
-      return 1
-    }
+    pick="$(ui_choose "Something is still missing. What now?" \
+      "Check again (after fixing it on the phone)" \
+      "Skip what is missing and keep the phone's original" \
+      "Stop here")" || pick=""
+    case "$pick" in
+      Check\ again*) ;;
+      Skip*)
+        write_atomic "$AND_DIR/defaults-skipped" printf '%s\n' "${missing[@]}" || { and_fail "Could not save your choice in $AND_DIR. Check free disk space." "Run: ${XX_PREFIX} android --step defaults"; return 1; }
+        for bad in "${missing[@]}"; do
+          case "$bad" in
+            keyboard) ui_note "Skipped the keyboard: the phone's original keyboard will be kept switched on." ;;
+            browser) ui_note "Skipped the browser: the phone's original browser will be kept switched on." ;;
+            files) ui_note "Skipped the files app: the phone's original files app will be kept switched on." ;;
+          esac
+        done
+        and_mark_done defaults
+        return 0 ;;
+      *)
+        and_fail "The replacement apps are not set up yet, so switching off the original apps would leave you without them." \
+          "Set them up as shown above, then run: ${XX_PREFIX} android --step defaults"
+        return 1 ;;
+    esac
   done
 }
 
@@ -483,6 +505,7 @@ _step_debloat() {
     printf '    %s\n' "$pkg"
   done < "$AND_DIR/plan.tsv"
   printf 'Kept on purpose (needed to keep the phone working, emergency calling, your keyboards, home screen, phone and text apps, wallpaper pickers, and apps you added): %s\n' "${AND_PLAN_KEPT:-0}"
+  [ -z "${AND_SKIP_KEPT:-}" ] || printf 'Kept because you skipped it in step 8: %s\n' "$AND_SKIP_KEPT"
   [ "${AND_PLAN_OFF:-0}" -eq 0 ] || printf 'Already switched off on the phone (left as they are): %s\n' "$AND_PLAN_OFF"
   if awk -F'\t' '$1 == "com.google.android.gms" { f = 1 } END { exit !f }' "$AND_DIR/plan.tsv"; then
     ui_note "Disabling Google Play services: no Google account, no Play Store, no push notifications for apps that rely on Google; 911 still connects but won't send your GPS location (Emergency Location Service). Aurora Store, F-Droid and ATAK keep working."

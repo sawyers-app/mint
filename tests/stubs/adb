@@ -12,6 +12,7 @@
 #   settings   "<namespace> <key>=<value>" lines for `settings get`
 #   policy     text printed by `dumpsys device_policy` (default: an empty state); `cmd device_policy list-owners` says
 #              "no owners" unless it contains "Device Owner"
+#   browsers   packages that answer a browsable https VIEW intent (query-activities)
 #   home       package that resolves as the home screen; browser: package that opens https links
 #   homes      every package that answers HOME (default: home)
 #   wallpapers every package that answers SET_WALLPAPER (default: none)
@@ -140,6 +141,7 @@ one() {  # one shell command, as a word list
       local -a qa=()
       case "$a" in
         *SET_WALLPAPER*) [ ! -f "$P/wallpapers" ] || mapfile -t qa < "$P/wallpapers" ;;
+        *VIEW*) [ ! -f "$P/browsers" ] || mapfile -t qa < "$P/browsers" ;;
         *HOME*) if [ -f "$P/homes" ]; then mapfile -t qa < "$P/homes"; elif [ -f "$P/home" ]; then qa=("$(cat "$P/home")"); fi ;;
       esac
       if [ "${#qa[@]}" -eq 0 ]; then echo "No activities found"

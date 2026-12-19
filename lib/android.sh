@@ -418,6 +418,35 @@ _and_live_protect() {
       return 1
     fi
   done
+  _and_skip_protect "$out"
+}
+
+# _and_skip_protect <tmp file>: when step 8 was skipped for something, keep the phone's
+# original of it. keyboard: nothing to add (and_ime_pkgs already keeps the default and every
+# enabled keyboard). browser: the default browser and every app that opens web links.
+# files: the stock file managers (documentsui is in protected.list). Sets AND_SKIP_KEPT to a
+# one-line summary. rc 1 (after telling the user) when the phone could not be asked.
+_and_skip_protect() {
+  local out="$1" item pkgs="" b="" kept="" f="$AND_DIR/defaults-skipped"
+  AND_SKIP_KEPT=""
+  [ -f "$f" ] || return 0
+  while IFS= read -r item; do
+    case "$item" in
+      keyboard) kept="${kept:+$kept, }keyboard ($(and_ime_pkg 2>/dev/null || printf 'the current one'))" ;;
+      browser)
+        if ! b="$(and_browser_pkg)" || ! pkgs="$(_and_query_pkgs "-a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://example.com")"; then
+          and_fail "Could not read which browser the phone uses, so nothing was switched off (you skipped the browser check, so the original browser must stay)." \
+            "Keep the phone unlocked and plugged in, then run: ${XX_PREFIX} android --step debloat"
+          return 1
+        fi
+        { [ -z "$b" ] || printf '%s\n' "$b"; printf '%s\n' "$pkgs"; } >> "$out"
+        kept="${kept:+$kept, }browser (${b:-$(printf '%s' "$pkgs" | paste -sd' ' -)})" ;;
+      files)
+        printf '%s\n' com.google.android.apps.nbu.files com.sec.android.app.myfiles >> "$out"
+        kept="${kept:+$kept, }files (com.google.android.apps.nbu.files, com.sec.android.app.myfiles, documentsui)" ;;
+    esac
+  done < "$f"
+  AND_SKIP_KEPT="$kept"
 }
 
 # and_build_plan <model key or ""> : write $AND_DIR/plan.tsv (package<TAB>reason<TAB>system|user).
