@@ -21,6 +21,7 @@ setup_sandbox() {
   export XDG_STATE_HOME="$HOME/.local/state"
   export XDG_CACHE_HOME="$HOME/.cache"
   mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
+  export XX_FIREFOX_POLICY="$BATS_TEST_TMPDIR/firefox-policies/policies.json"
   STUB_LOG="$(stub_log)"
   export STUB_LOG
   : > "$STUB_LOG"

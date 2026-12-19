@@ -70,7 +70,7 @@ overlay (Conky) is always installed and started with your desktop.
 - flmsg: Fill in standard message forms (ICS-213, radiograms and more) and send them with fldigi.
 - flamp: Send one file to many stations at once, with automatic repeats for the pieces they miss.
 - AmRRON Forms: AmRRON's STATREP, SITREP and SPOTREP report forms for flmsg.
-- AmRRON reference library: Browser bookmarks to AmRRON's forms, white papers, net schedule, AmCON level and a grid-square map.
+- AmRRON reference library: Firefox toolbar bookmarks (in the "AmRRON" folder) to AmRRON's forms, white papers, net schedule, AmCON level and a grid-square map.
 - FLMsg Viewer: Browse, tag and search the flmsg messages and forms you have received.
 - JS8Call: Keyboard-to-keyboard messaging over HF that works in weak signals.
 - CommStat: Map and log of STATREP and message traffic heard through JS8Call.
@@ -126,7 +126,7 @@ overlay (Conky) is always installed and started with your desktop.
 - Proton Mail: Desktop app for Proton Mail, encrypted email.
 - Tuta Mail: Desktop app for Tuta, encrypted email and calendar.
 - nmail: Email in a terminal window: light, fast and works over slow links.
-- Black Mail (black.com): Adds a browser bookmark for the black.com private email service.
+- Black Mail (black.com): Adds a Firefox toolbar bookmark for the black.com private email service.
 
 **Security and privacy**
 

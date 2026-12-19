@@ -696,16 +696,17 @@ bm_cat() {
            'app bm2 name="Other" cat=utilities platform=none easy=no method=bookmark url="https://other.example/" desc="d"'
 }
 
-@test "bookmark is idempotent and prints the import note once" {
+@test "bookmark is idempotent and prints the Firefox note once" {
   bm_cat
   f="$XX_CONFIG_DIR/bookmarks.html"
   export XX_NOTES_FILE="$BATS_TEST_TMPDIR/notes"
   run method_install bm
-  [[ "$output" == *"import"* ]]
+  [[ "$output" == *"Firefox's toolbar"* ]]
+  [[ "$output" != *"Import"* ]]
   run method_install bm
-  [[ "$output" != *"import"* ]]
+  [[ "$output" != *"toolbar"* ]]
   run method_install bm2
-  [[ "$output" != *"import"* ]]
+  [[ "$output" != *"toolbar"* ]]
   [ "$(grep -c 'cool.example' "$f")" = 1 ]
   [ "$(grep -c 'other.example' "$f")" = 1 ]
   grep -q 'NETSCAPE-Bookmark-file-1' "$f"
@@ -720,7 +721,7 @@ bm_cat() {
   [ ! -e "$XX_STATE_DIR/bookmarks-note" ]
   export XX_NOTES_FILE="$BATS_TEST_TMPDIR/notes"
   method_install bm2 > /dev/null
-  grep -q "Import Bookmarks from HTML" "$XX_NOTES_FILE"
+  grep -q "AmRRON" "$XX_NOTES_FILE"
   [ -e "$XX_STATE_DIR/bookmarks-note" ]
 }
 
@@ -735,6 +736,76 @@ bm_cat() {
   grep -q 'other.example' "$f"
   run method_check bm
   [ "$status" -ne 0 ]
+}
+
+# --- Firefox policy ---
+
+ffp_urls() { jq -r '.policies.Bookmarks[] | select(.Folder == "AmRRON") | .URL' "$XX_FIREFOX_POLICY"; }
+
+@test "ffpolicy: no file is created with the AmRRON toolbar folder and a journal row" {
+  bm_cat
+  [ ! -e "$XX_FIREFOX_POLICY" ]
+  method_install bm
+  method_install bm2
+  [ "$(jq -r '.policies.Bookmarks[0] | [.Title, .URL, .Placement, .Folder] | join("|")' "$XX_FIREFOX_POLICY")" = "Cool Site|https://cool.example/?a=1&b=2|toolbar|AmRRON" ]
+  [ "$(ffp_urls | wc -l)" = 2 ]
+  [ "$(stat -c %a "$XX_FIREFOX_POLICY")" = 644 ]
+  [ "$(journal_list install | awk -F'\t' -v d="$XX_FIREFOX_POLICY" '$3 == "file" && $4 == d && $5 == "-"' | wc -l)" = 1 ]
+  method_check bm
+}
+
+@test "ffpolicy: other policies and bookmarks are kept, and running twice adds no duplicates" {
+  bm_cat
+  mkdir -p "$(dirname "$XX_FIREFOX_POLICY")"
+  printf '%s\n' '{"policies":{"DisableTelemetry":true,"Bookmarks":[{"Title":"Mine","URL":"https://mine.example/","Placement":"menu"}]}}' > "$XX_FIREFOX_POLICY"
+  method_install bm
+  method_install bm
+  method_install bm2
+  [ "$(jq -r '.policies.DisableTelemetry' "$XX_FIREFOX_POLICY")" = true ]
+  [ "$(jq -r '.policies.Bookmarks | length' "$XX_FIREFOX_POLICY")" = 3 ]
+  [ "$(jq -r '.policies.Bookmarks[0].URL' "$XX_FIREFOX_POLICY")" = https://mine.example/ ]
+  [ "$(ffp_urls | wc -l)" = 2 ]
+}
+
+@test "ffpolicy: a malformed file is not touched, warns, and bookmarks.html still works" {
+  bm_cat
+  mkdir -p "$(dirname "$XX_FIREFOX_POLICY")"
+  printf '{ not json' > "$XX_FIREFOX_POLICY"
+  cp "$XX_FIREFOX_POLICY" "$BATS_TEST_TMPDIR/orig"
+  run method_install bm
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"$XX_FIREFOX_POLICY"* ]]
+  cmp "$XX_FIREFOX_POLICY" "$BATS_TEST_TMPDIR/orig"
+  grep -q 'cool.example' "$XX_CONFIG_DIR/bookmarks.html"
+  [ -z "$(journal_list install)" ]
+  method_check bm
+}
+
+@test "ffpolicy: remove drops only ours; undo restores the original bytes" {
+  bm_cat
+  mkdir -p "$(dirname "$XX_FIREFOX_POLICY")"
+  printf '%s' '{"policies":{"DisableTelemetry":true}}' > "$XX_FIREFOX_POLICY"
+  cp "$XX_FIREFOX_POLICY" "$BATS_TEST_TMPDIR/orig"
+  method_install bm
+  method_install bm2
+  method_remove bm
+  [ "$(ffp_urls)" = https://other.example/ ]
+  [ "$(jq -r '.policies.DisableTelemetry' "$XX_FIREFOX_POLICY")" = true ]
+  run method_check bm
+  [ "$status" -ne 0 ]
+  journal_undo install
+  cmp "$XX_FIREFOX_POLICY" "$BATS_TEST_TMPDIR/orig"
+}
+
+@test "ffpolicy: removing the last bookmark of a file we created deletes the file; undo of none removes it" {
+  bm_cat
+  method_install bm
+  [ -f "$XX_FIREFOX_POLICY" ]
+  method_remove bm
+  [ ! -e "$XX_FIREFOX_POLICY" ]
+  method_install bm2
+  journal_undo install
+  [ ! -e "$XX_FIREFOX_POLICY" ]
 }
 
 @test "bookmark with an empty url fails and remove never matches HREF=\"\"" {

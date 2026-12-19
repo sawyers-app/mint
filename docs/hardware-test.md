@@ -141,6 +141,10 @@ window (not over a pipe).
   step fail this way).
 - [ ] `amrron doctor`  **Expect:** green ticks for System, Apps, Conky; the Radio section says
   the radio is not set up yet (that is next). Exit 0: `echo $?`.
+- [ ] After setup, Firefox's toolbar has an AmRRON folder with Black Mail and the AmRRON library links
+  (restart Firefox first if it was open). `cat /etc/firefox/policies/policies.json` shows them under
+  `Bookmarks`. **Record:** whether Linux Mint's Firefox also ships its own
+  `/usr/lib/firefox/distribution/policies.json` (if it does, the folder may not show; say so).
 - [ ] Reboot or log out/in.  **Expect:** the Conky status overlay starts by itself.
 
 ### 3.1 Conky renders on Cinnamon

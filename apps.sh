@@ -177,7 +177,7 @@ app amrron-forms \
 app amrron-library \
   name="AmRRON reference library" cat=digital platform=none easy=yes \
   method=config \
-  desc="Browser bookmarks to AmRRON's forms, white papers, net schedule, AmCON level and a grid-square map." \
+  desc="Firefox toolbar bookmarks (in the \"AmRRON\" folder) to AmRRON's forms, white papers, net schedule, AmCON level and a grid-square map." \
   note="Links only: the pages stay on amrron.com (and arrl.org for the map), so you always read the current version."
 
 # source: https://gitlab.com/amrron/flmsg-viewer
@@ -633,7 +633,7 @@ app nmail \
 app blackmail \
   name="Black Mail (black.com)" cat=email platform=email easy=yes \
   method=bookmark url="https://black.com" \
-  desc="Adds a browser bookmark for the black.com private email service." \
+  desc="Adds a Firefox toolbar bookmark for the black.com private email service." \
   note="A web service, not a program: the installer only saves a bookmark."
 
 # --- Security and privacy -------------------------------------------------------

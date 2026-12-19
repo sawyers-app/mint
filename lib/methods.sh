@@ -1008,8 +1008,88 @@ _m_bm_fields() {
   _M_BMNAME="$(cat_name "$1")"
 }
 
-# _m_bm_add <url> <name>: add one bookmark to bookmarks.html (once per url).
-# Also used by catalog overrides that add several bookmarks (amrron-library).
+# --- Firefox policy (bookmarks on the toolbar) -----------------------------
+# Firefox on Linux reads /etc/firefox/policies/policies.json (XX_FIREFOX_POLICY overrides,
+# for tests). Our bookmarks are the "Bookmarks" entries whose Folder is "AmRRON"; every
+# other policy and bookmark in the file is kept. Changes go through the journal (scope
+# install), so undo restores the previous file exactly, or removes it if there was none.
+
+_m_ffpol_file() { printf '%s\n' "${XX_FIREFOX_POLICY:-/etc/firefox/policies/policies.json}"; }
+
+# _m_ffpol_ok <json>: 0 when it is an object whose policies (if any) is an object and whose
+# Bookmarks (if any) is an array, so our merge cannot damage it.
+_m_ffpol_ok() {
+  printf '%s' "$1" | jq -e '
+    type == "object" and ((.policies // {}) | type == "object")
+    and (((.policies // {}).Bookmarks // []) | type == "array")' >/dev/null 2>&1
+}
+
+# _m_ffpol_has <url>: 0 when the policy file lists that bookmark in our folder.
+_m_ffpol_has() {
+  local f
+  f="$(_m_ffpol_file)"
+  [ -f "$f" ] && jq -e --arg u "$1" 'any((.policies.Bookmarks // [])[]?; .Folder == "AmRRON" and .URL == $u)' "$f" >/dev/null 2>&1
+}
+
+# _m_ffpol_sync <add|del> <url> [name]: merge our entry into (or out of) the policy file.
+# Sets _M_FFPOL_OK=1 when the policy is in place. Never fails the app: on a problem it
+# warns and leaves bookmarks.html as the way in.
+_m_ffpol_sync() {
+  local op="$1" url="$2" name="${3:-}" f cur="" new tmp backup
+  _M_FFPOL_OK=0
+  f="$(_m_ffpol_file)"
+  if ! command -v jq >/dev/null 2>&1; then
+    log_warn "jq is missing, so the bookmarks were not added to Firefox. Install jq and run this again."
+    return 0
+  fi
+  if sudo test -e "$f"; then
+    cur="$(sudo cat "$f")" || { log_warn "Could not read $f, so the bookmarks were not added to Firefox."; return 0; }
+    if ! _m_ffpol_ok "$cur"; then
+      log_warn "Firefox policy file $f is not valid JSON (or has an unexpected layout), so it was left alone and the bookmarks were not added to Firefox. Fix or remove it, then run this again."
+      return 0
+    fi
+  else
+    [ "$op" = add ] || return 0
+    cur='{}'
+  fi
+  if [ "$op" = add ]; then
+    new="$(printf '%s' "$cur" | jq --arg u "$url" --arg n "$name" '
+      .policies.Bookmarks = ((.policies.Bookmarks // []) as $b
+        | if any($b[]; .Folder == "AmRRON" and .URL == $u) then $b
+          else $b + [{Title: $n, URL: $u, Placement: "toolbar", Folder: "AmRRON"}] end)')" \
+      || { log_warn "Could not update the Firefox bookmark list. Bookmarks stay in bookmarks.html."; return 0; }
+  else
+    new="$(printf '%s' "$cur" | jq --arg u "$url" '
+      if (.policies.Bookmarks // null) == null then .
+      else .policies.Bookmarks |= map(select((.Folder == "AmRRON" and .URL == $u) | not))
+        | if (.policies.Bookmarks | length) == 0 then del(.policies.Bookmarks) else . end end')" \
+      || { log_warn "Could not update the Firefox bookmark list. Remove the bookmark by hand."; return 0; }
+  fi
+  _M_FFPOL_OK=1
+  if [ "$(printf '%s' "$cur" | jq -S .)" = "$(printf '%s' "$new" | jq -S .)" ] && sudo test -e "$f"; then
+    return 0   # nothing to change
+  fi
+  if [ "$op" = del ] && [ "$(printf '%s' "$new" | jq -c '(.policies // {}) | length')" = 0 ]; then
+    # We made this file and nothing else is in it now: put things back as they were.
+    backup="$(journal_list install | awk -F'\t' -v d="$f" '$3 == "file" && $4 == d && !f { print $5; f = 1 }')" || backup=""
+    if [ "$backup" = "-" ]; then
+      journal_file_uninstall install "$f" || log_warn "Could not remove $f. Delete it by hand if Firefox still shows the AmRRON folder."
+      return 0
+    fi
+  fi
+  tmp="$(mktemp "$XX_CACHE_DIR/ffpol.XXXXXX")" || { log_warn "Could not make a temporary file. Bookmarks stay in bookmarks.html."; _M_FFPOL_OK=0; return 0; }
+  printf '%s\n' "$new" > "$tmp"
+  if ! journal_file_install install "$tmp" "$f" 0644; then
+    log_warn "Could not update $f. Bookmarks stay in bookmarks.html."
+    _M_FFPOL_OK=0
+  fi
+  rm -f "$tmp"
+  return 0
+}
+
+# _m_bm_add <url> <name>: add one bookmark to bookmarks.html (once per url) and to
+# Firefox's policy file. Also used by catalog overrides that add several bookmarks
+# (amrron-library).
 _m_bm_add() {
   local url name f note
   url="$(_m_html_escape "$1")"
@@ -1029,27 +1109,41 @@ _m_bm_add() {
       return 1
     fi
   fi
+  _m_ffpol_sync add "$1" "$2"
   note="$XX_STATE_DIR/bookmarks-note"
   if [ ! -f "$note" ]; then
-    ui_note "Bookmarks saved to $f. In Firefox, import them once: Bookmarks > Manage Bookmarks > Import and Backup > Import Bookmarks from HTML."
+    if [ "$_M_FFPOL_OK" = 1 ]; then
+      ui_note "Your bookmarks are in Firefox's toolbar, in the \"AmRRON\" folder. If Firefox is open, restart it to see them. A copy for other browsers is in $f."
+    else
+      ui_note "Bookmarks saved to $f. Firefox could not be set up automatically; import that file from Firefox's Bookmarks > Manage Bookmarks > Import and Backup."
+    fi
     # Marked shown only once it reached the user: kept for the run summary, or on a terminal.
     if ui_notes_captured || [ -t 1 ]; then
-      : > "$note" || log_warn "Could not write $note; the import note may show again."
+      : > "$note" || log_warn "Could not write $note; the note may show again."
     fi
   fi
 }
 
-# _m_bm_has <url>: 0 when bookmarks.html has that url.
+# _m_bm_has <url>: 0 when bookmarks.html has that url (and, when Firefox's policy file
+# is usable, that file has it too).
 _m_bm_has() {
-  local f
+  local f pf cur
   f="$(_m_bm_file)"
-  [ -f "$f" ] && grep -qF "HREF=\"$(_m_html_escape "$1")\"" "$f"
+  [ -f "$f" ] && grep -qF "HREF=\"$(_m_html_escape "$1")\"" "$f" || return 1
+  pf="$(_m_ffpol_file)"
+  command -v jq >/dev/null 2>&1 || return 0
+  if [ -f "$pf" ]; then
+    cur="$(cat "$pf" 2>/dev/null)" || return 0
+    _m_ffpol_ok "$cur" || return 0   # malformed: we never touch it, so don't loop on it
+  fi
+  _m_ffpol_has "$1"
 }
 
 # _m_bm_del <url>: remove that url's bookmark (nothing else).
 _m_bm_del() {
   local f
   f="$(_m_bm_file)"
+  _m_ffpol_sync del "$1"
   [ -f "$f" ] || return 0
   # shellcheck disable=SC2016  # an awk program, not shell
   if ! XX_BM_URL="HREF=\"$(_m_html_escape "$1")\"" write_atomic "$f" awk 'index($0, ENVIRON["XX_BM_URL"]) == 0' "$f"; then
