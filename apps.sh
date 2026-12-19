@@ -3257,3 +3257,12 @@ meshcore-tools::doctor() {
   source "$XX_REPO_DIR/lib/meshcore.sh" || return 1
   mc_doctor_row
 }
+
+# meshcore-tools::remove: the generic apt removal, then say where the firmware saved for
+# offline use is (kept: it is the user's download, a few hundred MB).
+meshcore-tools::remove() {
+  local d="$XX_STATE_DIR/meshcore"
+  m_apt_remove meshcore-tools || return 1
+  [ -d "$d" ] || return 0
+  ui_note "The MeshCore firmware saved for offline use is still in $d. Delete that folder to free the space if you no longer need it."
+}

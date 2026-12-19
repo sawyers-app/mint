@@ -18,7 +18,8 @@ Usage: ${XX_PREFIX} meshcore [flash] [options]     put MeshCore on a board (asks
 
 MeshCore is off-grid text messaging over LoRa radios that relay for each other.
 Roles (pick one per board):
-  companion-ble   Companion, Bluetooth: your phone's MeshCore app connects to it (PIN 123456)
+  companion-ble   Companion, Bluetooth: your phone's MeshCore app connects to it
+                  (PIN 123456, or the one on its screen)
   companion-usb   Companion, USB: a computer or phone talks to it over a USB cable
   repeater        Repeater: sits up high and relays messages for everyone; no app connects to it
 
@@ -36,7 +37,8 @@ How each kind of board is flashed:
     esptool. Most switch into flashing mode by themselves. If it cannot connect: hold BOOT,
     press and let go of RESET, let go of BOOT, and run it again.
   nRF52 (RAK4631, T-Echo, T1000-E, Heltec T114, ProMicro...): double-tap the RESET button;
-    a drive appears and the firmware is copied onto it.
+    a drive appears and the firmware is copied onto it. Do that when the command says so:
+    a drive that was already there is only used if you say yes (or name it with --drive).
   RP2040 (Pico W, Pico 2 W, RAK11310, Xiao RP2040...): hold BOOTSEL while plugging it in;
     the RPI-RP2 drive appears and the firmware is copied onto it.
   STM32 (Wio-E5, RAK3172, Nucleo-WL55...): through an ST-Link programmer (wired to SWDIO,
@@ -45,7 +47,7 @@ How each kind of board is flashed:
 Use a USB data cable (some cables only charge). Your radio's control (CAT) port is never used.
 Every file is checked against its pinned checksum before it is written.
 Offline: 'download --all' saves everything (a few hundred MB) under
-  ${XDG_STATE_HOME:-\$HOME/.local/state}/${XX_NAME}/meshcore/<version>/; flashing uses those copies first.
+  ${XX_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/$XX_NAME}/meshcore/<version>/; flashing uses those copies first.
 U
 }
 
@@ -161,6 +163,8 @@ _mc_download() {
     erow="$(mc_row "$board" erase)" || erow=""
     [ -z "$erow" ] || rows+=$'\n'"$erow"
   fi
+  # Boards share erasers: each file once.
+  rows="$(awk -F'\t' 'NF && !seen[$5]++' <<< "$rows")"
   log_mark_latest
   ui_note "Saving MeshCore firmware for offline use (each file is checked against its pinned checksum)."
   while IFS= read -r r; do
@@ -216,7 +220,7 @@ _mc_flash() {
   fi
   if [ "$erase" = 1 ] && [ "$can_erase" = 0 ]; then
     if [ "$fam" = nrf52 ]; then
-      mc_fail "MeshCore publishes no eraser for $board that $XX_NAME can use (its eraser is only on MeshCore's web flasher). Nothing was changed." "Use the 'Erase Flash' button at https://flasher.meshcore.io in Chrome or Edge, then run this again without --erase."
+      mc_fail "MeshCore lists no eraser for $board. Nothing was changed." "Use the 'Erase Flash' button at https://flasher.meshcore.io in Chrome or Edge if it offers one for this board, then run this again without --erase."
     else
       mc_fail "MeshCore publishes no eraser for $(mc_family_label "$fam") boards. Nothing was changed." "Run this again without --erase (the new firmware replaces the old one)."
     fi
@@ -261,7 +265,7 @@ _mc_flash() {
   fi
   case "$fam" in
     esp32) mc_flash_esp32 "$port" "$path" "$sha" "$erase" || return 1 ;;
-    nrf52|rp2040) mc_flash_uf2 "$fam" "$path" "$sha" "$epath" "$esha" "$drive" || return 1 ;;
+    nrf52|rp2040) mc_flash_uf2 "$fam" "$path" "$sha" "$epath" "$esha" "$drive" "$MC_ASK" || return 1 ;;
     stm32) mc_flash_stm32 "$path" "$sha" "$erase" || return 1 ;;
   esac
   ui_ok "MeshCore $(mc_version) is on the $board as $(mc_role_label "$role")."

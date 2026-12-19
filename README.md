@@ -373,7 +373,7 @@ for each other. `amrron meshcore` puts MeshCore's own firmware on any board it p
 firmware for (about 110 boards), as one of:
 
 - **Companion, Bluetooth** (`companion-ble`): your phone's MeshCore app connects to it
-  (PIN 123456 unless the board's screen shows another).
+  (PIN 123456, or the one on its screen).
 - **Companion, USB** (`companion-usb`): a computer or phone talks to it over a USB cable.
 - **Repeater** (`repeater`): sits up high and relays messages for everyone; no app connects
   to it. Set it up afterwards over USB (frequency, name, admin password).
@@ -388,20 +388,24 @@ How each kind of board is flashed (the command tells you when):
 | Chip | Boards (examples) | How |
 |---|---|---|
 | ESP32 | Heltec V3/V4, T-Beam, T-Deck, Xiao S3/C3, Station G2 | over its USB port with esptool. If it cannot connect: hold BOOT, press and let go of RESET, let go of BOOT, run it again. |
-| nRF52 | RAK4631, T-Echo, T1000-E, Heltec T114, ProMicro | double-tap RESET: a drive appears and the firmware is copied onto it |
+| nRF52 | RAK4631, T-Echo, T1000-E, Heltec T114, ProMicro | double-tap RESET when told: a new drive appears and the firmware is copied onto it (a drive that was already there is used only if you say yes, or name it with `--drive`) |
 | RP2040 | Pico W, Pico 2 W, RAK11310, Xiao RP2040 | hold BOOTSEL while plugging it in: the RPI-RP2 drive appears |
 | STM32 | Wio-E5, RAK3172, Nucleo-WL55 | through an ST-Link programmer wired to SWDIO, SWCLK, GND and 3.3V (a Nucleo has one built in) |
 
 `--erase` wipes the board first: recommended when it ran Meshtastic or other firmware
-before (its settings and contacts are lost). On nRF52 boards it uses MeshCore's eraser
-where MeshCore publishes one for that board; otherwise the command says to use the
-"Erase Flash" button at flasher.meshcore.io. RP2040 boards have no eraser (none is needed).
+before (its settings and contacts are lost). On nRF52 boards it uses MeshCore's own eraser
+for that board (from MeshCore's GitHub or its web flasher, flasher.meshcore.io, pinned by
+checksum); about 20 nRF52 boards have none listed, and the command says so. RP2040 boards
+have no eraser (none is needed).
 
 **Offline:** `amrron meshcore download --all` (a few hundred MB) saves every file under
 `~/.local/state/amrron/meshcore/<version>/`; later flashes use those copies, with no
-internet. Every file comes from MeshCore's GitHub releases and is checked against a pinned
-checksum right before it is written. Use a USB data cable (some only charge); your radio's
-control (CAT) port is never used. No room server firmware is offered.
+internet. Every file comes from MeshCore (its GitHub releases, or its web flasher for some
+erasers) and is checked against a pinned checksum before the board is erased and again
+right before it is written. Use a USB data cable (some only charge). Your station's own
+serial ports are never offered: the radio's control and keying ports (both ports of a
+dual-port radio cable), the Digirig, and the GPS. No room server firmware is offered.
+Removing the tools keeps the saved firmware; delete that folder yourself to free the space.
 
 ## Updating
 

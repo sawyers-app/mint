@@ -555,6 +555,19 @@ Install the tools first: `amrron setup --only meshcore-tools`.
   is for ESP32-C3"); the board still runs its firmware.
 - [ ] `--port /dev/radio-cat` (or the Digirig's by-id name). **Expect:** refused: "your
   radio's control (CAT) port"; `amrron test` still keys the radio afterwards.
+- [ ] ESP32 with native USB (T-Deck, Xiao S3, Heltec V4...) with `--erase`. **Expect:** if
+  the board comes back under another `/dev/serial/by-id` name after the erase, the command
+  says "The board came back as ..." and writes to the new port. **Record:** the port name
+  before and after: ______
+- [ ] A RAK4631 (Board-ID `WisBlock-RAK4631-Board`, not "nRF52"). **Expect:** accepted
+  and flashed.
+- [ ] Put an nRF52 board in bootloader mode BEFORE running the command, then run it with
+  `--board/--role`. **Expect:** that drive is not used; "already mounted ... --drive".
+  Interactively, the command asks whether that drive is the board.
+- [ ] A dual-port radio cable (FT-991A/FT-710/FTDX10, CP2105) plugged in. **Expect:**
+  neither of its two ports is offered; `--port` with either is refused.
+- [ ] A T-Echo or Wio Tracker L1 with `--erase` (eraser from flasher.meshcore.io).
+  **Expect:** the QSPI eraser is copied, then the firmware.
 - [ ] nRF52, Companion Bluetooth with `--erase`: when told, double-tap RESET. **Expect:**
   the drive is found, MeshCore's eraser is copied, the board restarts, the drive comes back
   (double-tap again if it does not), the firmware is copied; the phone app pairs.

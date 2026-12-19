@@ -129,11 +129,13 @@ Pre-releases are not offered (GitHub's "latest" skips them): pin those by hand.
 MeshCore firmware is not in apps.sh: `config/meshcore/firmware.tsv` lists one file per
 board and role, made by `dev/bump-meshcore [version]` (default: the newest
 `companion-v<ver>` release; `repeater-v<ver>` must exist too). It pins GitHub's own sha256
-digest of each asset (nothing is downloaded), skips room servers, takes the nRF52 eraser
-for each board from the web flasher's `config.json` (pinned from
-meshcore-dev/nRF52-Flash-Format), and prints the diff. Never edit the list by hand: a row
-that is not a meshcore-dev GitHub release download with a 64-hex sha256 makes
-`amrron meshcore` refuse the whole list.
+digest of each asset, skips room servers, takes the nRF52 eraser for each board from the
+web flasher's `config.json` (pinned from meshcore-dev/nRF52-Flash-Format when it is there;
+otherwise from `https://flasher.meshcore.io/firmware/`, MeshCore's own site, downloaded once
+to compute the sha256), and prints the diff. Never edit the list by hand: a row whose URL is
+not a meshcore-dev GitHub release download (or, for an `erase` row only, a `.uf2` under
+`https://flasher.meshcore.io/firmware/`) with a 64-hex sha256 makes `amrron meshcore` refuse
+the whole list.
 
 ## Change what Easy Install installs
 

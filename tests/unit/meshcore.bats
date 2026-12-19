@@ -18,8 +18,8 @@ setup() {
   export PATH="$T/bin:$PATH" FAKE_WEB="$T/web" FAKE_WEB_STDIN="$T/stdin.txt"
   export XX_MC_MANIFEST="$T/firmware.tsv" XX_SERIAL_BYID_DIR="$T/byid"
   export XX_MC_RADIO_CAT="$T/dev/radio-cat" XX_MC_MEDIA_DIRS="$T/media/tester"
-  export XX_MC_POLL=0.05 XX_MC_UF2_TIMEOUT=1
-  export ID_STUB_GROUPS="tester dialout" SYSTEMCTL_STUB_INACTIVE="ModemManager.service"
+  export XX_MC_POLL=0.05 XX_MC_UF2_TIMEOUT=5 XX_MC_DIGIRIG="$T/dev/digirig" XX_GPSD_DEFAULT="$T/gpsd"
+  export ID_STUB_GROUPS="tester dialout audio" SYSTEMCTL_STUB_INACTIVE="ModemManager.service"
   # Two USB serial ports: the radio's CAT cable (CP2102, also /dev/radio-cat) and a LoRa board.
   : > "$T/dev/ttyUSB0"; : > "$T/dev/ttyACM0"
   ln -s "$T/dev/ttyUSB0" "$T/byid/usb-Silicon_Labs_CP2102_USB_to_UART-if00-port0"
@@ -63,6 +63,14 @@ row() {
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$url" "$(sha "$T/fw/$4")"
 }
 
+# flasher_row <board> <file>: an nRF52 eraser row served by MeshCore's own web flasher.
+flasher_row() {
+  local url="https://flasher.meshcore.io/firmware/$2"
+  printf 'eraser %s\n' "$2" > "$T/fw/$2"
+  web_put "$url" "$T/fw/$2"
+  printf '%s\terase\tnrf52\t%s\t%s\t%s\n' "$1" "$2" "$url" "$(sha "$T/fw/$2")"
+}
+
 write_manifest() {
   esp_image "$T/fw/Test_S3_companion_radio_ble-v9.9.9-abc1234-merged.bin" 9
   esp_image "$T/fw/Test_S3_companion_radio_usb-v9.9.9-abc1234-merged.bin" 9
@@ -80,6 +88,8 @@ write_manifest() {
     row "Test Echo" companion-ble nrf52 Test_Echo_companion_radio_ble-v9.9.9-abc1234.uf2 companion-v9.9.9
     row "Test Echo" repeater nrf52 Test_Echo_repeater-v9.9.9-abc1234.uf2 repeater-v9.9.9
     row "Test Echo" erase nrf52 FLASH_ERASE_nrf52_softdevice_v6.uf2 v1.1 nRF52-Flash-Format
+    row "Test QSPI" companion-ble nrf52 Test_QSPI_companion_radio_ble-v9.9.9-abc1234.uf2 companion-v9.9.9
+    flasher_row "Test QSPI" Test_QSPIFlash_Format-v1.2.uf2
     row "Test Card" companion-ble nrf52 Test_Card_companion_radio_ble-v9.9.9-abc1234.uf2 companion-v9.9.9
     row "Test Pico" companion-usb rp2040 Test_Pico_companion_radio_usb-v9.9.9-abc1234.uf2 companion-v9.9.9
     row "Test Wio E5" companion-usb stm32 Test_Wio_E5_companion_radio_usb-v9.9.9-abc1234.hex companion-v9.9.9
@@ -93,8 +103,38 @@ uf2_drive() {
   printf 'UF2 Bootloader 0.9.2\nModel: Test board\nBoard-ID: %s\n' "$2" > "$T/media/tester/$1/INFO_UF2.TXT"
 }
 
+# wait_log <n>: wait (at most 20 s) until the command has started waiting for a new bootloader
+# drive <n> times; the user double-taps RESET only then. Bounded, so a failing run never hangs.
+wait_log() {
+  local i c
+  for i in $(seq 400); do
+    # Only the timestamped logs: latest.log is a link to the same file.
+    c="$(cat "$XDG_STATE_HOME"/amrron/logs/[0-9]*.log 2>/dev/null | grep -c 'Waiting for a new bootloader drive')" || c=0
+    [ "$c" -ge "$1" ] && return 0
+    sleep 0.05
+  done
+  return 0
+}
+
+# wait_file <path>: wait (at most 20 s) for a file.
+wait_file() {
+  local i
+  for i in $(seq 400); do [ -f "$1" ] && return 0; sleep 0.05; done
+  return 0
+}
+
+# uf2_later <name> <board-id>: the drive appears once the command waits for it (as when the
+# user double-taps RESET). Tests that use it must `wait`.
+uf2_later() { ( wait_log 1; uf2_drive "$1" "$2" ) & }
+
+# rak_drive <name>: a RAK4631 bootloader drive (its Board-ID does not say nRF52).
+rak_drive() {
+  mkdir -p "$T/media/tester/$1"
+  printf 'UF2 Bootloader 0.4.3 lib/nrfx (v2.0.0) lib/tinyusb (0.10.1-41-gdf0cda2d) lib/uf2 (remotes/origin/configupdate-9-gadbb8c7)\nModel: WisBlock RAK4631 Board\nBoard-ID: WisBlock-RAK4631-Board\nSoftDevice: S140 version 6.1.1\nDate: Dec  1 2021\n' > "$T/media/tester/$1/INFO_UF2.TXT"
+}
+
 logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
-runlog() { cat "$XDG_STATE_HOME"/amrron/logs/*.log; }
+runlog() { cat "$XDG_STATE_HOME"/amrron/logs/[0-9]*.log; }
 cache() { printf '%s/amrron/meshcore/%s\n' "$XDG_STATE_HOME" "$1"; }
 
 # --- manifest ---------------------------------------------------------------------------
@@ -183,8 +223,9 @@ cache() { printf '%s/amrron/meshcore/%s\n' "$XDG_STATE_HOME" "$1"; }
 }
 
 @test "nRF52: the .uf2 is copied to the bootloader drive, then synced" {
-  uf2_drive TECHOBOOT "nRF52840-TEcho-v1"
+  uf2_later TECHOBOOT "nRF52840-TEcho-v1"
   run mc flash --board "Test Echo" --role repeater
+  wait
   [ "$status" -eq 0 ]
   [ -f "$T/media/tester/TECHOBOOT/Test_Echo_repeater-v9.9.9-abc1234.uf2" ]
   grep -q '^sync' "$STUB_LOG"
@@ -192,8 +233,9 @@ cache() { printf '%s/amrron/meshcore/%s\n' "$XDG_STATE_HOME" "$1"; }
 }
 
 @test "RP2040: the .uf2 goes to the RPI-RP2 drive" {
-  uf2_drive RPI-RP2 "RPI-RP2"
+  uf2_later RPI-RP2 "RPI-RP2"
   run mc flash --board "Test Pico" --role companion-usb
+  wait
   [ "$status" -eq 0 ]
   [ -f "$T/media/tester/RPI-RP2/Test_Pico_companion_radio_usb-v9.9.9-abc1234.uf2" ]
   assert_output --partial "BOOTSEL"
@@ -288,6 +330,7 @@ cache() { printf '%s/amrron/meshcore/%s\n' "$XDG_STATE_HOME" "$1"; }
 # --- UF2 drive --------------------------------------------------------------------------
 
 @test "UF2: no drive shows up in time -> a clear failure, nothing copied" {
+  export XX_MC_UF2_TIMEOUT=1
   run mc flash --board "Test Echo" --role repeater
   [ "$status" -ne 0 ]
   assert_output --partial "Fix:"
@@ -295,15 +338,16 @@ cache() { printf '%s/amrron/meshcore/%s\n' "$XDG_STATE_HOME" "$1"; }
 }
 
 @test "UF2: a drive that is not an nRF52 bootloader is refused" {
-  uf2_drive RPI-RP2 "RPI-RP2"
+  uf2_later RPI-RP2 "RPI-RP2"
   run mc flash --board "Test Echo" --role repeater
+  wait
   [ "$status" -ne 0 ]
   [ ! -f "$T/media/tester/RPI-RP2/Test_Echo_repeater-v9.9.9-abc1234.uf2" ]
 }
 
 @test "UF2: a drive that appears while waiting is used" {
-  export XX_MC_UF2_TIMEOUT=5 XX_MC_POLL=0.2
-  ( sleep 1; uf2_drive LATE "nRF52840-Test" ) &
+  export XX_MC_POLL=0.2
+  uf2_later LATE "nRF52840-Test"
   run mc flash --board "Test Echo" --role repeater
   wait
   [ "$status" -eq 0 ]
@@ -329,11 +373,12 @@ cache() { printf '%s/amrron/meshcore/%s\n' "$XDG_STATE_HOME" "$1"; }
 
 @test "erase: nRF52 copies MeshCore's eraser first, then the firmware" {
   export XX_MC_UF2_TIMEOUT=10
-  uf2_drive TECHOBOOT "nRF52840-TEcho-v1"
   D="$T/media/tester/TECHOBOOT"
-  # The board restarts after the eraser arrives: its drive goes away, then comes back.
-  ( while [ ! -f "$D/FLASH_ERASE_nrf52_softdevice_v6.uf2" ]; do sleep 0.05; done
-    rm "$D/INFO_UF2.TXT"; sleep 0.5; uf2_drive TECHOBOOT "nRF52840-TEcho-v1" ) &
+  # The drive appears once the command waits; the board restarts after the eraser arrives:
+  # its drive goes away, then comes back.
+  ( wait_log 1; uf2_drive TECHOBOOT "nRF52840-TEcho-v1"
+    wait_file "$D/FLASH_ERASE_nrf52_softdevice_v6.uf2"
+    rm -f "$D/INFO_UF2.TXT"; wait_log 2; uf2_drive TECHOBOOT "nRF52840-TEcho-v1" ) &
   run mc flash --board "Test Echo" --role companion-ble --erase < /dev/null
   wait
   [ "$status" -eq 0 ]
@@ -345,11 +390,10 @@ cache() { printf '%s/amrron/meshcore/%s\n' "$XDG_STATE_HOME" "$1"; }
 }
 
 @test "erase: an nRF52 board with no published eraser says so and writes nothing" {
-  uf2_drive CARDBOOT "nRF52840-Card"
   run mc flash --board "Test Card" --role companion-ble --erase
   [ "$status" -ne 0 ]
   assert_output --partial "flasher.meshcore.io"
-  [ ! -f "$T/media/tester/CARDBOOT/Test_Card_companion_radio_ble-v9.9.9-abc1234.uf2" ]
+  [ -z "$(find "$T/media" -name '*.uf2')" ]
 }
 
 @test "erase: STM32 st-flash erase runs before the write" {
@@ -459,6 +503,7 @@ bump_fixture() {
     $(asset Test_S3_companion_radio_ble-v9.9.10-def5678-merged.bin $c),
     $(asset Test_S3_companion_radio_ble-v9.9.10-def5678.bin $c),
     $(asset Test_Echo_companion_radio_ble-v9.9.10-def5678.uf2 $c),
+    $(asset Test_QSPI_companion_radio_ble-v9.9.10-def5678.uf2 $c),
     $(asset Test_Echo_companion_radio_ble-v9.9.10-def5678.zip $c),
     $(asset Test_Pico_companion_radio_usb-v9.9.10-def5678.uf2 $c),
     $(asset Test_Pico_companion_radio_usb-v9.9.10-def5678.bin $c),
@@ -472,7 +517,11 @@ bump_fixture() {
   api_put "repos_meshcore-dev_nRF52-Flash-Format_releases_latest" "{\"tag_name\":\"v1.1\",\"assets\":[
     $(asset FLASH_ERASE_nrf52_softdevice_v6.uf2 v1.1 nRF52-Flash-Format),
     $(asset FLASH_ERASE_nrf52_softdevice_v6.zip v1.1 nRF52-Flash-Format)]}"
-  cfg='{"device":[{"name":"Test Echo","type":"nrf52","erase":"FLASH_ERASE_nrf52_softdevice_v6.zip",
+  printf 'qspi eraser' > "$T/qspi.uf2"
+  web_put https://flasher.meshcore.io/firmware/Test_QSPIFlash_Format-v1.2.uf2 "$T/qspi.uf2"
+  cfg='{"staticPath":"/firmware","device":[{"name":"Test QSPI","type":"nrf52","erase":"Test_QSPIFlash_Format-v1.2.zip",
+    "firmware":[{"role":"companionBle","github":{"files":{"download":"Test_QSPI_companion_radio_ble.*?\\.uf2"}}}]},
+    {"name":"Test Echo","type":"nrf52","erase":"FLASH_ERASE_nrf52_softdevice_v6.zip",
     "firmware":[{"role":"companionBle","github":{"files":{"flash":"Test_Echo_companion_radio_ble.*?\\.zip","download":"Test_Echo_companion_radio_ble.*?\\.uf2"}}},
                 {"role":"repeater","github":{"files":{"flash":"Test_Echo_[rR]epeater.*?\\.zip","download":"Test_Echo_[rR]epeater.*?\\.uf2"}}}]}]}'
   api_put "repos_meshcore-dev_flasher.meshcore.io_contents_config.json" \
@@ -492,11 +541,12 @@ bump_fixture() {
   grep -qP "^Test Echo\tcompanion-ble\tnrf52\tTest_Echo_companion_radio_ble-v9.9.10-def5678.uf2\t" "$m"
   grep -qP "^Test Echo\terase\tnrf52\tFLASH_ERASE_nrf52_softdevice_v6.uf2\t$GH/nRF52-Flash-Format/releases/download/v1.1/" "$m"
   grep -qP "^Test Pico\tcompanion-usb\trp2040\t.*\.uf2\t" "$m"
+  grep -qP "^Test QSPI\terase\tnrf52\tTest_QSPIFlash_Format-v1.2.uf2\thttps://flasher.meshcore.io/firmware/Test_QSPIFlash_Format-v1.2.uf2\t$(sha "$T/qspi.uf2")$" "$m"
   grep -qP "^Test Wio E5\tcompanion-usb\tstm32\t.*\.hex\t" "$m"
   run -1 grep -i room "$m"
   run -1 grep -P '\.zip\t' "$m"
   run grep -c . "$m"
-  [ "$output" -eq 10 ]   # 3 comment lines + 7 rows
+  [ "$output" -eq 12 ]   # 3 comment lines + 9 rows
   # The result is a valid list for the command.
   run mc list
   [ "$status" -eq 0 ]
@@ -540,4 +590,213 @@ bump_fixture() {
   run mc flash < <(printf 'C3\n\ny\n')
   [ "$status" -eq 1 ]
   assert_output --partial "damaged"
+}
+
+# --- review fixes (C-1, I-1..I-3, M-1..M-12) --------------------------------------------
+
+@test "C-1 nRF52: a RAK4631 bootloader (Board-ID WisBlock-RAK4631-Board) is accepted" {
+  ( wait_log 1; rak_drive RAK4631 ) &
+  run mc flash --board "Test Echo" --role repeater
+  wait
+  [ "$status" -eq 0 ]
+  [ -f "$T/media/tester/RAK4631/Test_Echo_repeater-v9.9.9-abc1234.uf2" ]
+}
+
+@test "C-1 nRF52: a WisMesh Tag bootloader (Board-ID WisMesh-Tag) is accepted" {
+  uf2_later WISMESH "WisMesh-Tag"
+  run mc flash --board "Test Echo" --role repeater
+  wait
+  [ "$status" -eq 0 ]
+  [ -f "$T/media/tester/WISMESH/Test_Echo_repeater-v9.9.9-abc1234.uf2" ]
+}
+
+@test "C-1 nRF52: a bootloader that says another family (ESP32-S3) is refused" {
+  uf2_later S3BOOT "ESP32-S3-DevKitC-1"
+  run mc flash --board "Test Echo" --role repeater
+  wait
+  [ "$status" -ne 0 ]
+  [ -z "$(find "$T/media" -name '*.uf2')" ]
+}
+
+@test "I-1 UF2: a drive that was already mounted is not used without --drive (non-interactive)" {
+  uf2_drive OLDBOOT "nRF52840-Other"
+  export XX_MC_UF2_TIMEOUT=1
+  run mc flash --board "Test Echo" --role repeater
+  [ "$status" -ne 0 ]
+  assert_output --partial "--drive"
+  [ ! -f "$T/media/tester/OLDBOOT/Test_Echo_repeater-v9.9.9-abc1234.uf2" ]
+}
+
+@test "I-1 UF2: an already-mounted drive is used only after a yes (interactive)" {
+  uf2_drive OLDBOOT "nRF52840-Other"
+  # search "Echo", role 2 (repeater), erase: No, confirm: yes, use the drive already there: yes
+  run mc flash < <(printf 'Echo\n2\n\ny\ny\n')
+  [ "$status" -eq 0 ]
+  assert_output --partial "already"
+  [ -f "$T/media/tester/OLDBOOT/Test_Echo_repeater-v9.9.9-abc1234.uf2" ]
+}
+
+@test "I-1 UF2: a new drive is used even when another one was already mounted" {
+  uf2_drive OLDBOOT "nRF52840-Other"
+  uf2_later NEWBOOT "nRF52840-New"
+  run mc flash --board "Test Echo" --role repeater
+  wait
+  [ "$status" -eq 0 ]
+  [ -f "$T/media/tester/NEWBOOT/Test_Echo_repeater-v9.9.9-abc1234.uf2" ]
+  [ ! -f "$T/media/tester/OLDBOOT/Test_Echo_repeater-v9.9.9-abc1234.uf2" ]
+}
+
+@test "I-2 ports: both ports of a CP2105 dual-UART radio (and their ttys) are kept out" {
+  source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/meshcore.sh"
+  rm -f "$T/byid"/usb-Silicon_Labs_CP2102*
+  : > "$T/dev/ttyUSB1"
+  ln -s "$T/dev/ttyUSB0" "$T/byid/usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_00A1B2C3-if00-port0"
+  ln -s "$T/dev/ttyUSB1" "$T/byid/usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_00A1B2C3-if01-port0"
+  run mc_serial_ports
+  [ "$output" = "$LORA" ]
+  run mc flash --board "Test S3" --role companion-ble --port "$T/byid/usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_00A1B2C3-if01-port0"
+  [ "$status" -ne 0 ]
+  assert_output --partial "radio"
+  run mc flash --board "Test S3" --role companion-ble --port "$T/dev/ttyUSB1"
+  [ "$status" -ne 0 ]
+  assert_output --partial "radio"
+  run -1 grep -q '^esptool' "$STUB_LOG"
+}
+
+@test "I-2 ports: /dev/digirig is kept out even when radio.conf does not name it" {
+  source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/meshcore.sh"
+  rm -f "$T/dev/radio-cat"
+  : > "$T/dev/ttyUSB2"
+  ln -s "$T/dev/ttyUSB2" "$T/byid/usb-Silicon_Labs_CP2102N_Digirig-if00-port0"
+  ln -s "$T/dev/ttyUSB2" "$T/dev/digirig"
+  run mc_serial_ports
+  refute_output --partial "Digirig"
+}
+
+@test "M-11 ports: radio.conf's CAT and PTT devices are kept out; the radio's real tty is refused" {
+  source "$REPO_ROOT/lib/brand.sh"; source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/meshcore.sh"
+  xx_paths_init
+  rm -f "$T/dev/radio-cat"
+  : > "$T/dev/ttyUSB3"
+  ln -s "$T/dev/ttyUSB3" "$T/byid/usb-FTDI_FT232R_PTT-if00-port0"
+  printf 'XX_CAT_DEV="%s"\nXX_PTT_DEV=%s\n' "$T/dev/ttyUSB0" "$T/dev/ttyUSB3" > "$XX_CONFIG_DIR/radio.conf"
+  run mc_serial_ports
+  [ "$output" = "$LORA" ]
+  run mc flash --board "Test S3" --role companion-ble --port "$T/dev/ttyUSB0"
+  [ "$status" -ne 0 ]
+  assert_output --partial "radio"
+  run -1 grep -q '^esptool' "$STUB_LOG"
+}
+
+@test "M-1 ports: the GPS that gpsd uses (/etc/default/gpsd DEVICES) is kept out" {
+  source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/meshcore.sh"
+  : > "$T/dev/ttyACM5"
+  ln -s "$T/dev/ttyACM5" "$T/byid/usb-u-blox_AG_GNSS_receiver-if00"
+  printf 'START_DAEMON="true"\nDEVICES="%s"\n' "$T/byid/usb-u-blox_AG_GNSS_receiver-if00" > "$T/gpsd"
+  run mc_serial_ports
+  [ "$output" = "$LORA" ]
+}
+
+@test "I-3 erase: an eraser from flasher.meshcore.io is pinned, saved under meshcore/flasher and used" {
+  export XX_MC_UF2_TIMEOUT=10
+  D="$T/media/tester/QSPIBOOT"
+  ( wait_log 1; uf2_drive QSPIBOOT "nRF52840-QSPI"
+    wait_file "$D/Test_QSPIFlash_Format-v1.2.uf2"
+    rm -f "$D/INFO_UF2.TXT"; wait_log 2; uf2_drive QSPIBOOT "nRF52840-QSPI" ) &
+  run mc flash --board "Test QSPI" --role companion-ble --erase
+  wait
+  [ "$status" -eq 0 ]
+  [ -f "$D/Test_QSPIFlash_Format-v1.2.uf2" ]
+  [ -f "$D/Test_QSPI_companion_radio_ble-v9.9.9-abc1234.uf2" ]
+  [ -f "$(cache flasher)/Test_QSPIFlash_Format-v1.2.uf2" ]
+}
+
+@test "I-3 manifest: flasher.meshcore.io is allowed only for eraser rows, only under /firmware/" {
+  cp "$XX_MC_MANIFEST" "$T/good.tsv"
+  printf 'Bad\tcompanion-usb\tnrf52\tBad.uf2\thttps://flasher.meshcore.io/firmware/Bad.uf2\t%064d\n' 0 >> "$XX_MC_MANIFEST"
+  run mc list
+  [ "$status" -ne 0 ]
+  cp "$T/good.tsv" "$XX_MC_MANIFEST"
+  printf 'Bad\terase\tnrf52\tBad.uf2\thttps://flasher.meshcore.io/other/Bad.uf2\t%064d\n' 0 >> "$XX_MC_MANIFEST"
+  run mc list
+  [ "$status" -ne 0 ]
+}
+
+@test "M-2 manifest: a release tag of .. is refused" {
+  printf 'Bad\tcompanion-usb\tesp32\tBad-merged.bin\t%s/MeshCore/releases/download/../Bad-merged.bin\t%064d\n' "$GH" 0 >> "$XX_MC_MANIFEST"
+  run mc list
+  [ "$status" -ne 0 ]
+  assert_output --partial "damaged"
+}
+
+@test "M-3 erase: a firmware file that fails its check is caught before the board is wiped" {
+  source "$REPO_ROOT/lib/brand.sh"; source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/ui.sh"
+  source "$REPO_ROOT/lib/download.sh"; source "$REPO_ROOT/lib/meshcore.sh"
+  xx_paths_init; log_init
+  cp "$T/fw/Test_S3_repeater-v9.9.9-abc1234-merged.bin" "$T/s3.bin"
+  run mc_flash_esp32 "$LORA" "$T/s3.bin" "$(printf '%064d' 0)" 1
+  [ "$status" -ne 0 ]
+  run -1 grep -q 'erase_flash' "$STUB_LOG"
+  cp "$T/fw/Test_Wio_E5_repeater-v9.9.9-abc1234.hex" "$T/e5.hex"
+  run mc_flash_stm32 "$T/e5.hex" "$(printf '%064d' 0)" 1
+  [ "$status" -ne 0 ]
+  run -1 grep -q 'st-flash' "$STUB_LOG"
+}
+
+@test "M-4 download: a full disk says so (not 'connect to the internet')" {
+  source "$REPO_ROOT/lib/brand.sh"; source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/download.sh"
+  source "$REPO_ROOT/lib/meshcore.sh"
+  xx_paths_init
+  dl_fetch() { return 13; }
+  run mc_fetch x.bin "$GH/MeshCore/releases/download/companion-v9.9.9/x.bin" "$(printf '%064d' 0)"
+  [ "$status" -ne 0 ]
+  assert_output --partial "disk"
+  refute_output --partial "internet"
+  dl_fetch() { return 3; }
+  run mc_fetch x.bin "$GH/MeshCore/releases/download/companion-v9.9.9/x.bin" "$(printf '%064d' 0)"
+  refute_output --partial "internet"
+}
+
+@test "M-6/M-7 help: the PIN caveat, and a real folder path (no literal \$HOME)" {
+  run mc --help
+  assert_output --partial "or the one on its screen"
+  refute_output --partial '$HOME'
+  assert_output --partial "$XDG_STATE_HOME/amrron/meshcore/"
+}
+
+@test "M-9 download --all: the count is of distinct files (shared erasers counted once)" {
+  row "Test Card" erase nrf52 FLASH_ERASE_nrf52_softdevice_v6.uf2 v1.1 nRF52-Flash-Format >> "$XX_MC_MANIFEST"
+  run mc download --all
+  [ "$status" -eq 0 ]
+  n="$(find "$XDG_STATE_HOME/amrron/meshcore" -type f | wc -l)"
+  assert_output --partial "Saved $n file(s)"
+}
+
+@test "M-10 remove: removing the tools says where the saved firmware is" {
+  mkdir -p "$(cache 9.9.9)"
+  run bash -c '
+    source lib/brand.sh; source lib/core.sh; source lib/ui.sh; source lib/catalog.sh
+    xx_paths_init; cat_load
+    m_apt_remove() { echo "apt remove $1"; }
+    meshcore-tools::remove'
+  [ "$status" -eq 0 ]
+  assert_output --partial "apt remove meshcore-tools"
+  assert_output --partial "amrron/meshcore"
+}
+
+@test "M-12 ESP32: when the port's name changes after the erase, the new one is used" {
+  NEW="$T/byid/usb-Espressif_Systems_Heltec_App-if00"
+  export ESPTOOL_STUB_MOVE="$LORA $NEW"
+  run mc flash --board "Test S3" --role repeater --port "$LORA" --erase
+  [ "$status" -eq 0 ]
+  grep -q -- "--port $NEW write_flash 0x0" "$STUB_LOG"
+}
+
+@test "M-5 dialout: joined but not yet logged in again -> the radio code's relogin fix" {
+  export ID_STUB_SESSION_GROUPS="tester users" ID_STUB_GROUPS="tester dialout audio"
+  run mc flash --board "Test S3" --role companion-ble --port "$LORA"
+  [ "$status" -ne 0 ]
+  assert_output --partial "Log out and back in"
+  assert_output --partial "amrron meshcore flash"
+  run -1 grep -q '^esptool' "$STUB_LOG"
 }

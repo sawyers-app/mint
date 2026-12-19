@@ -3,20 +3,26 @@
 # verified copies kept for offline use, and the three ways onto a board: esptool over USB
 # serial (ESP32), a UF2 bootloader drive (nRF52, RP2040), and an ST-Link with st-flash (STM32).
 # Sourced, never executed. Needs lib/core.sh and lib/download.sh (dl_fetch); lib/ui.sh for
-# the messages (ui_spin, ui_note, ui_ok).
+# the messages (ui_spin, ui_note, ui_ok, ui_confirm); lib/radio.sh for the group check
+# (radio_session_ready, radio_relogin_msg).
 #
-# Safety: the radio's CAT port is never offered or opened (/dev/radio-cat, its real device,
-# the ports in radio.conf, and any port another program such as rigctld has open); only USB
-# serial ports from /dev/serial/by-id are listed; nothing runs with sudo; every file is
-# checked against its pinned sha256 again right before it is written to a board.
+# Safety: the radio station's serial ports are never offered or opened: /dev/radio-cat,
+# /dev/digirig, the ports in radio.conf, gpsd's DEVICES, every other port of the same USB
+# device as one of those (a dual-UART radio such as a CP2105 has two), and any port another
+# program such as rigctld has open. Only USB serial ports from /dev/serial/by-id are listed;
+# nothing runs with sudo; every file is checked against its pinned sha256 before an erase
+# and again right before it is written to a board.
 #
-# List rows (tab-separated): board, role, chip family, file, GitHub release URL, sha256.
+# List rows (tab-separated): board, role, chip family, file, download URL, sha256. The URL is
+# the file's GitHub release download from meshcore-dev, or, for an nRF52 eraser that MeshCore
+# publishes only on its own web flasher, https://flasher.meshcore.io/firmware/<file>.
 # Roles: companion-ble, companion-usb, repeater, and erase (MeshCore's nRF52 eraser for that
 # board, not offered as a role). Room server rows are never offered.
 #
 # Test overrides: XX_MC_MANIFEST, XX_SERIAL_BYID_DIR (/dev/serial/by-id), XX_MC_RADIO_CAT
-# (/dev/radio-cat), XX_MC_MEDIA_DIRS (colon-separated; /media/$USER:/run/media/$USER),
-# XX_MC_UF2_TIMEOUT (seconds to wait for a drive, default 180), XX_MC_POLL (seconds, default 1).
+# (/dev/radio-cat), XX_MC_DIGIRIG (/dev/digirig), XX_GPSD_DEFAULT (/etc/default/gpsd),
+# XX_MC_MEDIA_DIRS (colon-separated; /media/$USER:/run/media/$USER), XX_MC_UF2_TIMEOUT
+# (seconds to wait for a drive or a port, default 180), XX_MC_POLL (seconds, default 1).
 
 MC_ROLES="companion-ble companion-usb repeater"
 MC_FAMILIES="esp32 nrf52 rp2040 stm32"
@@ -31,18 +37,31 @@ mc_fail() {
   return 1
 }
 
-# _mc_valid_row <board> <role> <family> <file> <url> <sha> <extra>: rc 0 when the row is sound.
-# The URL must be the file's own GitHub release download from meshcore-dev (never re-hosted).
-_mc_valid_row() {
+MC_FLASHER_URL="https://flasher.meshcore.io/firmware/"
+
+# _mc_valid_url <role> <file> <url>: the file's own download from MeshCore (never re-hosted):
+# a meshcore-dev GitHub release, or, for an eraser .uf2 only, MeshCore's web flasher.
+_mc_valid_url() {
   local tail
+  case "$3" in
+    https://github.com/meshcore-dev/*)
+      tail="${3#https://github.com/meshcore-dev/}"
+      [[ "$tail" =~ ^([A-Za-z0-9][A-Za-z0-9._-]*)/releases/download/([A-Za-z0-9][A-Za-z0-9._-]*)/(.+)$ ]] || return 1
+      case "${BASH_REMATCH[1]}/${BASH_REMATCH[2]}" in *..*) return 1 ;; esac
+      [ "${BASH_REMATCH[3]}" = "$2" ] ;;
+    "$MC_FLASHER_URL"*)
+      [ "$1" = erase ] && [[ "$2" == *.uf2 ]] && [ "${3#"$MC_FLASHER_URL"}" = "$2" ] ;;
+    *) return 1 ;;
+  esac
+}
+
+# _mc_valid_row <board> <role> <family> <file> <url> <sha> <extra>: rc 0 when the row is sound.
+_mc_valid_row() {
   [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9\ ._()+-]*$ ]] || return 1
   [[ " $MC_ROLES erase " == *" $2 "* ]] || return 1
   [[ " $MC_FAMILIES " == *" $3 "* ]] || return 1
   [[ "$4" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*\.(bin|uf2|hex)$ ]] || return 1
-  case "$5" in https://github.com/meshcore-dev/*) ;; *) return 1 ;; esac
-  tail="${5#https://github.com/meshcore-dev/}"
-  [[ "$tail" =~ ^[A-Za-z0-9._-]+/releases/download/[A-Za-z0-9._-]+/(.+)$ ]] || return 1
-  [ "${BASH_REMATCH[1]}" = "$4" ] || return 1
+  _mc_valid_url "$2" "$4" "$5" || return 1
   [[ "$6" =~ ^[0-9a-f]{64}$ ]] || return 1
   [ -z "$7" ]
 }
@@ -141,10 +160,11 @@ mc_role_label() {
 
 # ---- saved copies (offline use) ----
 
-# mc_cache_path <url> <file>: where the verified copy is kept:
-# $XX_STATE_DIR/meshcore/<version>/ for MeshCore's own releases, <repo>-<tag>/ for the eraser.
+# mc_cache_path <url> <file>: where the verified copy is kept: $XX_STATE_DIR/meshcore/<version>/
+# for MeshCore's own releases, <repo>-<tag>/ for the GitHub eraser, flasher/ for the web flasher's.
 mc_cache_path() {
   local tail repo tag d
+  case "$1" in "$MC_FLASHER_URL"*) printf '%s/meshcore/flasher/%s\n' "$XX_STATE_DIR" "$2"; return 0 ;; esac
   tail="${1#https://github.com/meshcore-dev/}"
   repo="${tail%%/*}"
   tag="${tail#*/releases/download/}"; tag="${tag%%/*}"
@@ -176,8 +196,11 @@ mc_fetch() {
   if [ "$rc" -ne 0 ]; then
     cls="$(dl_class_for_rc "$rc")" || cls=""
     case "$cls" in
-      checksum) mc_fail "$file from GitHub did not match the checksum this version of $XX_NAME expects, so it was deleted." "Try again later. If it keeps happening, run '$XX_PREFIX update' (MeshCore may have replaced the file) and report it." ;;
-      *) mc_fail "Could not get $file." "Connect to the internet and try again. To flash without internet later, run '$XX_PREFIX meshcore download --all' while you are online." ;;
+      checksum) mc_fail "$file from MeshCore did not match the checksum this version of $XX_NAME expects, so it was deleted." "Try again later. If it keeps happening, run '$XX_PREFIX update' (MeshCore may have replaced the file) and report it." ;;
+      disk_full) mc_fail "There is not enough free disk space to save $file." "Free some space (empty the Trash, remove old downloads), then try again." ;;
+      network) mc_fail "Could not get $file: no connection to the internet." "Connect to the internet and try again. To flash without internet later, run '$XX_PREFIX meshcore download --all' while you are online." ;;
+      download) mc_fail "The server would not send $file (an HTTP error, or a web page instead of the file)." "Try again later. If it keeps failing, run '$XX_PREFIX update': MeshCore may have moved the file." ;;
+      *) mc_fail "Could not save $file on this computer (error $rc)." "Check free disk space and that $XX_STATE_DIR and $XX_CACHE_DIR can be written, then try again. The details are in the log ($XX_PREFIX log)." ;;
     esac
     return 1
   fi
@@ -200,16 +223,48 @@ mc_verify() {
 
 _mc_byid_dir() { printf '%s\n' "${XX_SERIAL_BYID_DIR:-/dev/serial/by-id}"; }
 
-# _mc_radio_targets: the real device files of the radio's ports, never to be touched.
-_mc_radio_targets() {
-  local p c conf="${XX_CONFIG_DIR:-}/radio.conf"
-  p="${XX_MC_RADIO_CAT:-/dev/radio-cat}"
-  if [ -e "$p" ]; then readlink -f -- "$p"; fi
-  [ -f "$conf" ] || return 0
-  for c in XX_CAT_DEV XX_PTT_DEV; do
-    p="$(sed -n "s/^$c=//p" "$conf" | tail -n 1)"
-    p="${p#\"}"; p="${p%\"}"; p="${p#\'}"; p="${p%\'}"
-    case "$p" in /*) if [ -e "$p" ]; then readlink -f -- "$p"; fi ;; esac
+# _mc_usb_base <by-id name>: the name without its interface part (-if01-port0): the same for
+# every port of one USB device (the by-id name carries the device's serial number).
+_mc_usb_base() { printf '%s\n' "$1" | sed -E 's/-if[0-9]+(-port[0-9]+)?$//'; }
+
+# _mc_station_targets: the real device files of the station's own ports, never to be touched:
+# /dev/radio-cat, /dev/digirig, radio.conf's CAT and PTT ports, gpsd's DEVICES, and every
+# other port of the same USB device as one of those.
+_mc_station_targets() {
+  local p c v d n conf="${XX_CONFIG_DIR:-}/radio.conf" gps="${XX_GPSD_DEFAULT:-/etc/default/gpsd}"
+  local -a direct=() bases=()
+  for p in "${XX_MC_RADIO_CAT:-/dev/radio-cat}" "${XX_MC_DIGIRIG:-/dev/digirig}"; do
+    if [ -e "$p" ]; then direct+=("$(readlink -f -- "$p")"); fi
+  done
+  if [ -f "$conf" ]; then
+    for c in XX_CAT_DEV XX_PTT_DEV; do
+      p="$(sed -n "s/^$c=//p" "$conf" | tail -n 1)"
+      p="${p#\"}"; p="${p%\"}"; p="${p#\'}"; p="${p%\'}"
+      case "$p" in /*) if [ -e "$p" ]; then direct+=("$(readlink -f -- "$p")"); fi ;; esac
+    done
+  fi
+  if [ -f "$gps" ]; then
+    v="$(sed -n 's/^DEVICES=//p' "$gps" | tail -n 1)"
+    v="${v#\"}"; v="${v%\"}"
+    for p in $v; do
+      case "$p" in /*) if [ -e "$p" ]; then direct+=("$(readlink -f -- "$p")"); fi ;; esac
+    done
+  fi
+  [ "${#direct[@]}" -gt 0 ] || return 0
+  printf '%s\n' "${direct[@]}"
+  d="$(_mc_byid_dir)"
+  [ -d "$d" ] || return 0
+  for p in "$d"/*; do
+    [ -e "$p" ] || continue
+    if printf '%s\n' "${direct[@]}" | grep -qxF -- "$(readlink -f -- "$p")"; then
+      bases+=("$(_mc_usb_base "${p##*/}")")
+    fi
+  done
+  [ "${#bases[@]}" -gt 0 ] || return 0
+  for p in "$d"/*; do
+    [ -e "$p" ] || continue
+    n="$(_mc_usb_base "${p##*/}")"
+    if printf '%s\n' "${bases[@]}" | grep -qxF -- "$n"; then readlink -f -- "$p"; fi
   done
 }
 
@@ -221,17 +276,17 @@ _mc_port_busy() {
 }
 
 # mc_serial_ports: the /dev/serial/by-id paths a board could be on: USB serial ports that are
-# not the radio's and that no program has open.
+# not the station's (radio, interface, GPS) and that no program has open.
 mc_serial_ports() {
   local d p t radio
   d="$(_mc_byid_dir)"
   [ -d "$d" ] || return 0
-  radio="$(_mc_radio_targets)" || radio=""
+  radio="$(_mc_station_targets)" || radio=""
   for p in "$d"/*; do
     [ -e "$p" ] || continue
     t="$(readlink -f -- "$p")" || continue
     if [ -n "$radio" ] && grep -qxF -- "$t" <<< "$radio"; then
-      log_info "Not offering $p: it is the radio's port."
+      log_info "Not offering $p: it belongs to the radio station (radio, interface or GPS)."
       continue
     fi
     if _mc_port_busy "$t"; then
@@ -246,9 +301,9 @@ mc_serial_ports() {
 mc_port_check() {
   local t p radio
   t="$(readlink -f -- "$1" 2>/dev/null)" || t=""
-  radio="$(_mc_radio_targets)" || radio=""
+  radio="$(_mc_station_targets)" || radio=""
   if [ -n "$t" ] && [ -n "$radio" ] && grep -qxF -- "$t" <<< "$radio"; then
-    mc_fail "$1 is your radio's control (CAT) port. It is never used for flashing." "Plug the MeshCore board in with its own USB cable and pick its port (see: ls -l $(_mc_byid_dir))."
+    mc_fail "$1 belongs to your radio station (the radio's control or keying port, its interface, or the GPS). It is never used for flashing." "Plug the MeshCore board in with its own USB cable and pick its port (see: ls -l $(_mc_byid_dir))."
     return 1
   fi
   while IFS= read -r p; do
@@ -258,14 +313,14 @@ mc_port_check() {
   mc_fail "$1 is not a free USB serial port (it is missing, or another program has it open)." "Plug the board in with a USB data cable, close programs that use it, and check: ls -l $(_mc_byid_dir)"
 }
 
-# mc_dialout_ok: rc 0 when this login session may open serial ports (the dialout group).
+# mc_dialout_ok: rc 0 when this login session may open serial ports: the radio code's own
+# check (radio_session_ready) and its fix text (radio_relogin_msg).
 mc_dialout_ok() {
-  local have user
-  have="$(id -nG)" || { log_warn "Could not list this session's groups (id -nG failed); trying anyway."; return 0; }
-  [[ " $have " == *" dialout "* ]] && return 0
-  user="${USER:-$(id -un)}"
-  if id -nG "$user" | tr ' ' '\n' | grep -qx dialout; then
-    mc_fail "This login session cannot open USB serial ports yet: you were added to the 'dialout' group, but that only takes effect at the next login." "Log out and back in (so your account gets the radio permissions), then run \`$XX_PREFIX meshcore flash\` again."
+  local db
+  radio_session_ready && return 0
+  db=" $(id -nG "${USER:-$(id -un)}" | tr '\n' ' ') "
+  if [[ "$db" == *" dialout "* ]] && [[ "$db" == *" audio "* ]]; then
+    mc_fail "This login session cannot open USB serial ports yet: you were added to the radio groups, but that only takes effect at the next login." "$(radio_relogin_msg "$XX_PREFIX meshcore flash")"
     return 1
   fi
   mc_fail "Your account is not in the 'dialout' group, so it cannot open USB serial ports." "Run '$XX_PREFIX radio' (it adds you to the groups the radio apps need), log out and back in, then try again."
@@ -341,6 +396,29 @@ mc_esp_detect() {
   printf '%s\n' "${line//-/}"
 }
 
+# _mc_port_after_erase <port>: the board's port after an erase. Boards with native USB
+# (ESP32-S3/C3) can come back under another /dev/serial/by-id name; then the single free
+# port that appears is used. Prints the port.
+_mc_port_after_erase() {
+  local timeout="${XX_MC_UF2_TIMEOUT:-180}" poll="${XX_MC_POLL:-1}" end list n
+  if [ -e "$1" ]; then printf '%s\n' "$1"; return 0; fi
+  end=$((SECONDS + timeout))
+  while :; do
+    list="$(mc_serial_ports)"
+    n=0; [ -z "$list" ] || n="$(grep -c . <<< "$list")"
+    if [ "$n" -eq 1 ]; then
+      ui_note "The board came back as $list after the erase; using that." >&2
+      printf '%s\n' "$list"
+      return 0
+    fi
+    if [ "$n" -gt 1 ] || [ "$SECONDS" -ge "$end" ]; then
+      mc_fail "The board was erased, but its port $1 is gone and its new port cannot be told apart." "Run this again without --erase and pick the board's port (--port <path>; see: ls -l $(_mc_byid_dir))."
+      return 1
+    fi
+    sleep "$poll"
+  done
+}
+
 # mc_flash_esp32 <port> <file> <sha256> <erase 0|1>: check the chip, then (erase and) write.
 mc_flash_esp32() {
   local port="$1" file="$2" sha="$3" erase="$4" tool want got
@@ -356,10 +434,12 @@ mc_flash_esp32() {
     return 1
   fi
   if [ "$erase" = 1 ]; then
+    mc_verify "$file" "$sha" || return 1
     ui_spin "Erasing the whole board (about 30 seconds)" run_logged "$tool" --chip "$want" --port "$port" erase_flash || {
       mc_fail "Erasing the board failed." "Unplug the board, plug it back in, and run this again. The details are in the log ($XX_PREFIX log)."
       return 1
     }
+    port="$(_mc_port_after_erase "$port")" || return 1
   fi
   mc_verify "$file" "$sha" || return 1
   ui_spin "Writing MeshCore to the board (about a minute; do not unplug it)" \
@@ -396,13 +476,17 @@ _mc_uf2_tip() {
   esac
 }
 
-# mc_uf2_wait: print the bootloader drive once exactly one is mounted. rc 1 on time-out or
-# when several are mounted (which one is the board cannot be told).
+# mc_uf2_wait [<drives to ignore>]: print the bootloader drive once exactly one NEW one (not
+# in the list given, which was mounted before) is mounted. rc 1 on time-out or when several
+# new ones appear (which one is the board cannot be told).
 mc_uf2_wait() {
-  local timeout="${XX_MC_UF2_TIMEOUT:-180}" poll="${XX_MC_POLL:-1}" list n end
+  local timeout="${XX_MC_UF2_TIMEOUT:-180}" poll="${XX_MC_POLL:-1}" old="${1:-}" list n end
   end=$((SECONDS + timeout))
   while :; do
     list="$(mc_uf2_drives)"
+    if [ -n "$old" ] && [ -n "$list" ]; then
+      list="$(grep -vxF -- "$old" <<< "$list")" || list=""
+    fi
     n=0; [ -z "$list" ] || n="$(grep -c . <<< "$list")"
     if [ "$n" -eq 1 ]; then printf '%s\n' "$list"; return 0; fi
     if [ "$n" -gt 1 ]; then
@@ -410,7 +494,7 @@ mc_uf2_wait() {
       return 1
     fi
     if [ "$SECONDS" -ge "$end" ]; then
-      mc_fail "No bootloader drive showed up within $timeout seconds." "Double-tap the board's RESET button (RP2040: hold BOOTSEL while plugging it in), wait for its drive to appear in the file manager, then run this again. Use a USB data cable; some cables only charge."
+      mc_fail "No new bootloader drive showed up within $timeout seconds." "Double-tap the board's RESET button (RP2040: hold BOOTSEL while plugging it in), wait for its drive to appear in the file manager, then run this again. Use a USB data cable; some cables only charge.${old:+ A drive that was already mounted is only used when named: --drive <folder>.}"
       return 1
     fi
     sleep "$poll"
@@ -442,7 +526,13 @@ mc_uf2_check() {
     return 0
   fi
   case "$2" in
-    nrf52) [[ "${id,,}" == *nrf52* ]] && ok=1 ;;
+    # nRF52 bootloaders name the board, not always the chip (RAK4631: WisBlock-RAK4631-Board;
+    # WisMesh Tag: WisMesh-Tag), so only a sign of another kind of chip refuses.
+    nrf52)
+      case "${id^^}" in
+        RPI-RP2*|RP2350*|ESP32*|*-ESP32*|SAMD*|*-SAMD*|STM32*) ok=0 ;;
+        *) ok=1 ;;
+      esac ;;
     rp2040) case "${id^^}" in RPI-RP2*|RP2350*) ok=1 ;; esac ;;
   esac
   if [ "$ok" = 0 ]; then
@@ -462,14 +552,30 @@ mc_uf2_copy() {
   run_logged sync || log_warn "sync failed; wait 10 seconds before unplugging the board."
 }
 
-# mc_flash_uf2 <family> <file> <sha256> [<eraser> <eraser sha256>] [drive]: copy the eraser
-# first when given (the board wipes itself and restarts), then the firmware.
+# mc_flash_uf2 <family> <file> <sha256> <eraser> <eraser sha256> <drive> <ask 0|1>: wait for the
+# board's bootloader drive (a NEW one: a drive that was already mounted is used only after a
+# yes, or when named with --drive), copy the eraser first when given (the board wipes itself
+# and restarts), then the firmware.
 mc_flash_uf2() {
-  local fam="$1" file="$2" sha="$3" efile="${4:-}" esha="${5:-}" drive="${6:-}"
+  local fam="$1" file="$2" sha="$3" efile="${4:-}" esha="${5:-}" drive="${6:-}" ask="${7:-0}" before
+  mc_verify "$file" "$sha" || return 1
+  if [ -z "$drive" ]; then
+    before="$(mc_uf2_drives)"
+    if [ -n "$before" ] && [ "$(grep -c . <<< "$before")" -eq 1 ]; then
+      if [ "$ask" = 1 ]; then
+        if ui_confirm "A bootloader drive is already there: $before. Is that the MeshCore board you want to flash?"; then
+          drive="$before"
+        fi
+      else
+        ui_note "A bootloader drive was already mounted before this started ($before). It is not used by itself: to flash that one, run this again with --drive \"$before\". Waiting for a new one."
+      fi
+    fi
+  fi
   if [ -z "$drive" ]; then
     ui_note "$(_mc_uf2_tip "$fam")"
     ui_note "Waiting for the drive (up to ${XX_MC_UF2_TIMEOUT:-180} seconds)..."
-    drive="$(mc_uf2_wait)" || return 1
+    log_info "Waiting for a new bootloader drive."
+    drive="$(mc_uf2_wait "$before")" || return 1
   fi
   mc_uf2_check "$drive" "$fam" || return 1
   if [ -n "$efile" ]; then
@@ -477,7 +583,9 @@ mc_flash_uf2() {
     mc_uf2_copy "$drive" "$efile" "$esha" || return 1
     mc_uf2_wait_gone "$drive" || return 1
     ui_note "Wait until the wipe is done (about a minute). If the bootloader drive does not come back by itself, double-tap RESET again."
-    drive="$(mc_uf2_wait)" || return 1
+    before="$(mc_uf2_drives)"
+    log_info "Waiting for a new bootloader drive."
+    drive="$(mc_uf2_wait "$before")" || return 1
     mc_uf2_check "$drive" "$fam" || return 1
   fi
   ui_note "Copying the firmware. The board restarts by itself when it is done and the drive disappears: that is normal."
@@ -498,6 +606,7 @@ mc_flash_stm32() {
   local file="$1" sha="$2" erase="$3"
   command -v st-flash >/dev/null 2>&1 || { mc_fail "st-flash (the ST-Link tool) is not installed." "Run: $XX_PREFIX setup --only meshcore-tools"; return 1; }
   if [ "$erase" = 1 ]; then
+    mc_verify "$file" "$sha" || return 1
     ui_spin "Erasing the board through the ST-Link" run_logged st-flash erase || {
       mc_fail "The ST-Link could not erase the board." "Check the four wires (SWDIO, SWCLK, GND, 3.3V) and that the ST-Link is plugged in, then try again."
       return 1
