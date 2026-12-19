@@ -698,7 +698,8 @@ bump_fixture() {
 }
 
 @test "M-11 ports: radio.conf's CAT and PTT devices are kept out; the radio's real tty is refused" {
-  source "$REPO_ROOT/lib/brand.sh"; source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/meshcore.sh"
+  source "$REPO_ROOT/lib/brand.sh"; source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/identity.sh"; source "$REPO_ROOT/lib/radio.sh"
+  source "$REPO_ROOT/lib/meshcore.sh"
   xx_paths_init
   rm -f "$T/dev/radio-cat"
   : > "$T/dev/ttyUSB3"
