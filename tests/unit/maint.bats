@@ -882,3 +882,7 @@ date_origin() { # make_origin, plus date tags on new commits: v26.12.18, v26.12.
   run -0 env PATH="$make_origin_nogit_path" "$XX_REPO_DIR/bin/dispatch" --version
   [ "$output" = "$XX_VERSION" ]
 }
+
+@test "the weekly update check has a start timeout so a stalled download can't block next week's" {
+  grep -qx 'TimeoutStartSec=15min' "$XX_REPO_DIR/config/templates/systemd/amrron-update-check.service.tmpl"
+}
