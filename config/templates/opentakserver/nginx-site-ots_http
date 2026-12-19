@@ -18,6 +18,10 @@ server {
 
         server_name opentakserver_80;
 
+        # Added (not in theirs): OpenTAK Server's RabbitMQ login check trusts every caller from
+        # 127.0.0.1, which every web visitor is behind nginx. RabbitMQ calls it directly.
+        location ^~ /api/rabbitmq { deny all; }
+
         location ~ ^/(api|Marti) {
                  proxy_pass http://127.0.0.1:8081;
                  proxy_http_version 1.1;

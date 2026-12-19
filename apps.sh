@@ -2083,6 +2083,9 @@ _ots_paths() {
   _OTS_PLAIN_REC="$XX_STATE_DIR/opentakserver-plain.journal"
   # Written as the install's last step: a half-finished install is not "installed".
   _OTS_DONE="$XX_STATE_DIR/opentakserver.done"
+  # Firewall rules OpenTAK Server needs that you already had: never deleted by us, but they
+  # count as in place for `amrron doctor`.
+  _OTS_FW_KEPT="$XX_STATE_DIR/opentakserver-fw-kept"
   _OTS_USER="${USER:-$(id -un)}"
 }
 
@@ -2499,10 +2502,15 @@ _ots_rmq_users() {
   fi
   run_logged sudo rabbitmqctl set_permissions -p / ots '.*' '.*' '.*' \
     || { method_fail dependency "Could not give OpenTAK Server's RabbitMQ login its rights. $fix"; return 1; }
-  if printf '%s\n' "$users" | grep -qx guest; then
+  printf '%s\n' "$users" | grep -qx guest || return 0
+  # 'guest' is deleted only from a RabbitMQ that OpenTAK Server brought: on one you already
+  # had, another program may use it (with PROXY protocol it only works from this computer).
+  if grep -qx rabbitmq-server "$(_m_pkgs_file opentakserver)" 2>/dev/null; then
     _ots_cmd "sudo rabbitmqctl delete_user guest" \
       ": the RabbitMQ guest login is not put back, its password is public" \
       "Could not delete RabbitMQ's built-in 'guest' login." || return 1
+  else
+    ui_note "RabbitMQ was already installed, so its built-in 'guest' login (password 'guest') was left in place for your other programs; it only works from this computer. If nothing else uses it, delete it with: sudo rabbitmqctl delete_user guest"
   fi
 }
 
@@ -2568,7 +2576,12 @@ _ots_ufw_rule() {
     || { method_fail dependency "The firewall rule 'ufw $*' failed. See the log (latest.log), then retry."; return 1; }
   after="$(sudo env LC_ALL=C ufw show added 2>>"${XX_LOG_FILE:-/dev/null}")" \
     || { method_fail dependency "Could not read the firewall rules. Run 'sudo ufw status' to check ufw works, then retry."; return 1; }
-  [ "$before" != "$after" ] || return 0
+  if [ "$before" = "$after" ]; then
+    # You had this rule already: it stays yours (never deleted), but it counts as in place.
+    grep -qxF -- "ufw $*" "$_OTS_FW_KEPT" 2>/dev/null || printf 'ufw %s\n' "$*" >> "$_OTS_FW_KEPT" \
+      || log_warn "Could not write $_OTS_FW_KEPT; amrron doctor may report this firewall rule as missing."
+    return 0
+  fi
   _JOURNAL_LAST=""
   _journal_append install cmd "sudo ufw $*" "sudo ufw delete $*"
   _ots_rec_add "$_JOURNAL_LAST" \
@@ -2709,11 +2722,20 @@ opentakserver::check() {
   compgen -G "$_OTS_VENV/lib/python3.*/site-packages/opentakserver-$ver.dist-info" >/dev/null
 }
 
-# opentakserver::doctor: for `amrron doctor` (no sudo, changes nothing). Rows
-# "ok|info|bad<TAB>message<TAB>fix": is the firewall guarding OpenTAK Server's ports?
-opentakserver::doctor() {
-  local fix want=6 have=0 jf line
-  _ots_paths
+# _ots_fw_rules: the firewall rules OpenTAK Server needs (ufw arguments, one per line).
+_ots_fw_rules() {
+  local net
+  for net in "${_OTS_LAN[@]}"; do
+    printf 'allow from %s to any port %s proto tcp\n' "$net" "$_OTS_TCP"
+    printf 'allow from %s to any port %s proto udp\n' "$net" "$_OTS_UDP"
+    [ ! -s "$_OTS_PLAIN_REC" ] || printf 'allow from %s to any port %s proto tcp\n' "$net" "$_OTS_PLAIN_TCP"
+  done
+}
+
+# _ots_doctor_fw: the firewall rows of opentakserver::doctor. A needed rule is in place when we
+# added it (its row is in our record and the journal) or you already had it (_OTS_FW_KEPT).
+_ots_doctor_fw() {
+  local fix rule jf missing=0
   fix="$XX_PREFIX harden (switch the firewall on), then $XX_PREFIX opentak firewall"
   if ! command -v ufw >/dev/null 2>&1; then
     printf 'bad\tOpenTAK Server is open to every network: no firewall (ufw) is installed.\t%s\n' "$fix"
@@ -2726,18 +2748,49 @@ opentakserver::doctor() {
   if grep -qi '^IPV6=no' "${XX_UFW_DEFAULTS:-/etc/default/ufw}" 2>/dev/null; then
     printf "bad\tThe firewall does not filter IPv6 (IPV6=no in /etc/default/ufw), so OpenTAK Server is open over IPv6.\tset IPV6=yes in /etc/default/ufw, then run 'sudo ufw reload'\n"
   fi
-  [ ! -s "$_OTS_PLAIN_REC" ] || want=9
   jf="$(_journal_file)"
-  if [ -f "$_OTS_REC" ] && [ -f "$jf" ]; then
-    while IFS= read -r line; do
-      case "$line" in *$'\tcmd\tsudo ufw allow from '*) ! grep -qxF -- "$line" "$jf" || have=$((have + 1)) ;; esac
-    done < "$_OTS_REC"
-  fi
-  if [ "$have" -lt "$want" ]; then
-    printf "bad\tOpenTAK Server's firewall rules are not all in place, so phones on your network may not reach it.\t%s opentak firewall\n" "$XX_PREFIX"
+  while IFS= read -r rule; do
+    grep -qxF -- "ufw $rule" "$_OTS_FW_KEPT" 2>/dev/null && continue
+    if [ -f "$_OTS_REC" ] && [ -f "$jf" ] \
+        && grep -F -- $'\tcmd\tsudo ufw '"$rule"$'\t' "$_OTS_REC" | grep -qxFf - "$jf"; then
+      continue
+    fi
+    missing=$((missing + 1))
+  done < <(_ots_fw_rules)
+  if [ "$missing" -gt 0 ]; then
+    printf "bad\tOpenTAK Server's firewall rules are not all in place (%s missing), so phones on your network may not reach it.\t%s opentak firewall\n" "$missing" "$XX_PREFIX"
   else
     printf "ok\tOpenTAK Server: the firewall is on and its ports are open to your local network only\t\n"
   fi
+}
+
+# _ots_doctor_plain: with the plain ports meant to be off, are they really off? (eud_handler not
+# running; nothing listening on 8080/8088 except on this computer only, like Pat's 127.0.0.1:8080.)
+_ots_doctor_plain() {
+  local fix addr open=""
+  [ ! -s "$_OTS_PLAIN_REC" ] || return 0
+  fix="$XX_PREFIX opentak plain off, or: sudo systemctl disable --now eud_handler"
+  if systemctl is-active --quiet eud_handler 2>/dev/null; then
+    printf "bad\tOpenTAK Server's plain, unencrypted TAK service (eud_handler, port 8088) is running although plain mode is off.\t%s\n" "$fix"
+  fi
+  while read -r _ _ _ addr _; do
+    case "$addr" in
+      127.*|\[::1\]:*) ;;
+      *:8080|*:8088) open="$open ${addr##*:}" ;;
+    esac
+  done < <(ss -Hltn 2>/dev/null)
+  if [ -n "$open" ]; then
+    printf "bad\tSomething listens on the plain port(s)%s for the whole network although OpenTAK Server's plain mode is off.\t%s; or check which program it is: sudo ss -ltnp\n" "$open" "$fix"
+  fi
+}
+
+# opentakserver::doctor: for `amrron doctor` (no sudo, changes nothing). Rows
+# "ok|info|bad<TAB>message<TAB>fix": is the firewall guarding OpenTAK Server's ports, and are the
+# plain ports really off when they should be?
+opentakserver::doctor() {
+  _ots_paths
+  _ots_doctor_fw
+  _ots_doctor_plain
 }
 
 opentakserver::remove() {
@@ -2747,7 +2800,7 @@ opentakserver::remove() {
     method_fail unknown "Could not undo an OpenTAK Server change ($_OTS_UNDO_FAILED). Fix the problem (see latest.log), then remove OpenTAK Server again; the remaining steps are kept."
     return 1
   fi
-  rm -f "$_OTS_PLAIN_REC"
+  rm -f "$_OTS_PLAIN_REC" "$_OTS_FW_KEPT"
   run_logged sudo systemctl daemon-reload || log_warn "systemctl daemon-reload failed; it happens again at the next boot."
   if systemctl is-active nginx >/dev/null 2>&1; then
     run_logged sudo systemctl restart nginx || log_warn "nginx did not restart after OpenTAK Server's settings were taken out. Run 'sudo nginx -t' to see why."

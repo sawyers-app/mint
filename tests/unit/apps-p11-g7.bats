@@ -202,6 +202,7 @@ ots_env() {
   mkdir -p "$t/etc/ufw" "$t/etc/default"
   printf 'ENABLED=no\n' > "$XX_UFW_CONF"
   printf 'IPV6=yes\n' > "$XX_UFW_DEFAULTS"
+  export SYSTEMCTL_STUB_INACTIVE="eud_handler" SS_STUB_OUT=""
   mkdir -p "$XX_NGINX_DIR/sites-available" "$XX_NGINX_DIR/sites-enabled"
   printf 'user www-data;\nhttp {\n}\n' > "$XX_NGINX_DIR/nginx.conf"
   printf 'server { listen 80; }\n' > "$XX_NGINX_DIR/sites-available/default"
@@ -772,4 +773,57 @@ rmq_pw() { sed -n 's/^OTS_RABBITMQ_PASSWORD: //p' "$HOME/ots/config.yml"; }
   XX_NOW=$((1813345200 + 86400)) run amrron-keys::doctor
   [[ "$output" == "bad"*"western-actual.asc"*"expired"* ]]
   [[ "$output" == *"$XX_PREFIX update"* ]]
+}
+
+# ---- Fix round 2 (re-review N1-N3, upstream /api/rabbitmq) ----
+
+@test "OTS N1: a RabbitMQ that was already installed keeps its 'guest' login, and a note says how to delete it" {
+  ots_env
+  DPKG_STUB_INSTALLED="rabbitmq-server" method_install opentakserver
+  run -1 grep -q '^rabbitmqctl delete_user guest' "$STUB_LOG"
+  grep -qx guest "$STUB_LOG.rmq-users"
+  grep -qx ots "$STUB_LOG.rmq-users"
+  notes | grep -q "guest"
+  notes | grep -q 'sudo rabbitmqctl delete_user guest'
+  run -1 grep -q 'delete_user guest' <(journal_list install)
+}
+
+@test "OTS N2: firewall rules you already had count as in place (doctor never reports them missing)" {
+  ots_env
+  export UFW_STUB_ADDED="ufw allow from 10.0.0.0/8 to any port $_OTS_TCP proto tcp"
+  UFW_STUB_STATUS=active method_install opentakserver
+  [ "$(grep -c 'ufw allow from' "$XX_STATE_DIR/opentakserver.journal")" -eq 5 ]
+  printf 'ENABLED=yes\n' > "$XX_UFW_CONF"
+  run opentakserver::doctor
+  [[ "$output" == "ok"*"local network"* ]]
+  [[ "$output" != *"bad"* ]]
+  method_remove opentakserver
+  [ "$(grep -c '^ufw delete allow from' "$STUB_LOG")" -eq 5 ]   # yours is kept
+}
+
+@test "OTS N3: doctor flags the plain ports running while they are meant to be off (Pat's 127.0.0.1:8080 is fine)" {
+  ots_env
+  UFW_STUB_STATUS=active method_install opentakserver
+  printf 'ENABLED=yes\n' > "$XX_UFW_CONF"
+  SS_STUB_OUT="LISTEN 0 4096 127.0.0.1:8080 0.0.0.0:*" run opentakserver::doctor
+  [[ "$output" != *"bad"* ]]
+  SYSTEMCTL_STUB_INACTIVE="" run opentakserver::doctor
+  [[ "$output" == *"bad"*"eud_handler"*"$XX_PREFIX opentak plain off"* ]]
+  SS_STUB_OUT="LISTEN 0 4096 0.0.0.0:8088 0.0.0.0:*" run opentakserver::doctor
+  [[ "$output" == *"bad"*"8088"* ]]
+  SS_STUB_OUT="LISTEN 0 511 [::]:8080 [::]:*" run opentakserver::doctor
+  [[ "$output" == *"bad"*"8080"* ]]
+  XX_YES=1 UFW_STUB_STATUS=active ots_cmd plain on
+  SYSTEMCTL_STUB_INACTIVE="" SS_STUB_OUT="LISTEN 0 4096 0.0.0.0:8088 0.0.0.0:*" run opentakserver::doctor
+  [[ "$output" != *"bad"* ]]
+}
+
+@test "OTS upstream: web visitors cannot reach OpenTAK's RabbitMQ login check (/api/rabbitmq) through nginx" {
+  local f n want
+  for f in ots_http ots_https ots_plain; do
+    n="$REPO_ROOT/config/templates/opentakserver/nginx-site-$f"
+    want="$(grep -cE 'location (/api|~ \^/\(api\|Marti\)) \{' "$n")"
+    [ "$want" -ge 1 ]
+    [ "$(grep -c 'location \^~ /api/rabbitmq { deny all; }' "$n")" = "$want" ]
+  done
 }
