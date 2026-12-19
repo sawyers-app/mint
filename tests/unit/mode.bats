@@ -978,11 +978,11 @@ gate_check() {  # gate_check <mode>: screen on, firewall fine -> -G first; rule 
   [[ " $(gate_args) " == *" -G 8514 "* ]]
   gate_run
   grep -q '^ardopcf -G 8514 ' "$STUB_LOG"
-  [ "$(grep -o -- '-G' "$STUB_LOG" | wc -l)" -eq 1 ]
+  [ "$(grep -oE -- '(^| )-G' "$STUB_LOG" | wc -l)" -eq 1 ]   # a word: bats' temp dir name may hold "-G"
   touch -d '2001-01-01' "$XX_UFW_RULES_DIR/user.rules"
   gate_run
   grep -q '^ardopcf ' "$STUB_LOG"
-  run grep -q -- '-G' "$STUB_LOG"
+  run grep -qE -- '(^| )-G' "$STUB_LOG"
   [ "$status" -ne 0 ]
   grep -q 'mode gui' "$BATS_TEST_TMPDIR/gate.err"
 }

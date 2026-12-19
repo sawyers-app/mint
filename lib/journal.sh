@@ -102,7 +102,7 @@ journal_file_install() {
 _journal_in_group_db() {
   local line
   line="$(getent group "$2")" || return 1
-  printf '%s\n' "${line##*:}" | tr ',' '\n' | grep -qx -- "$1"
+  grep -qx -- "$1" <<< "$(printf '%s\n' "${line##*:}" | tr ',' '\n')"
 }
 
 # journal_group_add <scope> <group>: add the current user to a group.
@@ -115,7 +115,7 @@ journal_group_add() {
   _journal_check "$user" || return 2
   _journal_has "$scope" group "$group" "$user" && return 0
   # Session groups (id) miss memberships added but not yet active; check the group database too.
-  if id -nG "$user" | tr ' ' '\n' | grep -qx -- "$group" || _journal_in_group_db "$user" "$group"; then
+  if grep -qx -- "$group" <<< "$(id -nG "$user" | tr ' ' '\n')" || _journal_in_group_db "$user" "$group"; then
     log_info "$user is already in group $group; nothing to journal."
     return 0
   fi

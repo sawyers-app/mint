@@ -1390,7 +1390,7 @@ ragtime::install() {
     method_fail unknown "Could not unpack Ragtime. Delete $_M_FILE and retry."
     return 1
   fi
-  img="$(find "$tmp" -maxdepth 3 -type f -iname '*.AppImage' | head -n 1)"
+  img="$(find "$tmp" -maxdepth 3 -type f -iname '*.AppImage' | sed -n 1p)"
   if [ -z "$img" ]; then
     rm -rf "$tmp"
     method_fail dependency "The Ragtime download did not contain an AppImage. Report this."
@@ -1885,7 +1885,7 @@ protonmail::install() {
     method_fail download "Proton's version list did not have a stable .deb with a checksum, so Proton Mail was not installed. Try again later, or download it from https://proton.me/mail/download."
     return 1
   fi
-  if [ "$(printf '%s\n%s\n' "$_PROTON_MIN_VER" "$ver" | sort -V | head -n 1)" != "$_PROTON_MIN_VER" ]; then
+  if [ "$(printf '%s\n%s\n' "$_PROTON_MIN_VER" "$ver" | sort -V | sed -n 1p)" != "$_PROTON_MIN_VER" ]; then
     method_fail checksum "Proton's version list offers Proton Mail $ver, which is older than $_PROTON_MIN_VER, the oldest version we tested. It was not installed. Try again later and report this if it repeats."
     return 1
   fi
@@ -2349,14 +2349,14 @@ _amrron_keys_pgpony() {
     || { method_fail dependency "PGPony could not list its keys. $(_amrron_keys_pgpony_fix)"; return 1; }
   for e in "${_AMRRON_KEYS[@]}"; do
     fpr="${e##* }"
-    printf '%s\n' "$have" | grep -qxF "$fpr" && continue
+    grep -qxF "$fpr" <<< "$have" && continue
     run_logged "$bin" import "$(_amrron_key_file "$e")" \
       || { method_fail dependency "PGPony did not accept the AmRRON key $fpr. $(_amrron_keys_pgpony_fix)"; return 1; }
   done
   have="$(_amrron_keys_pgpony_list)" \
     || { method_fail dependency "PGPony could not list its keys. $(_amrron_keys_pgpony_fix)"; return 1; }
   for e in "${_AMRRON_KEYS[@]}"; do
-    printf '%s\n' "$have" | grep -qxF "${e##* }" \
+    grep -qxF "${e##* }" <<< "$have" \
       || { method_fail checksum "The AmRRON key ${e##* } is not in PGPony after the import. $(_amrron_keys_pgpony_fix)"; return 1; }
   done
 }
@@ -2384,7 +2384,7 @@ amrron-keys::check() {
   [ -x "$(_amrron_pgpony_bin)" ] || return 0
   have="$(_amrron_keys_pgpony_list)" || return 1
   for e in "${_AMRRON_KEYS[@]}"; do
-    printf '%s\n' "$have" | grep -qxF "${e##* }" || return 1
+    grep -qxF "${e##* }" <<< "$have" || return 1
   done
 }
 
@@ -2396,7 +2396,7 @@ amrron-keys::doctor() {
   day=86400
   for e in "${_AMRRON_KEYS[@]}"; do
     file="$(_amrron_key_file "$e")"
-    exp="$(gpg --show-keys --with-colons "$file" 2>/dev/null | awk -F: '$1 == "pub" { print $7; exit }')" || continue
+    exp="$(gpg --show-keys --with-colons "$file" 2>/dev/null | awk -F: '$1 == "pub" && !f { print $7; f = 1 }')" || continue
     case "$exp" in ''|*[!0-9]*) continue ;; esac
     d="$(date -u -d "@$exp" +%Y-%m-%d)"
     if [ "$exp" -le "$now" ]; then
@@ -2741,7 +2741,7 @@ _ots_config() {
     _ots_yml_set OTS_RABBITMQ_USERNAME ots || return 1
     _ots_yml_set OTS_RABBITMQ_PASSWORD "$_OTS_RMQ_PW" || return 1
   fi
-  _OTS_PW="$(sed -n 's#^SQLALCHEMY_DATABASE_URI: postgresql+psycopg://ots:\([A-Za-z0-9]*\)@127\.0\.0\.1/ots$#\1#p' "$cfg" | head -n 1)"
+  _OTS_PW="$(sed -n 's#^SQLALCHEMY_DATABASE_URI: postgresql+psycopg://ots:\([A-Za-z0-9]*\)@127\.0\.0\.1/ots$#\1#p' "$cfg" | sed -n 1p)"
   [ -n "$_OTS_PW" ] || { method_fail unsupported "$cfg no longer points at the local 'ots' database this installer sets up. Put back the line 'SQLALCHEMY_DATABASE_URI: postgresql+psycopg://ots:<password>@127.0.0.1/ots' (letters and digits only), then retry."; return 1; }
 }
 
@@ -2893,21 +2893,21 @@ _ots_webui() {
 # stdin so it is never on a command line or in the log), then RabbitMQ's built-in 'guest' login
 # is deleted. Removing OpenTAK Server deletes 'ots' again and never puts 'guest' back.
 _ots_rmq_users() {
-  local users fix="Run 'sudo systemctl status rabbitmq-server' to check RabbitMQ is running, then retry; details are in the log (latest.log)."
+  local users undo fix="Run 'sudo systemctl status rabbitmq-server' to check RabbitMQ is running, then retry; details are in the log (latest.log)."
   # RabbitMQ answers only once it has fully started (it can take a minute on a slow computer).
   run_logged sudo rabbitmqctl -q await_startup --timeout 180 \
     || { method_fail dependency "RabbitMQ did not finish starting. $fix"; return 1; }
   users="$(sudo rabbitmqctl -q --no-table-headers list_users 2>>"${XX_LOG_FILE:-/dev/null}" | cut -f1)" \
     || { method_fail dependency "Could not list RabbitMQ's logins. $fix"; return 1; }
-  if printf '%s\n' "$users" | grep -qx ots; then
+  if grep -qx ots <<< "$users"; then
     printf '%s\n' "$_OTS_RMQ_PW" | run_logged sudo rabbitmqctl change_password ots \
       || { method_fail dependency "Could not set the password of OpenTAK Server's RabbitMQ login 'ots'. $fix"; return 1; }
   else
     printf '%s\n' "$_OTS_RMQ_PW" | run_logged sudo rabbitmqctl add_user ots \
       || { method_fail dependency "Could not create OpenTAK Server's RabbitMQ login 'ots'. $fix"; return 1; }
     _JOURNAL_LAST=""
-    if ! { _journal_append install cmd "sudo rabbitmqctl add_user ots" \
-        "if command -v rabbitmqctl >/dev/null 2>&1 && sudo rabbitmqctl -q --no-table-headers list_users | cut -f1 | grep -qx ots; then sudo rabbitmqctl delete_user ots; fi" \
+    undo="if command -v rabbitmqctl >/dev/null 2>&1 && sudo rabbitmqctl -q --no-table-headers list_users | cut -f1 | grep -qx ots; then sudo rabbitmqctl delete_user ots; fi"  # allow-pipe: the undo runs in bash -c, where pipefail is off
+    if ! { _journal_append install cmd "sudo rabbitmqctl add_user ots" "$undo" \
         && _ots_rec_add "$_JOURNAL_LAST"; }; then
       method_fail disk_full "Could not write the journal. Check free disk space; then delete the RabbitMQ login by hand if you remove OpenTAK Server: sudo rabbitmqctl delete_user ots"
       return 1
@@ -2915,7 +2915,7 @@ _ots_rmq_users() {
   fi
   run_logged sudo rabbitmqctl set_permissions -p / ots '.*' '.*' '.*' \
     || { method_fail dependency "Could not give OpenTAK Server's RabbitMQ login its rights. $fix"; return 1; }
-  printf '%s\n' "$users" | grep -qx guest || return 0
+  grep -qx guest <<< "$users" || return 0
   # 'guest' is deleted only from a RabbitMQ that OpenTAK Server brought: on one you already
   # had, another program may use it (with PROXY protocol it only works from this computer).
   if grep -qx rabbitmq-server "$(_m_pkgs_file opentakserver)" 2>/dev/null; then
@@ -3169,7 +3169,7 @@ _ots_doctor_fw() {
   while IFS= read -r rule; do
     grep -qxF -- "ufw $rule" "$_OTS_FW_KEPT" 2>/dev/null && continue
     if [ -f "$_OTS_REC" ] && [ -f "$jf" ] \
-        && grep -F -- $'\tcmd\tsudo ufw '"$rule"$'\t' "$_OTS_REC" | grep -qxFf - "$jf"; then
+        && grep -F -- $'\tcmd\tsudo ufw '"$rule"$'\t' "$_OTS_REC" | grep -qxFf - "$jf"; then  # allow-pipe: grep -f - reads every pattern before it stops
       continue
     fi
     missing=$((missing + 1))

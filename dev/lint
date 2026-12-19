@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Lint: ShellCheck on shell files, then forbid "|| true" without "# allow-fail:".
+# Lint: ShellCheck on shell files, then forbid "|| true" without "# allow-fail:" and pipes into
+# readers that stop early (grep -q/-m, head, awk exit) without "# allow-pipe:".
 # Usage: dev/lint [file...]   (no args: lib/ apps.sh bin/ cmd/ dev/ config/ install.sh; tests/ exempt)
 set -Eeuo pipefail
 
@@ -8,7 +9,7 @@ cd "$root"
 
 is_shell() {
   case "$1" in *.sh|*.bash) return 0 ;; esac
-  head -n1 "$1" 2>/dev/null | grep -Eq '^#!.*(bash|/sh|env sh)'
+  awk 'NR == 1 { f = /^#!.*(bash|\/sh|env sh)/; exit } END { exit !f }' "$1" 2>/dev/null
 }
 
 files=()
@@ -38,6 +39,30 @@ shellcheck -x "${files[@]}" || rc=1
 bad="$(grep -nE '\|\|[[:space:]]*true([^[:alnum:]_]|$)' "${files[@]}" | grep -v '# allow-fail:' || test $? -eq 1)"
 if [[ -n $bad ]]; then
   echo "lint: '|| true' swallows errors; add '# allow-fail: <reason>' or handle the error:" >&2
+  echo "$bad" >&2
+  rc=1
+fi
+
+# allow-pipe marker rule: everything runs under pipefail, so a reader that stops early
+# (grep -q/-m, head, awk with exit) can kill the writer with SIGPIPE and fail the whole
+# pipeline (141) even when it matched. Use a here-string (grep -q ... <<< "$x"), grep the
+# file, sed -n 1p, or an awk that reads all input. "# allow-pipe: <reason>" marks a
+# checked exception (for example a command string that runs later in bash -c).
+bad="$(awk '
+  /# allow-pipe:/ || /^[[:space:]]*#/ { next }
+  {
+    l = $0
+    early = 0
+    if (l ~ /(^|[^|])\|[[:space:]]*(LC_ALL=[^[:space:]]+[[:space:]]+)?grep([[:space:]]+-[^[:space:]]*)*[[:space:]]+(-[A-Za-z]*[qm]|--quiet|--silent|--max-count)/) early = 1
+    if (l ~ /(^|[^|])\|[[:space:]]*head([[:space:]]|$)/) early = 1
+    if (l ~ /(^|[^|])\|[[:space:]]*awk[[:space:]]/) {
+      gsub(/END[[:space:]]*\{[^}]*\}/, "", l)
+      if (l ~ /(^|[^[:alnum:]_])exit([^[:alnum:]_]|$)/) early = 1
+    }
+    if (early) print FILENAME ":" FNR ":" $0
+  }' "${files[@]}")"
+if [[ -n $bad ]]; then
+  echo "lint: a pipe into a reader that can stop early (grep -q/-m, head, awk exit) fails under pipefail when the writer gets SIGPIPE; use a here-string or read all input, or add '# allow-pipe: <reason>':" >&2
   echo "$bad" >&2
   rc=1
 fi

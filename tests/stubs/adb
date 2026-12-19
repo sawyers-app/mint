@@ -46,7 +46,7 @@ del() { grep -vxF -- "$2" "$P/$1" > "$P/$1.tmp"; mv "$P/$1.tmp" "$P/$1"; }
 setting() { sed -n "s/^$1 $2=//p" "$P/settings" | head -n 1; }
 
 list_packages() {
-  local flag="" filter="" src="$P/packages" p paths=0
+  local flag="" filter="" paths=0 apex=/dev/null
   while [ $# -gt 0 ]; do
     case "$1" in
       -s|-d|-e|-3) flag="$1" ;;
@@ -57,21 +57,23 @@ list_packages() {
     esac
     shift
   done
-  while IFS= read -r p; do
-    [ -n "$p" ] || continue
-    case "$flag" in
-      -s) has system "$p" || continue ;;
-      -3) has system "$p" && continue ;;
-      -d) has disabled "$p" || continue ;;
-      -e) has disabled "$p" && continue ;;
-    esac
-    case "$p" in *"$filter"*) ;; *) continue ;; esac
-    if [ "$paths" = 1 ]; then
-      # apexpkgs: packages that live inside an APEX (Android system modules)
-      if [ -f "$P/apexpkgs" ] && has apexpkgs "$p"; then printf 'package:/apex/com.android.mod/priv-app/%s/%s.apk=%s\n' "$p" "$p" "$p"
-      else printf 'package:/system/app/%s/%s.apk=%s\n' "$p" "$p" "$p"; fi
-    else printf 'package:%s\n' "$p"; fi
-  done < "$src"
+  # One awk pass (not a grep per package), so a phone with thousands of apps stays fast.
+  # apexpkgs: packages that live inside an APEX (Android system modules)
+  [ ! -f "$P/apexpkgs" ] || apex="$P/apexpkgs"
+  awk -v flag="$flag" -v filter="$filter" -v paths="$paths" '
+    FILENAME == ARGV[1] { sys[$0] = 1; next }
+    FILENAME == ARGV[2] { dis[$0] = 1; next }
+    FILENAME == ARGV[3] { ap[$0] = 1; next }
+    $0 == "" { next }
+    flag == "-s" && !($0 in sys) { next }
+    flag == "-3" && ($0 in sys) { next }
+    flag == "-d" && !($0 in dis) { next }
+    flag == "-e" && ($0 in dis) { next }
+    filter != "" && index($0, filter) == 0 { next }
+    !paths { print "package:" $0; next }
+    $0 in ap { printf "package:/apex/com.android.mod/priv-app/%s/%s.apk=%s\n", $0, $0, $0; next }
+    { printf "package:/system/app/%s/%s.apk=%s\n", $0, $0, $0 }
+  ' "$P/system" "$P/disabled" "$apex" "$P/packages"
 }
 
 uninstalls=0

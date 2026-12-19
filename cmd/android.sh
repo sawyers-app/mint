@@ -235,8 +235,8 @@ _android_owner_state() {
   owners="$(and_sh "cmd device_policy list-owners")" || return 2
   policy="$(and_sh "dumpsys device_policy")" || return 2
   _android_owner_left "$policy" && return 1
-  if printf '%s\n' "$owners" | grep -qix 'no owners'; then return 0; fi
-  if printf '%s\n' "$owners" | grep -Eqi 'DeviceOwner|ProfileOwner|owner:'; then return 1; fi
+  if grep -qix 'no owners' <<< "$owners"; then return 0; fi
+  if grep -Eqi 'DeviceOwner|ProfileOwner|owner:' <<< "$owners"; then return 1; fi
   return 2
 }
 
@@ -492,10 +492,10 @@ _step_debloat() {
   done < "$AND_DIR/plan.tsv"
   printf 'Kept on purpose (needed to keep the phone working, emergency calling, your keyboards, home screen, phone and text apps, wallpaper pickers, and apps you added): %s\n' "${AND_PLAN_KEPT:-0}"
   [ "${AND_PLAN_OFF:-0}" -eq 0 ] || printf 'Already switched off on the phone (left as they are): %s\n' "$AND_PLAN_OFF"
-  if cut -f1 "$AND_DIR/plan.tsv" | grep -qx 'com\.google\.android\.gms'; then
+  if awk -F'\t' '$1 == "com.google.android.gms" { f = 1 } END { exit !f }' "$AND_DIR/plan.tsv"; then
     ui_note "Disabling Google Play services: no Google account, no Play Store, no push notifications for apps that rely on Google; 911 still connects but won't send your GPS location (Emergency Location Service). Aurora Store, F-Droid and ATAK keep working."
     ui_note "Google Messages and Google Phone (kept as your text and phone apps) may stop working without Play services. If texting matters, install a non-Google text app such as Fossify Messages (Obtainium or F-Droid) and make it the default."
-  elif cut -f1 "$AND_DIR/plan.tsv" | grep -qx 'com\.android\.vending'; then
+  elif awk -F'\t' '$1 == "com.android.vending" { f = 1 } END { exit !f }' "$AND_DIR/plan.tsv"; then
     ui_note "Disabling the Google Play Store: Aurora Store, F-Droid and Obtainium replace it."
   fi
   if [ "$untested" = 1 ]; then
@@ -576,7 +576,7 @@ _android_apk_cert() {
   AND_CERT=""
   out="$(apksigner verify --print-certs "$apk" 2>&1)" || rc=$?
   _log_write CMD "apksigner verify --print-certs $apk (exit $rc)"
-  AND_CERT="$(printf '%s\n' "$out" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' | head -n 1)"
+  AND_CERT="$(printf '%s\n' "$out" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' | sed -n 1p)"
   if [ "$rc" -ne 0 ] || [[ ! "$AND_CERT" =~ ^[0-9a-fA-F]{64}$ ]]; then
     log_info "apksigner said: ${out//$'\n'/ }"
     AND_CERT=""
@@ -617,7 +617,7 @@ _android_atak_signature() {
 _android_plugins() {
   local tsv="${AND_PLUGINS_TSV:-$(and_conf_dir)/atak-plugins.tsv}" dir="$AND_FILES/ATAK Plugins"
   local ver name file url sha pkg atak apk got rc=0 st f known=" "
-  ver="$(and_sh "dumpsys package $AND_ATAK_PKG" | sed -n 's/^[[:space:]]*versionName=//p' | head -n 1)" || ver=""
+  ver="$(and_sh "dumpsys package $AND_ATAK_PKG" | sed -n 's/^[[:space:]]*versionName=//p' | sed -n 1p)" || ver=""
   [ -f "$tsv" ] || { log_error "The plugin list $tsv is missing."; return 1; }
   # Ask about apksigner here, once: inside the loop below its question would read the list.
   if awk '!/^#/ && NF { f = 1 } END { exit !f }' "$tsv"; then
@@ -770,7 +770,7 @@ _step_copy() {
     and_fail "Could not create Download/amrron on the phone." "Unlock the phone and run: ${XX_PREFIX} android --step copy"
     return 1
   }
-  if printf '%s\n' "$picks" | grep -qxF -- "$o_card"; then
+  if grep -qxF -- "$o_card" <<< "$picks"; then
     id_load
     if [ "${AND_SECRETS:-0}" = 1 ]; then pw="$(secret_get winlink 2>/dev/null)" || pw=""; fi
     # mktemp -d makes the folder mode 700, so the card (which may hold the password) stays private.
@@ -791,11 +791,11 @@ _step_copy() {
       ui_note "No Winlink password is saved on this computer, so none was added (set one with: ${XX_PREFIX} user)."
     fi
   fi
-  if printf '%s\n' "$picks" | grep -qxF -- "$o_bm"; then
+  if grep -qxF -- "$o_bm" <<< "$picks"; then
     _android_push "$XX_CONFIG_DIR/bookmarks.html" /sdcard/Download/amrron || rc=1
     ui_note "Open Download/amrron/bookmarks.html in Fennec or Privacy Browser to use the bookmarks."
   fi
-  if printf '%s\n' "$picks" | grep -qxF -- "$o_keys"; then
+  if grep -qxF -- "$o_keys" <<< "$picks"; then
     for k in "${keys[@]}"; do _android_push "$k" /sdcard/Download/amrron/pgp-keys || rc=1; done
     ui_note "In OpenKeychain: the + button > Import from file > Download/amrron/pgp-keys, one key at a time."
     ui_note "In PGPony: Keys > Import > Download/amrron/pgp-keys, one key at a time."

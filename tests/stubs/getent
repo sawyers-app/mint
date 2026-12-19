@@ -1,5 +1,8 @@
 #!/bin/bash
 # getent stub: `getent group X` prints $GETENT_STUB_LINE (default: none, rc 2 like a missing group).
+# GETENT_STUB_FILE=<path> prints that file instead (for answers bigger than an environment
+# variable can hold).
 printf 'getent %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
+if [ -n "${GETENT_STUB_FILE:-}" ]; then cat "$GETENT_STUB_FILE"; exit 0; fi
 [ -n "${GETENT_STUB_LINE:-}" ] || exit 2
 printf '%s\n' "$GETENT_STUB_LINE"

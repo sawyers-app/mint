@@ -81,7 +81,7 @@ require_cmd() {
 os_codename() {
   local f="${XX_OS_RELEASE:-/etc/os-release}"
   [ -r "$f" ] || return 1
-  sed -n 's/^VERSION_CODENAME=//p' "$f" | head -n 1 | tr -d '"'
+  sed -n 's/^VERSION_CODENAME=//p' "$f" | sed -n 1p | tr -d '"'
 }
 
 os_is_supported() {

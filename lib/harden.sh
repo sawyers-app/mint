@@ -41,7 +41,7 @@ _harden_ufw_prior_policy() {
   local dir="$1" active="$2" line pol="" f="${XX_UFW_DEFAULTS:-/etc/default/ufw}"
   if [ "$active" = 1 ]; then
     line="$(_harden_ufwq status verbose | sed -n 's/^Default: //p')"
-    pol="$(printf '%s\n' "$line" | tr ',' '\n' | sed -n "s/^ *\\([a-z]*\\) ($dir).*/\\1/p" | head -n 1)"
+    pol="$(printf '%s\n' "$line" | tr ',' '\n' | sed -n "s/^ *\\([a-z]*\\) ($dir).*/\\1/p" | sed -n 1p)"
   elif [ -r "$f" ]; then
     case "$dir" in incoming) line="$(sed -n 's/^DEFAULT_INPUT_POLICY="\(.*\)"/\1/p' "$f")" ;; *) line="$(sed -n 's/^DEFAULT_OUTPUT_POLICY="\(.*\)"/\1/p' "$f")" ;; esac
     case "$line" in DROP) pol=deny ;; REJECT) pol=reject ;; ACCEPT) pol=allow ;; esac
@@ -67,7 +67,7 @@ _harden_ufw_rule() {
 # _harden_sshd_port: the SSH server's port (default 22).
 _harden_sshd_port() {
   local port=""
-  port="$(sudo sshd -T 2>/dev/null | awk '/^port /{print $2; exit}')" || port=""
+  port="$(sudo sshd -T 2>/dev/null | awk '/^port / && !f { print $2; f = 1 }')" || port=""
   case "$port" in ''|*[!0-9]*) port=22 ;; esac
   printf '%s\n' "$port"
 }
@@ -321,7 +321,7 @@ _harden_lynis() {
 # (from `sshd -T`, %h/%u/%% expanded, relative paths taken from $HOME).
 _harden_ssh_akfiles() {
   local list f user="${USER:-$(id -un)}"
-  list="$(sudo sshd -T 2>/dev/null | awk '/^authorizedkeysfile /{ $1 = ""; print; exit }')" || list=""
+  list="$(sudo sshd -T 2>/dev/null | awk '/^authorizedkeysfile / && !f { $1 = ""; print; f = 1 }')" || list=""
   [ -n "${list// /}" ] || list=".ssh/authorized_keys .ssh/authorized_keys2"
   for f in $list; do
     [ "$f" != none ] || continue
@@ -417,8 +417,8 @@ _harden_ssh_keyonly() {
     log_error "The SSH server rejected its settings with this change, so it was taken back out and ssh was not reloaded. Fix: run 'sudo sshd -t' to see the problem in your SSH settings, correct it, then choose this item again."
   else
     eff="$(sudo sshd -T 2>/dev/null)" || eff=""
-    if ! printf '%s\n' "$eff" | grep -qx 'passwordauthentication no' \
-      || ! printf '%s\n' "$eff" | grep -qx 'kbdinteractiveauthentication no'; then
+    if ! grep -qx 'passwordauthentication no' <<< "$eff" \
+      || ! grep -qx 'kbdinteractiveauthentication no' <<< "$eff"; then
       log_error "Another SSH setting read earlier keeps password logins on, so this change would do nothing; it was taken back out. Fix: run 'grep -ri -e PasswordAuthentication -e KbdInteractiveAuthentication /etc/ssh/sshd_config /etc/ssh/sshd_config.d/' and change the 'yes' line it finds to 'no', then choose this item again."
       eff=""
     fi

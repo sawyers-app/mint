@@ -1350,3 +1350,54 @@ local_plugin() {
   [[ "$output" == *"Aurora Store"* ]]
   [[ "$output" == *"AmRRON"* ]]
 }
+
+# --- big phones: package lists over 128 KB ------------------------------------------
+# Everything runs under pipefail. A reader that stops at its first match (grep -q, head,
+# awk exit) used to leave the writer to die of SIGPIPE, so a match read as a failure once
+# the list outgrew the pipe buffer, as a real phone's does.
+
+# pad_phone <prefix> [off]: 6000 more installed apps <prefix>00001… after the phone's own
+# (also switched off with "off"), so every package list is well over 128 KB. Pick a prefix
+# that sorts after the apps a test looks for: the reader must stop early to show the bug.
+pad_phone() {
+  seq -f "$1%05g" 1 6000 > "$BATS_TEST_TMPDIR/pad"
+  cat "$BATS_TEST_TMPDIR/pad" >> "$P/packages"
+  [ "${2:-}" != off ] || cat "$BATS_TEST_TMPDIR/pad" >> "$P/disabled"
+  [ "$(wc -c < "$P/packages")" -gt 131072 ]
+}
+
+@test "big phone: installed apps are found in a package list over 128 KB (defaults)" {
+  moto_phone
+  snapshot
+  printf '%s\n' helium314.keyboard me.zhanghai.android.files org.mozilla.fennec_fdroid >> "$P/packages"
+  sed -i 's|^secure default_input_method=.*|secure default_input_method=helium314.keyboard/.latin.LatinIME|' "$P/settings"
+  printf 'org.mozilla.fennec_fdroid\n' > "$P/browser"
+  pad_phone zz.pad.filler.app
+  run -0 android --step defaults < /dev/null
+  grep -qx defaults "$ST/steps"
+}
+
+@test "big phone: system modules, the Google plan and the Play services note over 128 KB" {
+  moto_phone
+  printf 'com.google.android.foo.mod\n' >> "$P/packages"
+  printf 'com.google.android.foo.mod\n' > "$P/apexpkgs"
+  pad_phone com.google.android.pad.app
+  ready
+  run -0 android --step debloat --dry-run
+  [[ "$output" == *"Disabling Google Play services:"* ]]
+  [ "$(cut -f1 "$ST/plan.tsv" | wc -c)" -gt 131072 ]
+  inplan com.google.android.gms
+  inplan com.google.android.pad.app06000
+  run -1 inplan com.google.android.foo.mod
+}
+
+@test "big phone: switched-off apps are confirmed against a disabled list over 128 KB" {
+  moto_phone
+  pad_phone zz.pad.filler.app off
+  ready
+  run -0 android --step debloat < <(printf 'y\n')
+  [[ "$output" != *"Kept by the phone"* ]]
+  grep -qP '^com\.motorola\.bloat\.rec\tUAD-NG Recommended\t0\t[0-9]+\tdisable$' "$ST/removed.tsv"
+  grep -qP '^com\.google\.android\.gms\t' "$ST/removed.tsv"
+  grep -qx debloat "$ST/steps"
+}

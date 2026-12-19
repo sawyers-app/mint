@@ -236,12 +236,12 @@ _m_apt_remove_ours() {
 # _m_ensure_i386 <id>: when i386=yes, add the architecture once (journaled), then refresh.
 _m_ensure_i386() {
   [ "$(cat_get "$1" i386)" = yes ] || return 0
-  if dpkg --print-foreign-architectures | grep -qx i386; then
+  if grep -qx i386 <<< "$(dpkg --print-foreign-architectures)"; then
     return 0
   fi
   # Undo removes i386 only when no 32-bit package is left, so it can never stall the undo.
   # shellcheck disable=SC2016  # the ${Architecture} must reach the undo shell unexpanded
-  local undo='if dpkg-query -W -f="\${Architecture}\\n" 2>/dev/null | grep -qx i386; then echo "Kept 32-bit (i386) support: 32-bit packages are still installed."; else sudo dpkg --remove-architecture i386; fi'
+  local undo='if dpkg-query -W -f="\${Architecture}\\n" 2>/dev/null | grep -qx i386; then echo "Kept 32-bit (i386) support: 32-bit packages are still installed."; else sudo dpkg --remove-architecture i386; fi'  # allow-pipe: the undo runs in bash -c, where pipefail is off
   if ! journal_cmd install "sudo dpkg --add-architecture i386" "$undo"; then
     method_fail dependency "Could not enable 32-bit (i386) packages, which this app needs. Run 'sudo dpkg --add-architecture i386' yourself and retry."
     return 1
@@ -277,7 +277,7 @@ _m_extract() {
     *) run_logged tar -xf "$file" -C "$tmp" || { rm -rf "$tmp"; return 1; } ;;
   esac
   n="$(find "$tmp" -mindepth 1 -maxdepth 1 | wc -l)"
-  first="$(find "$tmp" -mindepth 1 -maxdepth 1 | head -n 1)"
+  first="$(find "$tmp" -mindepth 1 -maxdepth 1 | sed -n 1p)"
   if [ "${n//[[:space:]]/}" = 1 ] && [ -L "$first" ]; then
     rm -rf "$tmp"
     log_error "The archive's only top-level entry is a symbolic link, which is not allowed. Report this."
@@ -296,7 +296,7 @@ _m_find_bin() {
   for c in "$dir/$bin" "$dir/bin/$bin"; do
     if [ -f "$c" ]; then printf '%s\n' "$c"; return 0; fi
   done
-  c="$(find "$dir" -maxdepth 3 -type f -name "$bin" | head -n 1)"
+  c="$(find "$dir" -maxdepth 3 -type f -name "$bin" | sed -n 1p)"
   [ -n "$c" ] || return 1
   printf '%s\n' "$c"
 }
@@ -556,7 +556,7 @@ m_flatpak_install() {
   local id="$1" pkg had=0 before
   pkg="$(_m_pkgs "$id" flatpak)" || return 1
   command -v flatpak >/dev/null 2>&1 || _m_apt_ensure flatpak || return 1
-  if ! flatpak remotes --user --columns=name 2>>"${XX_LOG_FILE:-/dev/null}" | grep -qx flathub; then
+  if ! grep -qx flathub <<< "$(flatpak remotes --user --columns=name 2>>"${XX_LOG_FILE:-/dev/null}")"; then
     run_logged flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo \
       || { method_fail network "Could not add the Flathub app store. Check your internet connection and retry."; return 1; }
   fi
@@ -719,7 +719,7 @@ m_pipx_check() {
   ver="$(cat_get "$1" ver)" || return 1
   command -v pipx >/dev/null 2>&1 || return 1
   list="$(pipx list --short 2>>"${XX_LOG_FILE:-/dev/null}")" || return 1
-  printf '%s\n' "$list" | grep -qixF -- "$pkg $ver"
+  grep -qixF -- "$pkg $ver" <<< "$list"
 }
 
 m_pipx_remove() {
@@ -838,7 +838,7 @@ m_source_remove() {
     run_logged bash -c "$_M_SUNDO" \
       || { method_fail unknown "Could not remove $_M_STARGET. Run 'stow -D' and delete it by hand: $_M_SUNDO"; return 1; }
   fi
-  line="$(journal_list install | awk -F'\t' -v d="$_M_SDO" -v u="$_M_SUNDO" '$3 == "cmd" && $4 == d && $5 == u { print; exit }')" || line=""
+  line="$(journal_list install | awk -F'\t' -v d="$_M_SDO" -v u="$_M_SUNDO" '$3 == "cmd" && $4 == d && $5 == u && !f { print; f = 1 }')" || line=""
   [ -z "$line" ] || _journal_remove_line "$line"
 }
 

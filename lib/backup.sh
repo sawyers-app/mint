@@ -327,7 +327,7 @@ _bk_new_keys() {
   while IFS= read -r line; do
     line="${line%$'\r'}"
     [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
-    if [ -f "$dest" ] && tr -d '\r' < "$dest" | grep -qxF -- "$line"; then continue; fi
+    if [ -f "$dest" ] && grep -qxF -- "$line" <<< "$(tr -d '\r' < "$dest")"; then continue; fi
     grep -qxF -- "$line" "$out" && continue
     printf '%s\n' "$line" >> "$out"
   done <<< "$keys"
@@ -340,12 +340,12 @@ _bk_key_desc() {
   tmp="$(mktemp "$XX_CACHE_DIR/key.XXXXXX")" || return 1
   printf '%s\n' "$1" > "$tmp"
   if command -v ssh-keygen >/dev/null 2>&1; then
-    fp="$(ssh-keygen -lf "$tmp" 2>> "$XX_LOG_FILE" | head -n 1)" || fp=""
+    fp="$(ssh-keygen -lf "$tmp" 2>> "$XX_LOG_FILE" | sed -n 1p)" || fp=""
   fi
   rm -f "$tmp"
   if [ -n "$fp" ]; then printf '%s\n' "${fp#* }"; return 0; fi
   # Options may come first; the type is the word before the base64 blob.
-  read -r type comment < <(printf '%s\n' "$1" | awk '{ for (i = 1; i < NF; i++) if ($(i+1) ~ /^AAAA/) { c = ""; for (j = i + 2; j <= NF; j++) c = c (c == "" ? "" : " ") $j; print $i, c; exit } }')
+  read -r type comment < <(printf '%s\n' "$1" | awk '!f { for (i = 1; i < NF; i++) if ($(i+1) ~ /^AAAA/) { c = ""; for (j = i + 2; j <= NF; j++) c = c (c == "" ? "" : " ") $j; print $i, c; f = 1; break } }')
   printf '%s %s (fingerprint could not be read)\n' "${type:-unknown-type}" "${comment:-no comment}"
 }
 
@@ -370,7 +370,7 @@ _bk_add_keys() {
 
 # backup_restore <archive> <yes:0|1>
 backup_restore() {
-  local file="$1" yes="${2:-0}" man names listing m n=0 over pre="" secrets shown=0 ak=.ssh/authorized_keys added=0 newkeys="" nk=0 kr=0
+  local file="$1" yes="${2:-0}" man mtext names listing m n=0 over pre="" secrets shown=0 ak=.ssh/authorized_keys added=0 newkeys="" nk=0 kr=0
   man="$(_bk_manifest_name)"
   if [ ! -f "$file" ]; then
     log_error "Cannot find the backup file $file. Fix: check the name and folder (for example: $XX_PREFIX restore ~/$XX_NAME-backup-20261218-120000.tar.gz)."
@@ -381,12 +381,13 @@ backup_restore() {
     log_error "$file could not be read: it is damaged or not a backup file. Fix: copy it again from where you keep your backups, then retry."
     return 1
   fi
-  if ! printf '%s\n' "$names" | grep -qxF -- "$man" \
-     || ! tar -xzOf "$file" "$man" 2>/dev/null | grep -qx 'format=1'; then
+  if ! grep -qxF -- "$man" <<< "$names" \
+     || ! mtext="$(tar -xzOf "$file" "$man" 2>/dev/null)" \
+     || ! grep -qx 'format=1' <<< "$mtext"; then
     log_error "$file is not a $XX_NAME backup (or was made by a newer version). Fix: choose a file made by '$XX_PREFIX backup', or update with '$XX_PREFIX update'."
     return 1
   fi
-  if printf '%s\n' "$listing" | grep -qv '^-'; then
+  if grep -qv '^-' <<< "$listing"; then
     log_error "$file holds links or folders, which $XX_NAME backups never contain, so it looks unsafe and nothing was restored. Fix: use a backup made by '$XX_PREFIX backup'."
     return 1
   fi
@@ -417,7 +418,7 @@ backup_restore() {
       printf '    %s\n' "$m"
     done < "$over"
   fi
-  if printf '%s\n' "$names" | grep -qxF -- "$ak"; then
+  if grep -qxF -- "$ak" <<< "$names"; then
     newkeys="$(mktemp "$XX_CACHE_DIR/keys.XXXXXX")" || { rm -f "$over"; log_error "Could not prepare the restore. Check free disk space, then retry."; return 1; }
     _bk_new_keys "$file" "$newkeys" || { rm -f "$over" "$newkeys"; return 1; }
     nk="$(wc -l < "$newkeys")"
@@ -447,16 +448,16 @@ backup_restore() {
   while IFS= read -r m; do
     case "$m" in */secrets.conf|.reticulum/*) chmod 600 "$HOME/$m" ;; esac
   done <<< "$names"
-  if printf '%s\n' "$names" | grep -q '^\.reticulum/'; then
+  if grep -q '^\.reticulum/' <<< "$names"; then
     chmod 700 "$HOME/.reticulum" || log_warn "Could not make ~/.reticulum private. Run: chmod 700 ~/.reticulum"
   fi
-  if printf '%s\n' "$names" | grep -q '^\.ssh/'; then
+  if grep -q '^\.ssh/' <<< "$names"; then
     chmod 700 "$HOME/.ssh" || log_warn "Could not set ~/.ssh to 700. Run: chmod 700 ~/.ssh"
   fi
-  if printf '%s\n' "$names" | grep -q '^\.gnupg/'; then
+  if grep -q '^\.gnupg/' <<< "$names"; then
     chmod -R go-rwx "$HOME/.gnupg" || log_warn "Could not make ~/.gnupg private. Run: chmod -R go-rwx ~/.gnupg"
   fi
-  if printf '%s\n' "$names" | grep -q '^ots/'; then
+  if grep -q '^ots/' <<< "$names"; then
     chmod -R go-rwx "$HOME/ots" || log_warn "Could not make ~/ots private. Run: chmod -R go-rwx ~/ots"
   fi
   # Login keys last (after the privacy pass, so a failure here cannot skip it), and only
@@ -483,7 +484,7 @@ backup_restore() {
   fi
   if [ "$secrets" = yes ] && [ -s "$XX_STATE_DIR/opentakserver.done" ]; then
     ui_note "OpenTAK Server: the passwords '$XX_PREFIX opentak password' shows now match the backed-up computer's. The web login's password lives in this computer's database: if the one shown does not work, use the one you had here, or change it on the web page."
-    if printf '%s\n' "$names" | grep -q '^ots/'; then
+    if grep -q '^ots/' <<< "$names"; then
       ui_note "OpenTAK Server: its settings and certificates (~/ots) came from the backup too. Run '$XX_PREFIX setup --reinstall --only opentakserver' so its database and RabbitMQ use the restored passwords."
     fi
   fi

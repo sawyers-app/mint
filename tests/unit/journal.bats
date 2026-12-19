@@ -378,3 +378,13 @@ rows() { journal_list "${1:-}" | wc -l | tr -d ' '; }
   printf 'leak\n' | journal_file_uninstall radio "$SB/t.conf"
   [ ! -s "$m" ]
 }
+
+@test "a member is found in a group database line over 128 KB (pipefail, no SIGPIPE)" {
+  { printf 'dialout:x:20:tester'; seq -f ',member%06g' 1 15000 | tr -d '\n'; printf '\n'; } > "$BATS_TEST_TMPDIR/group"
+  [ "$(wc -c < "$BATS_TEST_TMPDIR/group")" -gt 131072 ]
+  export GETENT_STUB_FILE="$BATS_TEST_TMPDIR/group"
+  set -o pipefail   # as every entry point runs
+  journal_group_add radio dialout
+  [ "$(rows)" = 0 ]
+  run ! grep -q usermod "$STUB_LOG"
+}

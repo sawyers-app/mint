@@ -33,7 +33,7 @@ _install_die()  { printf 'Error: %s\n' "$*" >&2; exit 1; }
 _install_os_ok() {
   local f="${XX_OS_RELEASE:-/etc/os-release}" c
   [ -r "$f" ] || return 1
-  c="$(sed -n 's/^VERSION_CODENAME=//p' "$f" | head -n 1 | tr -d '"')"
+  c="$(sed -n 's/^VERSION_CODENAME=//p' "$f" | sed -n 1p | tr -d '"')"
   case "$c" in
     wilma|xia|zara|zena) return 0 ;;
     noble) [ "${XX_ALLOW_UBUNTU:-}" = "1" ] ;;

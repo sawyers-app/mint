@@ -787,7 +787,7 @@ gps_time_apply() {
     return 1
   fi
   conf="$(_gps_chrony_conf)"; confd="$(_gps_chrony_confd)"
-  if ! grep -E '^[[:space:]]*confdir[[:space:]]' "$conf" 2>/dev/null | grep -qF -- "$confd"; then
+  if ! grep -qF -- "$confd" <<< "$(grep -E '^[[:space:]]*confdir[[:space:]]' "$conf" 2>/dev/null)"; then
     log_error "$conf does not read extra settings from $confd, so the GPS clock cannot be added safely. Fix: add the line 'confdir $confd' to $conf (Linux Mint 22's chrony has it), then try again. Nothing was changed."
     return 1
   fi

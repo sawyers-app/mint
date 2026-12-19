@@ -134,14 +134,14 @@ and_connect() {
   while :; do
     list="$(and_devices)" || return 1
     if [ -n "$want" ]; then
-      state="$(printf '%s\n' "$list" | awk -F'\t' -v s="$want" '$1 == s { print $2; exit }')"
+      state="$(printf '%s\n' "$list" | awk -F'\t' -v s="$want" '$1 == s && !f { print $2; f = 1 }')"
       [ -n "$state" ] || state=none
     else
       n="$(printf '%s\n' "$list" | grep -c . || [ $? -eq 1 ])"
       if [ "$n" -gt 1 ]; then
         log_error "More than one phone is connected: $(printf '%s\n' "$list" | cut -f1 | tr '\n' ' ')"
         printf 'Fix: unplug the other phones, or pick one with --serial <serial>, for example: %s android --serial %s\n' \
-          "$XX_PREFIX" "$(printf '%s\n' "$list" | head -n 1 | cut -f1)" >&2
+          "$XX_PREFIX" "$(printf '%s\n' "$list" | sed -n 1p | cut -f1)" >&2
         return 1
       fi
       if [ "$n" -eq 1 ]; then
@@ -210,7 +210,7 @@ and_pkgs() {
 and_has_pkg() {
   local l
   l="$(and_pkgs)" || return 2
-  printf '%s\n' "$l" | grep -qxF -- "$1"
+  grep -qxF -- "$1" <<< "$l"
 }
 
 # _and_resolved_pkg <resolve-activity args>: package of the app that answers, or nothing
@@ -254,7 +254,7 @@ and_ime_pkgs() {
 and_module_pkgs() {
   local out
   out="$(and_sh "pm list packages -f --user 0")" || return 1
-  printf '%s\n' "$out" | grep -q '^package:' || return 1
+  grep -q '^package:' <<< "$out" || return 1
   printf '%s\n' "$out" | sed -n 's|^package:/apex/.*=\([A-Za-z0-9_.]*\)$|\1|p'
 }
 
@@ -315,8 +315,8 @@ and_sms_pkgs() {
   fi
   if [ -z "$out" ]; then
     feat="$(and_sh "pm list features")" || return 1
-    printf '%s\n' "$feat" | grep -q '^feature:' || return 1
-    printf '%s\n' "$feat" | grep -qx 'feature:android.hardware.telephony' && return 1
+    grep -q '^feature:' <<< "$feat" || return 1
+    grep -qx 'feature:android.hardware.telephony' <<< "$feat" && return 1
     return 0
   fi
   printf '%s\n' "$out"
@@ -337,7 +337,7 @@ and_overlay_pkgs() {
 and_webview_pkg() {
   local out p
   out="$(and_sh "dumpsys webviewupdate")" || return 1
-  p="$(printf '%s\n' "$out" | sed -n 's/.*Current WebView package (name, version): (\([^,)]*\),.*/\1/p' | head -n 1)"
+  p="$(printf '%s\n' "$out" | sed -n 's/.*Current WebView package (name, version): (\([^,)]*\),.*/\1/p' | sed -n 1p)"
   and_valid_pkg "$p" || return 1
   printf '%s\n' "$p"
 }
@@ -359,7 +359,7 @@ and_model_rows() { grep -v '^#' "$(and_conf_dir)/models.tsv" | grep -v '^[[:spac
 and_model_field() {
   local col
   case "$2" in brand) col=2 ;; match) col=3 ;; lists) col=4 ;; name) col=5 ;; *) return 2 ;; esac
-  and_model_rows | awk -F'\t' -v k="$1" -v c="$col" '$1 == k { print $c; found = 1; exit } END { exit !found }'
+  and_model_rows | awk -F'\t' -v k="$1" -v c="$col" '$1 == k && !found { print $c; found = 1 } END { exit !found }'
 }
 
 # and_model_detect: print the key of the connected phone's model; rc 1 if unknown, rc 2
@@ -370,7 +370,7 @@ and_model_detect() {
     for prop in ro.product.model ro.boot.hardware.sku ro.product.vendor.model; do
       v="$(and_getprop "$prop")" || return 2
       [ -n "$v" ] || continue
-      if printf '%s\n' "$v" | grep -Eiq -- "$match"; then
+      if grep -Eiq -- "$match" <<< "$v"; then
         printf '%s\n' "$key"
         return 0
       fi
@@ -556,9 +556,9 @@ and_apply_plan() {
       and_valid_pkg "$pkg" || continue
       IFS=$'\t' read -r _ _ _ _ method <<< "$row"
       if [ "$method" = disable ]; then
-        printf '%s\n' "$off_now" | grep -qxF -- "$pkg" || continue
+        grep -qxF -- "$pkg" <<< "$off_now" || continue
       else
-        ! printf '%s\n' "$inst_now" | grep -qxF -- "$pkg" || continue
+        ! grep -qxF -- "$pkg" <<< "$inst_now" || continue
       fi
       printf '%s\n' "$row" >> "$removed" || return 1
     done < "$inflight"
@@ -589,7 +589,7 @@ and_apply_plan() {
       return 1   # inflight.tsv stays: --restore --all covers this batch
     fi
     for p in "${batch[@]}"; do
-      if printf '%s\n' "$now" | grep -qxF -- "$p"; then
+      if grep -qxF -- "$p" <<< "$now"; then
         awk -F'\t' -v p="$p" '$1 == p' "$inflight" >> "$removed" || return 1
         ok=$((ok + 1))
       elif [ "$shrc" -ne 255 ]; then
@@ -662,10 +662,10 @@ and_restore() {
     IFS=$'\t' read -r p reason was _ method <<< "$line"
     and_valid_pkg "$p" || { log_warn "Skipping '$p': not a valid package name."; continue; }
     if [ "$method" = any ]; then
-      if [ -n "$now" ] && printf '%s\n' "$now" | grep -qxF -- "$p"; then method=disable; else method=uninstall; fi
+      if [ -n "$now" ] && grep -qxF -- "$p" <<< "$now"; then method=disable; else method=uninstall; fi
     fi
     if [ "$method" = disable ]; then
-      if [ -n "$now" ] && printf '%s\n' "$now" | grep -qxF -- "$p" && ! printf '%s\n' "$off" | grep -qxF -- "$p"; then
+      if [ -n "$now" ] && grep -qxF -- "$p" <<< "$now" && ! grep -qxF -- "$p" <<< "$off"; then
         _and_tsv_drop "$removed" "$p" || return 1
         log_info "$p is already on; nothing to restore."
         [ "$1" = --all ] || _and_keep "$p" || return 1
@@ -675,7 +675,7 @@ and_restore() {
       good=0; [[ "$out" == *"new state: enabled"* ]] && good=1
       was=0   # a package that was already off was never in the plan
     else
-      if [ -n "$now" ] && printf '%s\n' "$now" | grep -qxF -- "$p"; then
+      if [ -n "$now" ] && grep -qxF -- "$p" <<< "$now"; then
         _and_tsv_drop "$removed" "$p" || return 1
         log_info "$p is already on the phone; nothing to restore."
         [ "$1" = --all ] || _and_keep "$p" || return 1

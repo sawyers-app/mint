@@ -71,7 +71,7 @@ cmd_main() {
         printf 'No failed apps in the last log (%s).\n' "$target"
         return 0
       fi
-      printf '%s\n' "$out" | _log_show
+      _log_show <<< "$out"
       ;;
     *) _log_show < "$target" ;;
   esac

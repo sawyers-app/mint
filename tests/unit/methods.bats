@@ -544,6 +544,15 @@ tarball_cat() {
   grep -qx 'pipx uninstall cool-tool' "$STUB_LOG"
 }
 
+@test "pipx check finds the app in a pipx list over 128 KB (pipefail, no SIGPIPE)" {
+  cat_from 'app p name="P" cat=utilities platform=none easy=no method=pipx pkg=cool-tool ver=2.1 desc="d"'
+  { echo 'cool-tool 2.1'; seq -f 'other-tool-%06g 1.0' 1 8000; } > "$BATS_TEST_TMPDIR/pipx-list"
+  [ "$(wc -c < "$BATS_TEST_TMPDIR/pipx-list")" -gt 131072 ]
+  set -o pipefail   # as every entry point runs
+  PIPX_STUB_LIST_FILE="$BATS_TEST_TMPDIR/pipx-list" run method_check p
+  [ "$status" -eq 0 ]
+}
+
 # --- source --------------------------------------------------------------
 
 source_cat() {

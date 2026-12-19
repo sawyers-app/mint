@@ -186,8 +186,8 @@ _vara_zip_safe() {
   local listing names
   listing="$(zipinfo "$1")" || return 1
   names="$(zipinfo -1 "$1")" || return 1
-  if printf '%s\n' "$listing" | grep -q '^l'; then return 1; fi
-  if printf '%s\n' "$names" | grep -Eq '(^|[/\\])\.\.([/\\]|$)|^[/\\]'; then return 1; fi
+  if grep -q '^l' <<< "$listing"; then return 1; fi
+  if grep -Eq '(^|[/\\])\.\.([/\\]|$)|^[/\\]' <<< "$names"; then return 1; fi
   return 0
 }
 
