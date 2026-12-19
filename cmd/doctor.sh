@@ -33,10 +33,8 @@ _doctor_radio_conf() { printf '%s/radio.conf\n' "$XX_CONFIG_DIR"; }
 
 # _doctor_conf_get <key>: value from radio.conf, quotes stripped; empty if absent.
 _doctor_conf_get() {
-  local f v
-  f="$(_doctor_radio_conf)"
-  [ -f "$f" ] || return 0
-  v="$(sed -n "s/^$1=//p" "$f" | tail -n 1)"
+  local v
+  v="$(radio_conf_get "$1")" || v=""
   v="${v#\"}"; v="${v%\"}"; v="${v#\'}"; v="${v%\'}"
   printf '%s\n' "$v"
 }

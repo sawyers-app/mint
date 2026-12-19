@@ -91,7 +91,7 @@ cmd_main() {
   fi
   for k in XX_RIG_MODEL XX_RIG_BAUD XX_CAT_DEV XX_PTT_METHOD XX_PTT_DEV XX_AUDIO_IN XX_AUDIO_OUT XX_RIG_HANDSHAKE \
            XX_AUDIO_ALSA_IN XX_AUDIO_ALSA_OUT; do
-    v="$(_kv_get "$conf" "$k")" || v=""
+    v="$(radio_conf_get "$k")" || v=""
     printf -v "$k" '%s' "$v"
   done
   local ain="${XX_AUDIO_ALSA_IN:-${XX_AUDIO_IN:-default}}" aout="${XX_AUDIO_ALSA_OUT:-${XX_AUDIO_OUT:-default}}"

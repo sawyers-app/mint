@@ -1006,3 +1006,13 @@ raw_level() {
   assert_success
   assert_output --partial loaded
 }
+
+@test "radio_conf_get: the key's value from radio.conf, as written; rc 1 when key or file is missing" {
+  run -1 radio_conf_get XX_CAT_DEV
+  printf 'XX_CAT_DEV=/dev/radio-cat\nXX_PTT_DEV="/dev/x"\nXX_CAT_DEV=/dev/y\n' > "$XX_CONFIG_DIR/radio.conf"
+  run -0 radio_conf_get XX_CAT_DEV
+  assert_output "/dev/y"
+  run -0 radio_conf_get XX_PTT_DEV
+  assert_output '"/dev/x"'
+  run -1 radio_conf_get XX_RIG_MODEL
+}

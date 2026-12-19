@@ -46,6 +46,10 @@ _radio_udev_dir() { printf '%s\n' "${XX_UDEV_DIR:-/etc/udev/rules.d}"; }
 _radio_modprobe_dir() { printf '%s\n' "${XX_MODPROBE_DIR:-/etc/modprobe.d}"; }
 _radio_sound_sysfs() { printf '%s\n' "${XX_SOUND_SYSFS:-/sys/class/sound}"; }
 
+# radio_conf_get <key>: the key's value in $XX_CONFIG_DIR/radio.conf, as written (_kv_get:
+# parsed, never sourced); rc 1 when the file or the key is missing.
+radio_conf_get() { _kv_get "$XX_CONFIG_DIR/radio.conf" "$1"; }
+
 # ---- profiles ----
 
 # _radio_valid_id <id>: profile ids are lower-case words with dashes.
@@ -746,7 +750,7 @@ _gps_other_ports() {
   local n d c p t
   local -a radio=()
   for c in XX_CAT_DEV XX_PTT_DEV; do
-    p="$(_kv_get "$XX_CONFIG_DIR/radio.conf" "$c" 2>/dev/null)" || p=""
+    p="$(radio_conf_get "$c")" || p=""
     case "$p" in /*) t="$(readlink -f -- "$p")" && radio+=("$t") ;; esac
   done
   d="$(_radio_byid_dir)"

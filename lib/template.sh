@@ -461,13 +461,13 @@ template_render() {
 # XX_AUDIO_{ALSA,PULSE,PA}_{IN,OUT}) from the environment, else $XX_CONFIG_DIR/radio.conf
 # (parsed, never sourced), else defaults.
 _tpl_load_radio() {
-  local f="$XX_CONFIG_DIR/radio.conf" pair k v
+  local pair k v
   local -a defs=(XX_RIG_MODEL=1 XX_RIG_BAUD=9600 XX_CAT_DEV=/dev/radio-cat XX_PTT_METHOD=vox
                  XX_PTT_DEV=none XX_AUDIO_IN=default XX_AUDIO_OUT=default XX_RIG_HANDSHAKE=None)
   for pair in "${defs[@]}"; do
     k="${pair%%=*}"
     if [ -n "${!k:-}" ]; then continue; fi
-    if v="$(_kv_get "$f" "$k")" && [ -n "$v" ]; then
+    if v="$(radio_conf_get "$k")" && [ -n "$v" ]; then
       printf -v "$k" '%s' "$v"
     else
       printf -v "$k" '%s' "${pair#*=}"
@@ -475,7 +475,7 @@ _tpl_load_radio() {
   done
   for k in XX_RIG_NAME XX_FLRIG_RIG XX_AUDIO_ALSA_IN XX_AUDIO_ALSA_OUT XX_AUDIO_PULSE_IN \
            XX_AUDIO_PULSE_OUT XX_AUDIO_PA_IN XX_AUDIO_PA_OUT; do
-    if [ -z "${!k:-}" ] && v="$(_kv_get "$f" "$k")"; then printf -v "$k" '%s' "$v"; fi
+    if [ -z "${!k:-}" ] && v="$(radio_conf_get "$k")"; then printf -v "$k" '%s' "$v"; fi
   done
 }
 

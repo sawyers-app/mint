@@ -37,7 +37,6 @@ MODE_ORDER=(winlink-ardop winlink-vara js8 fldigi ft8 trimode aprs packet)
 MODE_ALL_UNITS=(rigctld ardop-cat ardop pat direwolf vara-hf vara-fm)
 
 _mode_file() { printf '%s\n' "$XX_STATE_DIR/mode"; }
-_mode_conf() { _kv_get "$XX_CONFIG_DIR/radio.conf" "$1"; }
 
 mode_list() { printf '%s\n' "${MODE_ORDER[@]}"; }
 
@@ -59,7 +58,7 @@ mode_active() {
 # _mode_ptt_rigctld: rc 0 when rigctld keys the radio (PTT cat or rts).
 _mode_ptt_rigctld() {
   local ptt
-  ptt="$(_mode_conf XX_PTT_METHOD)" || ptt=""
+  ptt="$(radio_conf_get XX_PTT_METHOD)" || ptt=""
   [ "$ptt" = cat ] || [ "$ptt" = rts ]
 }
 
@@ -70,8 +69,8 @@ _mode_ptt_rigctld() {
 mode_wants_rigctld() {
   local dev model
   if _mode_ptt_rigctld; then return 0; fi
-  dev="$(_mode_conf XX_CAT_DEV)" || dev=""
-  model="$(_mode_conf XX_RIG_MODEL)" || model=""
+  dev="$(radio_conf_get XX_CAT_DEV)" || dev=""
+  model="$(radio_conf_get XX_RIG_MODEL)" || model=""
   if [ -n "$dev" ] && [ "$dev" != none ] && [ -n "$model" ] && [ "$model" != 1 ]; then return 0; fi
   return 1
 }
@@ -129,7 +128,7 @@ _mode_rigctld_args() {
     log_error "PTT is set to cat but radio.conf has no CAT device. Run '$XX_PREFIX radio' again."
     return 1
   fi
-  hs="$(_mode_conf XX_RIG_HANDSHAKE)" || hs=""
+  hs="$(radio_conf_get XX_RIG_HANDSHAKE)" || hs=""
   : "${hs:=None}"
   case "$hs" in
     None|Hardware|XONXOFF) ;;
@@ -403,7 +402,7 @@ mode_check() {
           ui_fail "Tri-Mode shares the sound card through the desktop sound system, and its ALSA plugin is missing. Install it with: sudo apt install libasound2-plugins"
           bad=1
         fi
-        if [ "$m" = trimode ] && { [ -z "$(_mode_conf XX_AUDIO_PULSE_IN)" ] || [ -z "$(_mode_conf XX_AUDIO_PULSE_OUT)" ]; }; then
+        if [ "$m" = trimode ] && { [ -z "$(radio_conf_get XX_AUDIO_PULSE_IN)" ] || [ -z "$(radio_conf_get XX_AUDIO_PULSE_OUT)" ]; }; then
           ui_fail "Tri-Mode picks the radio's sound card in the desktop sound system by name, and radio.conf does not have those names yet. Fix: plug in and power on the radio, run: $XX_PREFIX radio (it finds them), then: $XX_PREFIX mode trimode"
           bad=1
         fi ;;
@@ -503,9 +502,9 @@ _mode_launch() {
 _mode_app_env() {
   local v
   [ "$1" = trimode ] || return 0
-  v="$(_mode_conf XX_AUDIO_PULSE_IN)" || v=""
+  v="$(radio_conf_get XX_AUDIO_PULSE_IN)" || v=""
   if [ -n "$v" ] && _mode_safe "$v"; then printf 'PULSE_SOURCE=%s\n' "$v"; fi
-  v="$(_mode_conf XX_AUDIO_PULSE_OUT)" || v=""
+  v="$(radio_conf_get XX_AUDIO_PULSE_OUT)" || v=""
   if [ -n "$v" ] && _mode_safe "$v"; then printf 'PULSE_SINK=%s\n' "$v"; fi
 }
 
