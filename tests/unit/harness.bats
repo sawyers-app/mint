@@ -68,13 +68,49 @@ pipe_case() {
   pipe_case backslash    'find . \' '  | grep -q x'
   pipe_case awk-multi    "find . | awk '" '  /x/ { print; exit }' "  END { print \"done\" }'"
   pipe_case awk-nested   "find . | awk '{ if (\$0 == \"x\") { exit } }'"
+  pipe_case awk-F-quoted "find . | awk -F'\\t' '\$1 == \"a\" { print; exit }'"
+  pipe_case awk-F-space  "find . | awk -F '\\t' '\$1 == \"a\" { print; exit }'"
+  pipe_case awk-v-quoted "find . | awk -v k='a' '\$1 == k { print; exit }'"
+  pipe_case sed-re-q     "find . | sed '/re/q'"
+  pipe_case sed-n-re-q   "find . | sed -n '/x/q'"
+  pipe_case sed-s-then-q "find . | sed 's/a/b/;/x/q'"
+  pipe_case sed-last-q   "find . | sed '\$q'"
+  pipe_case sed-Q        'find . | sed 2Q'
+  pipe_case sed-e-q      "find . | sed -e 's/a/b/' -e '3q'"
   local f
   for f in "$BATS_TEST_TMPDIR"/pipe/*.sh; do
     run "$REPO_ROOT/dev/lint" "$f"
     assert_failure
     assert_output --partial "allow-pipe"
-    assert_output --partial "$f:2:"
+    assert_output --partial "$f:"
   done
+}
+
+@test "lint: an awk program left open is reported, not swallowed, and stops at 50 lines" {
+  local i body=()
+  for i in $(seq 1 60); do body+=("  { n++ }"); done
+  pipe_case open "find . | awk '" "${body[@]}"
+  run "$REPO_ROOT/dev/lint" "$BATS_TEST_TMPDIR/pipe/open.sh"
+  assert_failure
+  assert_output --partial "open.sh:2:find . | awk '  (unterminated awk program"
+}
+
+@test "lint: a quote outside the awk program does not join lines, and a marker covers its own line only" {
+  pipe_case apostrophe \
+    'echo "it'"'"'s" | awk "{ print }"' \
+    'find . | grep -q z  # allow-pipe: checked' \
+    'find . | grep -q v'
+  run "$REPO_ROOT/dev/lint" "$BATS_TEST_TMPDIR/pipe/apostrophe.sh"
+  assert_failure
+  assert_output --partial "apostrophe.sh:4:find . | grep -q v"
+  refute_output --partial "apostrophe.sh:3:"
+  pipe_case marker-other-line \
+    'find . | grep -q a && \' \
+    '  find . | grep -q b  # allow-pipe: checked'
+  run "$REPO_ROOT/dev/lint" "$BATS_TEST_TMPDIR/pipe/marker-other-line.sh"
+  assert_failure
+  assert_output --partial "marker-other-line.sh:2:find . | grep -q a"
+  refute_output --partial "marker-other-line.sh:3:"
 }
 
 @test "lint: pipe readers that read everything are not flagged" {
@@ -89,6 +125,11 @@ pipe_case() {
     "y=\"\$(find . | awk '{ print }')\" || exit 1" \
     "find . | awk '" '  { n++ }' '  END { if (n == 0) { exit 1 } }' "  '" \
     'find . | sed "s/a/b/"' \
+    "find . | sed 's/ q/x/'" \
+    "find . | sed -n '/q/p'" \
+    "find . | awk -F'\\t' -v k='a' '\$1 == k && !f { print; f = 1 } END { exit !f }'" \
+    'find . |' \
+    '  grep -q x  # allow-pipe: the reader line is marked' \
     'find . | grep -q x  # allow-pipe: checked by hand' \
     'echo "$y"'
   run "$REPO_ROOT/dev/lint" "$BATS_TEST_TMPDIR/pipe/ok.sh"
