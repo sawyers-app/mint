@@ -221,6 +221,23 @@ CAT
   [ "$(awk -F'\t' '$1 == "thunderbird" { print $2 "/" $3 "/" $4 }' "$STATE")" = "float/apt/ok" ]
 }
 
+@test "preinstalled: LibreOffice's three programs installed (the real catalog row) -> already on this computer, no apt" {
+  have_user
+  installed conky gum amrron-keys
+  {
+    cat "$XX_CATALOG"
+    awk '/^app libreoffice /{p=1} p{print} p&&!/\\$/{exit}' "$REPO_ROOT/apps.sh"
+  } > "$BATS_TEST_TMPDIR/cat2.sh"
+  export XX_CATALOG="$BATS_TEST_TMPDIR/cat2.sh"
+  grep -q 'pkg="libreoffice-writer libreoffice-calc libreoffice-impress"' "$XX_CATALOG"
+  export DPKG_STUB_INSTALLED="libreoffice-writer libreoffice-calc libreoffice-impress"
+  run amrron setup --only libreoffice --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"✓ LibreOffice — already on this computer"* ]]
+  run grep -E '^apt-get .*install' "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
 @test "preinstalled: the second run says already current, not already on this computer" {
   have_user
   installed conky gum amrron-keys

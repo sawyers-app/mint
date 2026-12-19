@@ -520,7 +520,7 @@ app etcher \
 # source: https://packages.ubuntu.com/noble/libreoffice
 app libreoffice \
   name="LibreOffice" cat=utilities platform=none easy=yes \
-  method=apt pkg=libreoffice bin=libreoffice \
+  method=apt pkg="libreoffice-writer libreoffice-calc libreoffice-impress" bin=libreoffice \
   desc="Word processor, spreadsheet and presentations, for logs, forms and nets." \
   note="Already part of most Linux Mint installs; this makes sure it is there."
 
