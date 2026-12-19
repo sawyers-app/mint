@@ -26,7 +26,7 @@
 # (/dev/radio-cat), XX_MC_DIGIRIG (/dev/digirig), XX_GPSD_DEFAULT (/etc/default/gpsd),
 # XX_MC_MEDIA_DIRS (colon-separated; /media/$USER:/run/media/$USER), XX_MC_UF2_TIMEOUT
 # (seconds to wait for a drive or a port, default 180), XX_MC_POLL (seconds, default 1),
-# XX_SYSFS_DIR (/sys), XX_MC_RETURN_WAIT (seconds the same port gets to come back after an
+# XX_SYSFS_DIR (/sys), XX_MC_DEV_DIR (/dev, for ttyUSB*/ttyACM*), XX_MC_RETURN_WAIT (seconds the same port gets to come back after an
 # ESP32 erase, default 10).
 
 MC_ROLES="companion-ble companion-usb repeater"
@@ -485,11 +485,32 @@ mc_esp_detect() {
   printf '%s\n' "${line//-/}"
 }
 
-# _mc_port_after_erase <port> <ports before the erase>: the board's port after an erase.
+# _mc_all_ports <board port>: every serial port there is, busy or free, station or not: each
+# /dev/serial/by-id name and the real device file of every by-id name, /dev/ttyUSB* and
+# /dev/ttyACM*, except the board's own device file (it may come back under the same name).
+_mc_all_ports() {
+  local own p d dev="${XX_MC_DEV_DIR:-/dev}"
+  own="$(readlink -f -- "$1" 2>/dev/null)" || own=""
+  d="$(_mc_byid_dir)"
+  for p in "$d"/*; do
+    [ -L "$p" ] || [ -e "$p" ] || continue
+    printf '%s\n' "$p"
+    p="$(readlink -f -- "$p" 2>/dev/null)" || continue
+    [ "$p" = "$own" ] || printf '%s\n' "$p"
+  done
+  for p in "$dev"/ttyUSB* "$dev"/ttyACM*; do
+    [ -e "$p" ] || continue
+    p="$(readlink -f -- "$p" 2>/dev/null)" || continue
+    [ "$p" = "$own" ] || printf '%s\n' "$p"
+  done
+}
+
+# _mc_port_after_erase <port> <_mc_all_ports from before the erase>: the board's port after an erase.
 # Boards with native USB (ESP32-S3/C3) reset and can come back under another
 # /dev/serial/by-id name. Only the same port coming back (waited for XX_MC_RETURN_WAIT
 # seconds, default 10, before anything else is looked at) or a single port that was NOT
-# there before the erase is accepted: a board that was already plugged in is never taken.
+# there before the erase (by name or device file, busy or free) is accepted: a board that
+# was already plugged in, even one another program was using, is never taken.
 _mc_port_after_erase() {
   local port="$1" before="$2" timeout="${XX_MC_UF2_TIMEOUT:-180}" poll="${XX_MC_POLL:-1}"
   local back="${XX_MC_RETURN_WAIT:-10}" end p list n tries i=0
@@ -505,7 +526,8 @@ _mc_port_after_erase() {
     list=""
     while IFS= read -r p; do
       [ -n "$p" ] || continue
-      has_line "$p" "$before" || list="$list$p"$'\n'
+      if has_line "$p" "$before" || has_line "$(readlink -f -- "$p")" "$before"; then continue; fi
+      list="$list$p"$'\n'
     done <<< "$(mc_serial_ports)"
     list="${list%$'\n'}"
     n=0; [ -z "$list" ] || n="$(grep -c . <<< "$list")"
@@ -539,7 +561,7 @@ mc_flash_esp32() {
   fi
   if [ "$erase" = 1 ]; then
     mc_verify "$file" "$sha" || return 1
-    before="$(mc_serial_ports)"
+    before="$(_mc_all_ports "$port")"
     ui_spin "Erasing the whole board (about 30 seconds)" run_logged "$tool" --chip "$want" --port "$port" erase_flash || {
       mc_fail "Erasing the board failed." "Unplug the board, plug it back in, and run this again. The details are in the log ($XX_PREFIX log)."
       return 1

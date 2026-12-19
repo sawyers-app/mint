@@ -20,7 +20,7 @@ setup() {
   export XX_MC_RADIO_CAT="$T/dev/radio-cat" XX_MC_MEDIA_DIRS="$T/media/tester"
   export XX_MC_POLL=0.05 XX_MC_UF2_TIMEOUT=5 XX_MC_DIGIRIG="$T/dev/digirig" XX_GPSD_DEFAULT="$T/gpsd"
   export ID_STUB_GROUPS="tester dialout audio" SYSTEMCTL_STUB_INACTIVE="ModemManager.service"
-  export XX_SYSFS_DIR="$T/sys" XX_MC_RETURN_WAIT=0.3
+  export XX_SYSFS_DIR="$T/sys" XX_MC_RETURN_WAIT=0.3 XX_MC_DEV_DIR="$T/dev"
   # Two USB serial ports: the radio's CAT cable (CP2102, also /dev/radio-cat) and a LoRa board.
   : > "$T/dev/ttyUSB0"; : > "$T/dev/ttyACM0"
   sys_tty ttyUSB0 1-1 10c4 ea60 0001
@@ -922,4 +922,17 @@ bump_fixture() {
   [ "$status" -ne 0 ]
   assert_output --partial "UF2"
   cmp "$T/before.tsv" "$XX_MC_MANIFEST"
+}
+
+@test "NEW-2 ESP32: a port that was busy before the erase and free after it is never written" {
+  : > "$T/dev/ttyACM1"
+  sys_tty ttyACM1 1-5 303a 1001 F4:12:FA:00:00:02
+  ln -s "$T/dev/ttyACM1" "$T/byid/usb-Espressif_Busy_Board-if00"
+  # Another program holds the second board until the erase has run, then lets go.
+  export FUSER_STUB_PID=4242 FUSER_STUB_ONLY="$T/dev/ttyACM1" FUSER_STUB_FREE_AFTER="$STUB_LOG.erased"
+  export ESPTOOL_STUB_MOVE="$LORA $T/gone"
+  run mc flash --board "Test S3" --role repeater --port "$LORA" --erase
+  [ "$status" -ne 0 ]
+  assert_output --partial "cannot be told apart"
+  run -1 grep -q 'write_flash' "$STUB_LOG"
 }
