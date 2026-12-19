@@ -569,6 +569,41 @@ source_cat() {
   method_check hello
 }
 
+@test "source build installs GNU stow first when it is missing (stock Mint has none)" {
+  source_cat
+  method_install hello
+  grep -qx 'apt-get install -y stow' "$STUB_LOG"
+  # stow is installed before anything is copied to /opt or stowed
+  ensure_line="$(grep -nx 'apt-get install -y stow' "$STUB_LOG" | head -n 1 | cut -d: -f1)"
+  cp_line="$(grep -n '^sudo cp -a' "$STUB_LOG" | head -n 1 | cut -d: -f1)"
+  [ "$ensure_line" -lt "$cp_line" ]
+}
+
+@test "source build does not reinstall stow when it is already installed" {
+  source_cat
+  DPKG_STUB_INSTALLED="stow" method_install hello
+  run grep -c 'apt-get install.* stow' "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "source build: stow that cannot be installed fails before building, with apt's class" {
+  source_cat '/usr/bin/touch "$HOME/built"; mkdir -p "$DESTDIR$PREFIX"'
+  APT_STUB_RC=100 APT_STUB_RC_FOR=stow run method_install hello
+  [ "$status" -eq 1 ]
+  [ "$(fail_file_class)" = dependency ]
+  [ ! -e "$HOME/built" ]
+  [ ! -e "$XX_OPT_DIR/hello-1.0" ]
+}
+
+@test "source remove installs stow first when it is missing, then unstows" {
+  source_cat
+  DPKG_STUB_INSTALLED="stow" method_install hello
+  : > "$STUB_LOG"
+  method_remove hello
+  grep -qx 'apt-get install -y stow' "$STUB_LOG"
+  grep -q "stow -D -d $XX_OPT_DIR" "$STUB_LOG"
+}
+
 @test "source build refreshes the library cache with sudo ldconfig after stowing" {
   source_cat
   method_install hello

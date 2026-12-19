@@ -25,6 +25,9 @@ for lib in brand core ui state journal download catalog methods preflight runner
   source "$root/lib/$lib.sh"
 done
 
+# Start from what a stock Linux Mint has: take away the test-only tools (jq, git, ...).
+bash "$root/tests/integration/mint-baseline.sh"
+
 # The test image is a minimal Mint without a desktop. Some .deb post-install scripts
 # (xdg-desktop-menu) need the menu folders a real Mint desktop always has.
 sudo mkdir -p /etc/xdg/menus/applications-merged /usr/share/desktop-directories

@@ -755,6 +755,11 @@ _m_source_paths() {
   fi
 }
 
+# _m_stow_ensure: GNU stow links source builds into /usr/local and unlinks them on
+# removal. Stock Linux Mint does not ship it, so it is installed (only when missing)
+# before it is needed. Like build_deps it is shared, so no app's removal takes it away.
+_m_stow_ensure() { _m_apt_ensure stow; }
+
 m_source_install() {
   local id="$1" build deps tmp src stage prefix rc=0
   build="$(cat_get "$id" build)" || return 1
@@ -770,6 +775,8 @@ m_source_install() {
     _m_words "$deps"
     _m_apt_ensure "${_M_WORDS[@]}" || return 1
   fi
+  # Before the (long) build, so a missing stow fails fast instead of after it.
+  _m_stow_ensure || return 1
   if ! { mkdir -p "$XX_CACHE_DIR" && tmp="$(mktemp -d "$XX_CACHE_DIR/build.XXXXXX")"; }; then
     method_fail disk_full "Could not create a build folder in $XX_CACHE_DIR. Check free disk space and retry."
     return 1
@@ -835,6 +842,7 @@ m_source_remove() {
   local line
   _m_source_paths "$1" || return 1
   if [ -d "$_M_STARGET" ]; then
+    _m_stow_ensure || return 1
     run_logged bash -c "$_M_SUNDO" \
       || { method_fail unknown "Could not remove $_M_STARGET. Run 'stow -D' and delete it by hand: $_M_SUNDO"; return 1; }
   fi

@@ -275,7 +275,7 @@ app freedv \
 
 # source: https://github.com/la5nta/pat/releases/tag/v1.1.0
 app pat \
-  name="Pat" cat=winlink platform=winlink easy=yes \
+  name="Pat" cat=winlink platform=winlink easy=yes deps="jq" \
   method=deb ver=1.1.0 pkg=pat bin=pat \
   url="https://github.com/la5nta/pat/releases/download/v{ver}/pat_{ver}_linux_amd64.deb" \
   sha256=9333aca06e66d42fdf21de48622e14f431e12602c5c69273658a2ee29a6ea9f3 \
@@ -457,7 +457,7 @@ app meshchatx \
 
 # source: https://gpsd.io/
 app gps \
-  name="GPS tools" cat=utilities platform=none easy=yes \
+  name="GPS tools" cat=utilities platform=none easy=yes deps="jq" \
   method=apt pkg="gpsd gpsd-clients gpsd-tools chrony" bin=gpsd \
   desc="GPS daemon, viewers, u-blox tools and accurate time-keeping from a GPS receiver." \
   menu=maps \

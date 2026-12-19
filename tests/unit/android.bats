@@ -593,6 +593,18 @@ snapshot() { run -0 android --step snapshot; }
   grep -q 'apt-get .*install.*qrencode' "$STUB_LOG"
 }
 
+@test "prep: missing jq (stock Mint has none) -> offered, and a yes installs it through the catalog" {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  # A PATH that has everything except jq: the stubs, then the system's programs.
+  for c in "$REPO_ROOT"/tests/stubs/* /usr/bin/*; do
+    [ "${c##*/}" = jq ] || [ -e "$BATS_TEST_TMPDIR/bin/${c##*/}" ] || ln -s "$c" "$BATS_TEST_TMPDIR/bin/"
+  done
+  PATH="$BATS_TEST_TMPDIR/bin"
+  run android --step prep < <(printf 'y\n')
+  [[ "$output" == *"jq"* ]]
+  grep -q 'apt-get .*install.* jq' "$STUB_LOG"
+}
+
 @test "restore: a value that is not a package name is refused" {
   run -2 android --restore 'rm -rf'
   [[ "$output" == *"not an Android package name"* ]]

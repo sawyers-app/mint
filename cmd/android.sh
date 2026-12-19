@@ -94,15 +94,17 @@ _step_prep() {
   p="$(dpkg-query -W -f='${db:Status-Abbrev}' android-sdk-platform-tools-common 2>/dev/null)" || p=""
   case "$p" in ii*) ;; *) missing+="android-sdk-platform-tools-common " ;; esac
   command -v qrencode >/dev/null 2>&1 || missing+="qrencode "
+  # jq reads the app lists (Obtainium presets, UAD-NG); stock Linux Mint does not have it.
+  command -v jq >/dev/null 2>&1 || missing+="jq "
   if [ -n "$missing" ]; then
     ui_note "Missing on this computer: $missing"
-    if ui_confirm "Install ADB (Android tools), its USB rules and the QR code tool now?" --default-yes; then
-      run_install adb qrencode || {
-        and_fail "The Android tools did not install (see above)." "Run: sudo apt install adb android-sdk-platform-tools-common qrencode   then: ${XX_PREFIX} android --step prep"
+    if ui_confirm "Install ADB (Android tools), its USB rules, the QR code tool and jq now?" --default-yes; then
+      run_install adb qrencode jq || {
+        and_fail "The Android tools did not install (see above)." "Run: sudo apt install adb android-sdk-platform-tools-common qrencode jq   then: ${XX_PREFIX} android --step prep"
         return 1
       }
     else
-      and_fail "These are needed and missing: $missing" "Run: sudo apt install adb android-sdk-platform-tools-common qrencode   then: ${XX_PREFIX} android --step prep"
+      and_fail "These are needed and missing: $missing" "Run: sudo apt install adb android-sdk-platform-tools-common qrencode jq   then: ${XX_PREFIX} android --step prep"
       return 1
     fi
   fi
