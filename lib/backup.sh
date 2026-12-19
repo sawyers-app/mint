@@ -158,6 +158,12 @@ _bk_stage_file() {
   cp -p -- "$f" "$dest" || { log_error "Could not copy $f into the backup. Check free disk space, then retry."; return 1; }
 }
 
+# _bk_tar <stage> <archive>: tar every regular file under <stage> into <archive>
+# (private); messages to the log.
+_bk_tar() {
+  (umask 077 && cd "$1" && find . -type f -printf '%P\0' | tar -czf "$2" --null -T -) 2>> "$XX_LOG_FILE"
+}
+
 # _bk_pack <stage> <out>: tar every regular file under <stage> (names relative to it)
 # into a private file in our cache, then copy it to <out> through a temporary name made
 # in the same folder, so a failure leaves nothing behind. Sets _BK_PRIVATE=1 when <out>
@@ -170,7 +176,7 @@ _bk_pack() {
     return 1
   fi
   _BK_TMP="$tmp"
-  if ! (umask 077 && cd "$stage" && find . -type f -printf '%P\0' | tar -czf "$tmp" --null -T -) 2>> "$XX_LOG_FILE"; then
+  if ! ui_spin "Packing the backup" _bk_tar "$stage" "$tmp"; then
     rm -f "$tmp"
     log_error "Could not build the backup. Check free disk space in your home folder, then retry."
     return 1
@@ -475,7 +481,7 @@ backup_restore() {
     pre="$(_bk_pre_restore "$file" "$over")" || { rm -f "$over" "$newkeys"; return 1; }
   fi
   rm -f "$over"
-  if ! tar -xzf "$file" -C "$HOME" --no-same-owner --keep-directory-symlink --anchored --exclude="$man" --exclude="$ak" 2>> "$XX_LOG_FILE"; then
+  if ! ui_spin "Restoring your files" run_logged tar -xzf "$file" -C "$HOME" --no-same-owner --keep-directory-symlink --anchored --exclude="$man" --exclude="$ak"; then
     rm -f "$newkeys"
     log_error "The restore stopped partway (see '$XX_PREFIX log'). Fix: free some disk space and run it again.${pre:+ Your files from before are saved in $pre (restore them with: $XX_PREFIX restore \"$pre\").}"
     return 1

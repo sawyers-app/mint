@@ -92,6 +92,7 @@ _doctor_system() {
     esac
   done
   _doctor_updates
+  _doctor_restart
   _doctor_update_notice
   _doctor_time
 }
@@ -149,6 +150,12 @@ _doctor_updates() {
   [ "$n" != 1 ] || s=""
   # shellcheck disable=SC2016  # the backticks are shown to the user, not run
   _doctor_info "$(printf '%s system update%s waiting — run `%s setup --upgrade` or use Update Manager' "$n" "$s" "$XX_PREFIX")"
+}
+
+# A restart Linux Mint still needs (after updates): information only.
+_doctor_restart() {
+  upgrade_reboot_needed || return 0
+  _doctor_info "Linux Mint needs a restart to finish installing updates — restart when you can"
 }
 
 # _doctor_update_notice: is the weekly update check on, and is a newer release waiting?

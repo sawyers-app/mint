@@ -32,6 +32,23 @@ _dl_looks_like_html() {
 # Emit a float hash on fd 3 when it is open. A closed or broken fd 3 is fine.
 _dl_emit_float() { { printf '%s\n' "$1" >&3; } 2>/dev/null || return 0; }
 
+# _dl_curl <part> <url>: the download itself; curl's messages go to the log.
+_dl_curl() {
+  curl --proto =https --proto-redir =https --fail --location --retry 3 --retry-delay 2 --connect-timeout 15 \
+    --speed-limit 1024 --speed-time 60 \
+    --silent --show-error -o "$1" "$2" 2>>"${XX_LOG_FILE:-/dev/null}"
+}
+
+# _dl_progress_state <part>: ui_progress state: how much has arrived (the total size is
+# not known: curl runs silent).
+_dl_progress_state() {
+  local n=""
+  [ ! -f "$1" ] || n="$(wc -c < "$1")" || n=""
+  n="${n//[[:space:]]/}"
+  if [ -z "$n" ]; then printf '\tconnecting\n'; return 0; fi
+  awk -v n="$n" 'BEGIN { if (n < 1024) s = sprintf("%d B", n); else if (n < 1048576) s = sprintf("%.0f kB", n / 1024); else if (n < 1073741824) s = sprintf("%.1f MB", n / 1048576); else s = sprintf("%.2f GB", n / 1073741824); printf "\t%s so far\n", s }'
+}
+
 dl_fetch() {
   local url="${1:-}" want="${2:-}" name="${3:-}"
   local dir file part side rc=0 got recorded
@@ -85,9 +102,15 @@ dl_fetch() {
 
   rm -f "$part"
   log_info "Downloading $url"
-  curl --proto =https --proto-redir =https --fail --location --retry 3 --retry-delay 2 --connect-timeout 15 \
-    --speed-limit 1024 --speed-time 60 \
-    --silent --show-error -o "$part" "$url" 2>>"${XX_LOG_FILE:-/dev/null}" || rc=$?
+  # With lib/ui.sh loaded: a live line (size so far) outside an install job, which shows
+  # its own; this function reports a failure itself (--quiet).
+  if declare -F ui_progress >/dev/null; then
+    ui_progress --quiet --grace 0 "Downloading $name" _dl_progress_state "$part" _dl_curl "$part" "$url" || rc=$?
+  else
+    _dl_curl "$part" "$url" || rc=$?
+  fi
+  # Ctrl+C: stopped, not failed; nothing to explain (as when curl ran in the foreground).
+  [ "$rc" -ne 130 ] || { rm -f "$part"; return 130; }
   if [ "$rc" -ne 0 ]; then
     rm -f "$part"
     case "$rc" in

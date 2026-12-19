@@ -423,7 +423,7 @@ _setup_upgrade_ask() {
 # The saved terminal fds are closed in it, so services the update starts can't hold them.
 _setup_upgrade_job() {
   ( exec {_SETUP_UPG_OUT}>&- {_SETUP_UPG_ERR}>&-
-    XX_FAIL_FILE="$1/fail" XX_UPGRADE_INFO="$1/info" upgrade_system )
+    XX_FAIL_FILE="$1/fail" XX_UPGRADE_INFO="$1/info" XX_UPGRADE_PROGRESS="$1" upgrade_system )
 }
 
 # _setup_upgrade_failed <class> <only> [<message> <fix>]: say what went wrong and how
@@ -466,9 +466,11 @@ _setup_upgrade_failed() {
 }
 
 # _setup_upgrade_run <only>: update Linux Mint now. rc 0 = carry on with the installs,
-# 10 = stop with exit 0 (a restart is needed, or --upgrade on its own is done),
-# 3 = failed and stopping.
+# 10 = stop with exit 0 (--upgrade on its own is done: a restart it needs was offered
+# here), 3 = failed and stopping. In a full setup a restart the update needs is left to
+# the end (_SETUP_RESTART=1, _setup_restart_at_end), so nothing is cut short.
 _SETUP_UPG_TMP=""
+_SETUP_RESTART=0
 _SETUP_UPG_OUT=""  # the terminal's stdout/stderr, saved for the INT handler
 _SETUP_UPG_ERR=""
 
@@ -495,7 +497,7 @@ _setup_upgrade_run() {
     _setup_upgrade_failed lock_check "$only" "$PF_MSG" "$PF_FIX"
     return
   fi
-  if ! run_sudo_hold; then
+  if ! run_sudo_hold updated; then
     printf '    Retry: %s setup --upgrade\n' "$XX_PREFIX" >&2
     return 3
   fi
@@ -509,7 +511,10 @@ _setup_upgrade_run() {
   exec {_SETUP_UPG_OUT}>&1 {_SETUP_UPG_ERR}>&2
   saved_trap="$(trap -p INT)"
   trap _setup_upgrade_on_int INT
-  ui_spin "Bringing Linux Mint up to date…" run_logged _setup_upgrade_job "$tmp" || rc=$?
+  # The live progress line reads apt's progress from $tmp/feed (lib/upgrade.sh).
+  # Ctrl+C: apt is never cut off; it stops after the package it is on (--grace wait).
+  ui_progress --grace wait --stopping "Stopping after the current package… (this can take a minute)" \
+    "Updating Linux Mint" upgrade_progress_state "$tmp" run_logged _setup_upgrade_job "$tmp" || rc=$?
   trap - INT
   [ -z "$saved_trap" ] || eval "$saved_trap"
   exec {_SETUP_UPG_OUT}>&- {_SETUP_UPG_ERR}>&-
@@ -534,13 +539,37 @@ _setup_upgrade_run() {
     ui_ok "Linux Mint is up to date."
   fi
   [ "$refresh" = 0 ] || ui_note "Some update sources could not be reached, so their updates may be missing. Update Manager shows which source (details: $XX_PREFIX log)."
-  if upgrade_reboot_needed; then
-    # shellcheck disable=SC2016  # the backticks are shown to the user, not run
-    ui_note "$(printf 'Linux Mint needs a restart to finish updating. Restart, then run `%s setup` again.' "$XX_PREFIX")"
+  if [ "$only" = 1 ]; then
+    # On a refused restart it has said how to restart by hand.
+    upgrade_restart_offer "Linux Mint needs a restart to finish the updates. Restart now?" \
+      || log_info "The restart after the update did not happen."
     return 10
   fi
-  [ "$only" = 0 ] || return 10
+  if upgrade_reboot_needed; then
+    _SETUP_RESTART=1
+    # Should the run end early (Ctrl+C during the installs exits 130), still say it.
+    trap _setup_restart_on_exit EXIT
+    ui_note "Linux Mint needs a restart to finish updating; you will be asked at the end, after your apps are installed."
+  fi
   return 0
+}
+
+# _setup_restart_on_exit: the EXIT trap while a restart is pending: a run that ends
+# before _setup_restart_at_end (Ctrl+C) still says to restart.
+_setup_restart_on_exit() {
+  [ "$_SETUP_RESTART" = 1 ] || return 0
+  _SETUP_RESTART=0
+  ui_note "Restart the computer when you can to finish the updates."
+}
+
+# _setup_restart_at_end: the restart an update in this run needs, offered once everything
+# else (installs, summary, menu) is done.
+_setup_restart_at_end() {
+  [ "$_SETUP_RESTART" = 1 ] || return 0
+  _SETUP_RESTART=0
+  printf '\n'
+  upgrade_restart_offer "Restart now to finish the Linux Mint updates?" \
+    || log_info "The restart after setup did not happen."
 }
 
 # _setup_upgrade_step <only>: --upgrade updates now; otherwise (never under --yes) the
@@ -609,8 +638,10 @@ _setup_remove() {
   local id name rc=0 tmp line why
   _setup_remove_check "$@" || return 1
   log_mark_latest
+  # Removing may need sudo: ask now, before the live line would draw over the prompt.
+  run_sudo_hold removed || return 3
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/${XX_PREFIX}-remove.XXXXXX")" \
-    || { ui_fail "Could not create a temporary folder, so nothing was removed. Check free disk space and retry."; return 3; }
+    || { run_sudo_release; ui_fail "Could not create a temporary folder, so nothing was removed. Check free disk space and retry."; return 3; }
   for id in "$@"; do
     name="$(cat_name "$id")"
     if ! _setup_installed "$id"; then
@@ -639,6 +670,7 @@ _setup_remove() {
     fi
   done
   rm -rf "$tmp" || log_warn "Could not delete the temporary folder $tmp."
+  run_sudo_release
   menu_refresh
   _setup_desktop_prune
   return "$rc"
@@ -970,6 +1002,7 @@ cmd_main() {
   local -a ids=() pf=()
   _SETUP_REINSTALL=0
   _SETUP_UPGRADE=0
+  _SETUP_RESTART=0
   while [ $# -gt 0 ]; do
     a=""
     case "$1" in
@@ -1076,5 +1109,6 @@ cmd_main() {
       rc=0
       _setup_menu || rc=$? ;;
   esac
+  _setup_restart_at_end
   return "$rc"
 }

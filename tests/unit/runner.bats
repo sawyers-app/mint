@@ -32,7 +32,7 @@ b::install() {
     svc) method_fail dependency "OpenTAK Server did not start. Run 'sudo systemctl status opentakserver' to see why, then retry." ;;
     skip) method_fail user_skipped "user said no" ;;
     bare) return 1 ;;
-    int) sleep 30 & kill -INT $$; wait ;;
+    int) sleep "${B_SLEEP:-30}" & kill -INT $$; wait ;;   # B_SLEEP: a duration of its own per test (they run in parallel; pgrep looks for it)
     int2) echo 0 > "$STUB_LOG.int-again"; sleep 32 & kill -INT $$; wait ;;
     grand) bash -c 'sleep 31; true' & kill -INT $$; wait ;;
   esac
@@ -283,15 +283,43 @@ DRV
   [ "$status" -ne 0 ]
 }
 
-@test "gum spinner exit 130 (Ctrl+C read as a key): runner records interrupted and exits 130" {
+@test "gum backend: Ctrl+C mid-app records interrupted and exits 130 (no gum spinner in the way)" {
   _mkdrive
-  A_SLOW=1 XX_UI=gum GUM_STUB_ESC=1 run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" a
+  B_MODE=int B_SLEEP=33 XX_UI=gum run timeout 60 bash "$BATS_TEST_TMPDIR/drive.sh" b
   [ "$status" -eq 130 ]
   [[ "$output" == *"interrupted"* ]]
-  [ "$(state_get a status)" = failed:unknown ]
+  [ "$(state_get b status)" = failed:unknown ]
+  run -1 grep -q 'gum spin' "$STUB_LOG"
   sleep 1
-  run /usr/bin/pgrep -f 'sleep 20'
+  run /usr/bin/pgrep -f 'sleep 33'
   [ "$status" -ne 0 ]
+}
+
+@test "live display: on a terminal an overall line sits above the app's own line" {
+  a::install() { echo "Setting up alpha-thing (1.0) ..."; sleep 0.6; _ok_install a; }
+  export XX_PROGRESS_TTY=1 XX_PROGRESS_TICK=0.05
+  local w frame
+  for w in 40 80 120; do
+    : > "$MARK/a"; rm -f "$MARK/a"
+    XX_PROGRESS_COLS=$w run --separate-stderr run_install a d
+    [ "$status" -eq 0 ]
+    [[ "$stderr" == *"Installing apps"*"1 of 2"*$'\n'"Alpha 0:0"* ]] || [ "$w" -eq 40 ]
+    [[ "$stderr" == *"Installing apps"* ]]
+    [[ "$stderr" == *$'\033[1A'* ]]
+    while IFS= read -r -d $'\r' frame; do
+      frame="${frame//$'\033[K'/}"; frame="${frame//$'\033[1A'/}"
+      while IFS= read -r l; do
+        [ "$(LC_ALL=C.UTF-8 bash -c 'printf %s "${#1}"' _ "$l")" -le $((w - 1)) ]
+      done <<< "$frame"
+    done <<< "$stderr"
+  done
+}
+
+@test "live display: without a terminal the [n/N] lines are unchanged and no live line is drawn" {
+  run --separate-stderr run_install a d
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"… [1/2] Installing Alpha…"*"… [2/2] Installing Delta…"* ]]
+  [[ "$stderr" != *$'\r'* ]]
 }
 
 @test "configure hook: method_fail class is kept; bare failure is logged" {
@@ -390,4 +418,13 @@ CAT
   [ "$status" -eq 3 ]
   [[ "$output" != *"STALE"* ]]
   [[ "$output" == *"✗ Hamlib"* ]]
+}
+
+@test "live display (M10): one app has no overall line" {
+  export XX_PROGRESS_TTY=1 XX_PROGRESS_TICK=0.05 XX_PROGRESS_COLS=80
+  a::install() { sleep 0.3; _ok_install a; }
+  run --separate-stderr run_install a
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Alpha 0:0"* ]]
+  [[ "$stderr" != *"Installing apps"* ]]
 }

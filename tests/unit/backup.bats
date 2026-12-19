@@ -529,3 +529,11 @@ _evil() {  # _evil <name> <tar args...>: build an archive with our manifest plus
   run -0 backup_restore "$OUT" 1
   [ -f "$XX_STATE_DIR/nocall-off/js8call" ]
 }
+
+@test "backup/restore: the long steps show they are working" {
+  run backup_create "$OUT" 0 0
+  [ "$status" -eq 0 ]
+  assert_output --partial "… Packing the backup"
+  run backup_restore "$OUT" 1
+  assert_output --partial "… Restoring your files"
+}

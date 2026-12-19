@@ -208,8 +208,152 @@ _runner_one() {
   : > "$XX_FAIL_FILE"
   # A message left by the previous app must never show as this one's reason.
   rm -f "$XX_FAIL_FILE.msg" "$_RUNNER_DIR/job.pid" "$_RUNNER_DIR/job.rc"
-  ui_spin "[$n/$total] Installing $name…" _runner_job "$id" || rc=$?
+  # The live display: an overall line above the app's own (lib/ui.sh ui_progress);
+  # without a terminal, "… [n/N] Installing <name>…" and a plain line now and then.
+  local off=0
+  off="$(_m_log_size)"
+  local -a head=()
+  # One app needs no overall line.
+  [ "$total" -le 1 ] || head=(--head "$(((n - 1) * 100 / total))" "Installing apps" "$n of $total — $name")
+  rm -f "$_RUNNER_DIR/progress.state" "$_RUNNER_DIR/progress.seen"
+  ui_progress --grace 0 "${head[@]}" --label "$name" "[$n/$total] Installing $name…" \
+    run_progress_state "$off" _runner_job "$id" || rc=$?
   _runner_finish "$id" "$rc"
+}
+
+# run_progress_state <log-offset>: what the app being installed is doing, read from what
+# its job wrote to the log after <log-offset> (ui_progress's "<pct><TAB><detail>"):
+#   downloading <file> — <size so far> (curl's .part file; the total size is not known)
+#   apt: "installed 2 of 12 packages — now: setting up libfoo", percent from Unpacking +
+#   Setting up lines against apt's total
+#   building from source: "configuring the build" / "compiling: 412 files done" (each
+#   object counted once, whatever make -j or V=1 prints; the label stays until the
+#   install step) / "installing files", with cmake's own percent when it gives one
+#   stow / pipx / Flathub: what it is doing
+# each followed by " · <the last log line>", else that line alone.
+# During a run it reads only what is new since the last call (counts kept in
+# $_RUNNER_DIR/progress.*), at most the last 256 kB, so a long build costs the same
+# per tick at the end as at the start.
+_RUNNER_PROG_CAP=262144
+run_progress_state() {
+  local off="$1" f="${XX_LOG_FILE:-}" sd="${_RUNNER_DIR:-}" stf="" seen="/dev/null" pos soff spos vars=""
+  local size chunk out st name part fsize last
+  if [ -z "$f" ] || [ ! -f "$f" ]; then printf '\tworking\n'; return 0; fi
+  pos="$off"
+  if [ -n "$sd" ] && [ -d "$sd" ]; then
+    stf="$sd/progress.state"; seen="$sd/progress.seen"
+    soff="" spos=""
+    [ ! -s "$stf" ] || IFS=$'\t' read -r soff spos vars < "$stf" || vars=""
+    if [ "$soff" = "$off" ] && [ -n "$spos" ]; then
+      pos="$spos"
+    else
+      vars=""
+      : > "$seen" || seen="/dev/null"
+    fi
+  fi
+  size="$(wc -c < "$f")" || size="$pos"
+  size="${size//[[:space:]]/}"
+  local cut=0
+  if [ $((size - pos)) -gt "$_RUNNER_PROG_CAP" ]; then pos=$((size - _RUNNER_PROG_CAP)); cut=1; fi
+  chunk="$(tail -c +"$((pos + 1))" "$f"; printf x)" || chunk="x"
+  chunk="${chunk%x}"
+  # Whole lines only: a line still being written is read next time.
+  if [[ "$chunk" == *$'\n'* ]]; then chunk="${chunk%$'\n'*}"$'\n'; else chunk=""; fi
+  pos=$((pos + $(_runner_bytelen "$chunk")))
+  # A read cut at the cap starts mid-line: that piece is not a line of its own.
+  [ "$cut" = 0 ] || chunk="${chunk#*$'\n'}"
+  out="$(LC_ALL=C awk -v vars="$vars" -v seenf="$seen" '
+    function pkg(s) { sub(/[ :].*/, "", s); return s }
+    function clean(s) { sub(/\r+$/, "", s); sub(/.*\r/, "", s); gsub(/[ \t]+/, " ", s); gsub(/[[:cntrl:]]/, "", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
+    function obj(t) { sub(/^.*\//, "", t); sub(/\.(lo|o|obj)$/, "", t); return t }
+    function counted(k) { k = dir ":" k; if (k in seen) return; seen[k] = 1; comp++; print k >> seenf }
+    BEGIN {
+      phase = "-"; total = -1; unp = 0; set = 0; comp = 0; pct = ""; now = ""; last = ""; dl = ""; dir = ""
+      if (vars != "") {
+        split(vars, v, "\t")
+        phase = substr(v[1], 2); total = v[2] + 0; unp = v[3] + 0; set = v[4] + 0; comp = v[5] + 0
+        pct = substr(v[6], 2); now = substr(v[7], 2); last = substr(v[8], 2); dl = substr(v[9], 2); dir = substr(v[10], 2)
+      }
+      while ((getline k < seenf) > 0) seen[k] = 1
+    }
+    { line = clean($0); kind = ""
+      if (match(line, /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9] \[[A-Z]+\] /)) {
+        kind = substr(line, 11, index(line, "]") - 11); line = substr(line, RLENGTH + 1)
+        if (kind == "CMD") line = "running: " line
+      } }
+    kind == "INFO" && line ~ /^Downloading [a-z]+:\/\// { phase = "dl"; dl = line; sub(/.*\//, "", dl); last = line; next }
+    kind == "INFO" && line ~ /^(Using cached|Cached) / && phase == "dl" { phase = "-" }
+    kind == "CMD" && phase == "dl" { phase = "-" }
+    /^make(\[[0-9]+\])?: Entering directory / { dir = line; sub(/^[^`'"'"']*[`'"'"']/, "", dir); sub(/[`'"'"']$/, "", dir); next }
+    /^[0-9]+ upgraded, [0-9]+ newly installed/ { total = $1 + $3; phase = "apt"; unp = 0; set = 0 }
+    /^Unpacking / && phase == "apt" { unp++; now = "unpacking " pkg($2) }
+    /^Setting up / && phase == "apt" { set++; now = "setting up " pkg($3) }
+    /^Processing triggers for / && phase == "apt" { now = "processing triggers for " pkg($4) }
+    /^checking / { phase = "configure"; last = line; next }   # never a compile line
+    /^-- (Detecting|Check|Looking|Performing|Found|The [A-Z]+ compiler)/ { phase = "configure" }
+    /^\[ *[0-9]+%\] / { p = $0; sub(/^\[ */, "", p); sub(/%.*/, "", p); pct = p + 0
+                         if ($0 ~ /Building/) { phase = "compile"; counted($NF) } else if (comp == 0) phase = "link" }
+    /^ *(CC|CXX|FC) +[^ ]/ { phase = "compile"; counted(obj($2)) }
+    /(^|[ \/=])(gcc|g\+\+|cc|c\+\+|clang|clang\+\+)(-[0-9]+)? .* -c / {
+      t = ""; for (i = 1; i < NF; i++) if ($i == "-o") t = $(i + 1)
+      if (t == "") t = $NF
+      phase = "compile"; counted(obj(t))
+    }
+    /^ *(CCLD|CXXLD) +[^ ]/ && comp == 0 { phase = "link" }
+    /^(libtool: install:|Install the project|-- Install(ing|ed|-)|Making install in )/ || /\/usr\/bin\/install -c/ { phase = "install" }
+    kind == "CMD" && line ~ / stow / { phase = "stow" }
+    kind == "CMD" && line ~ /(^| )pipx / { phase = "pipx" }
+    kind == "CMD" && line ~ /(^| )flatpak / { phase = "flatpak" }
+    line != "" { last = line }
+    END {
+      printf "x%s\t%d\t%d\t%d\t%d\tx%s\tx%s\tx%s\tx%s\tx%s\n", phase, total, unp, set, comp, pct, now, last, dl, dir
+      if (phase == "dl") printf "@dl\t%s\t%s\n", dl, last
+      else if (phase == "apt" && total > 0) {
+        d = (set > total) ? total : set; p = int((unp + set) * 100 / (2 * total)); if (p > 100) p = 100
+        printf "%d\tinstalled %d of %d packages%s\n", p, d, total, (now != "" ? " — now: " now : "")
+      } else {
+        w = ""
+        if (phase == "configure") w = "configuring the build"
+        else if (phase == "compile") w = "compiling: " comp " files done"
+        else if (phase == "link") w = "linking"
+        else if (phase == "install") w = "installing files"
+        else if (phase == "stow") w = "linking into /usr/local"
+        else if (phase == "pipx") w = "installing with pipx"
+        else if (phase == "flatpak") w = "installing from Flathub"
+        if (w == "") printf "\t%s\n", (last != "" ? last : "working")
+        else printf "%s\t%s%s\n", (phase == "compile" || phase == "link" ? pct : ""), w, (last != "" ? " · " last : "")
+      }
+    }' <<< "$chunk")" || out=""
+  [ -z "$stf" ] || [ -z "$out" ] || printf '%s\t%s\t%s\n' "$off" "$pos" "${out%%$'\n'*}" > "$stf" \
+    || log_warn "Could not save the install's progress in $stf."
+  st="${out#*$'\n'}"
+  [ "$st" != "$out" ] || st=""
+  if [[ "$st" == @dl$'\t'* ]]; then
+    st="${st#*$'\t'}"; name="${st%%$'\t'*}"; last="${st#*$'\t'}"
+    part="$XX_CACHE_DIR/downloads/$name.part"
+    if [ -f "$part" ]; then
+      fsize="$(wc -c < "$part")" || fsize=""
+      fsize="${fsize//[[:space:]]/}"
+      if [ -n "$fsize" ]; then
+        printf '\tdownloading %s — %s\n' "$name" "$(_runner_bytes "$fsize")"
+      else
+        printf '\tdownloading %s\n' "$name"
+      fi
+    else
+      # The download is over (or not started yet): show what the log says now.
+      printf '\t%s\n' "${last:-downloading $name}"
+    fi
+    return 0
+  fi
+  printf '%s\n' "${st:-$'\t'working}"
+}
+
+# _runner_bytelen <text>: its length in bytes.
+_runner_bytelen() { local LC_ALL=C; printf '%s\n' "${#1}"; }
+
+# _runner_bytes <n>: 512 B / 3.4 MB style.
+_runner_bytes() {
+  awk -v n="$1" 'BEGIN { if (n < 1024) printf "%d B", n; else if (n < 1048576) printf "%.0f kB", n / 1024; else if (n < 1073741824) printf "%.1f MB", n / 1048576; else printf "%.2f GB", n / 1073741824 }'
 }
 
 # _runner_kill_job: stop the in-flight app job and everything it started.
@@ -220,11 +364,12 @@ _runner_kill_job() {
   ui_kill_tree "$pid"
 }
 
-# run_sudo_hold: ask for the sudo password once, here on the terminal, then keep it fresh
-# in the background until run_sudo_release. Used by run_install and other long sudo jobs
-# (the Linux Mint update). rc 1 = password refused (said why).
+# run_sudo_hold [what]: ask for the sudo password once, here on the terminal, then keep it
+# fresh in the background until run_sudo_release. Used by run_install and other long sudo
+# jobs (the Linux Mint update, setup --remove). rc 1 = password refused, said as
+# "so nothing was <what>" (default: installed).
 run_sudo_hold() {
-  local secs="${XX_SUDO_REFRESH_SECS:-50}" parent="$$"
+  local secs="${XX_SUDO_REFRESH_SECS:-50}" parent="$$" what="${1:-installed}"
   _RUNNER_SUDO_PID=""
   if ! command -v sudo >/dev/null 2>&1; then
     log_warn "sudo was not found, so apps that need administrator rights will fail. Install it: apt install sudo (as root)."
@@ -233,7 +378,7 @@ run_sudo_hold() {
   case "$secs" in ''|*[!0-9]*|0) secs=50 ;; esac
   # shellcheck disable=SC2024  # the log only gets sudo's own messages; the prompt uses the terminal
   if ! sudo -v >> "$XX_LOG_FILE"; then
-    ui_fail "Your password was not accepted (sudo), so nothing was installed."
+    ui_fail "Your password was not accepted (sudo), so nothing was $what."
     printf "    Fix: run 'sudo -v' in a terminal to check that your password works, then retry.\n" >&2
     return 1
   fi

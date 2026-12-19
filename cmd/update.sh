@@ -67,7 +67,7 @@ _update_fetch() {
   if [ "${XX_UPDATE_TEST_FILE_REMOTE:-}" = 1 ] && [ -n "${BATS_TEST_FILENAME:-}" ]; then
     allow+=(-c protocol.file.allow=always)
   fi
-  if ! run_logged env -u GIT_ALLOW_PROTOCOL git -C "$XX_REPO_DIR" "${allow[@]}" \
+  if ! ui_spin "Checking for new versions" run_logged env -u GIT_ALLOW_PROTOCOL git -C "$XX_REPO_DIR" "${allow[@]}" \
       fetch --tags --prune --prune-tags --quiet origin; then
     printf 'Could not download the list of versions. Updates are only fetched over https, so check your internet connection and that the project address in %s starts with https://, then try again. Details: %s log\n' "$XX_REPO_DIR" "$XX_PREFIX" >&2
     return 1

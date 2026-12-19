@@ -10,6 +10,11 @@
 #            `setsid -w`, so the group is amrron's alone: under bare `timeout` the group
 #            includes timeout, which forwards the signal a second time). Upgrades are counted in
 #            $STUB_LOG.mu-upgrades.
+#            MINTUPDATE_STUB_PROGRESS=1 prints what apt-get prints while updating 3 packages
+#            (the "N upgraded" line, Get:, Unpacking, Setting up, triggers), one line every
+#            $MINTUPDATE_STUB_STEP seconds (default 0); when $APT_CONFIG names a file that
+#            sets APT::Status-Fd (as the real apt-get honours), apt's dlstatus:/pmstatus:
+#            lines go to stderr in between, as they do with Status-Fd 2.
 printf 'mintupdate-cli %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 cnt="${STUB_LOG:-/tmp/mintupdate-stub}.mu-upgrades"
 ran=0
@@ -33,6 +38,29 @@ case "${1:-}" in
     fi
     if [ -n "${MINTUPDATE_STUB_INT:-}" ]; then kill -INT 0; sleep 1; exit 130; fi
     [ -z "${MINTUPDATE_STUB_OUT:-}" ] || printf '%s\n' "$MINTUPDATE_STUB_OUT"
+    if [ "${MINTUPDATE_STUB_PROGRESS:-}" = 1 ]; then
+      st=0
+      [ -z "${APT_CONFIG:-}" ] || ! grep -q 'Status-Fd' "$APT_CONFIG" 2>/dev/null || st=1
+      say() { printf '%s\n' "$1"; sleep "${MINTUPDATE_STUB_STEP:-0}"; }
+      stat() { [ "$st" = 0 ] || { printf '%s\n' "$1" >&2; sleep "${MINTUPDATE_STUB_STEP:-0}"; }; }
+      say 'Reading package lists...'
+      say '3 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.'
+      for i in 1 2 3; do
+        stat "dlstatus:$i:$(( (i - 1) * 33 )).0000:Retrieving file $i of 3"
+        say "Get:$i http://packages.linuxmint.com wilma/main amd64 pkg$i amd64 1.$i [10 kB]"
+      done
+      stat 'dlstatus:3:100.0000:Retrieving file 3 of 3'
+      say 'Fetched 30 kB in 0s (100 kB/s)'
+      for i in 1 2 3; do
+        stat "pmstatus:pkg$i:$(( (i - 1) * 16 )).6667:Unpacking pkg$i (amd64)"
+        say "Unpacking pkg$i (1.$i) over (1.0) ..."
+      done
+      for i in 1 2 3; do
+        say "Setting up pkg$i (1.$i) ..."
+        stat "pmstatus:pkg$i:$(( 50 + i * 16 )).6667:Configuring pkg$i (amd64)"
+      done
+      say 'Processing triggers for man-db (2.12.0-4build2) ...'
+    fi
     exit "${MINTUPDATE_STUB_RC:-0}" ;;
 esac
 exit 0

@@ -985,9 +985,21 @@ _probe_repo() { # _probe_repo <cmd_main body>: a repo copy with cmd/probe.sh
 
 MINT_UPG='sudo LC_ALL=C mintupdate-cli upgrade --refresh-cache --yes --keep-configuration'
 UPG_Q='Bring Linux Mint up to date first? (recommended, about 10–30 minutes)'
-REBOOT_MSG='Linux Mint needs a restart to finish updating. Restart, then run `amrron setup` again.'
+REBOOT_LATER='Restart the computer when you can to finish the updates.'
+REBOOT_END_Q='Restart now to finish the Linux Mint updates?'
+REBOOT_NOW_Q='Linux Mint needs a restart to finish the updates. Restart now?'
 
-ran_mint_upgrade() { grep -qxF "$MINT_UPG" "$STUB_LOG"; }
+# The update runs with APT_CONFIG (apt's status lines for the progress display) when sudo
+# allows it, which the stub does.
+ran_mint_upgrade() { grep -qE '^sudo LC_ALL=C (APT_CONFIG=[^ ]+ )?mintupdate-cli upgrade --refresh-cache --yes --keep-configuration$' "$STUB_LOG"; }
+
+reboot_into_calls() { # a systemctl whose reboot is written to $CALLS (to check the order)
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/bash\nprintf "systemctl %%s\\n" "$*" >> "$STUB_LOG"\n[ "$1" != reboot ] || echo "reboot" >> "$CALLS"\n' \
+    > "$BATS_TEST_TMPDIR/bin/systemctl"
+  chmod +x "$BATS_TEST_TMPDIR/bin/systemctl"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+}
 
 mint_upgrade_into_calls() { # a mintupdate-cli that also writes to $CALLS (to check the order)
   mkdir -p "$BATS_TEST_TMPDIR/bin"
@@ -1029,7 +1041,7 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   grep -q 'mintupdate-cli' "$XDG_STATE_HOME/amrron/logs/latest.log"
   grep -q 'using mintupdate-cli' "$XDG_STATE_HOME/amrron/logs/latest.log"
   # sudo -v before the update (the keep-alive asks once, then refreshes in the background)
-  [ "$(grep -n '^sudo -v' "$STUB_LOG" | tail -n 1 | cut -d: -f1)" -lt "$(grep -n '^sudo LC_ALL=C mintupdate-cli' "$STUB_LOG" | cut -d: -f1)" ]
+  [ "$(grep -n '^sudo -v' "$STUB_LOG" | tail -n 1 | cut -d: -f1)" -lt "$(grep -n '^sudo LC_ALL=C .*mintupdate-cli' "$STUB_LOG" | cut -d: -f1)" ]
 }
 
 @test "upgrade: declining skips it, the installs carry on, and it is not asked again" {
@@ -1108,21 +1120,76 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   [ ! -s "$CALLS" ]
 }
 
-@test "upgrade: a restart needed afterwards stops with the message and installs nothing" {
+@test "restart: in a full setup the installs carry on and the restart is offered at the very end" {
   have_user
-  : > "$XX_REBOOT_REQUIRED_FILE"
-  run amrron setup --easy --yes --upgrade
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"$REBOOT_MSG"* ]]
-  ran_mint_upgrade
-  [ ! -s "$CALLS" ]
+  installed conky gum
   rm -f "$UPG"
-  : > "$STUB_LOG"
-  run amrron setup <<< "$(printf '\nq\n')"
+  mint_upgrade_into_calls
+  reboot_into_calls
+  : > "$XX_REBOOT_REQUIRED_FILE"
+  # update offer (Enter = yes) / restart offer (y)
+  XX_ASSUME_TTY=1 run amrron setup --only wsjtx <<< "$(printf '\ny')"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"$REBOOT_MSG"* ]]
-  [[ "$output" != *"What would you like to do"* ]]
-  [ ! -s "$CALLS" ]
+  [ "$(cat "$CALLS")" = "$(printf 'upgrade system\ninstall wsjtx\nreboot')" ]
+  [[ "$output" == *"Linux Mint needs a restart to finish updating; you will be asked at the end"* ]]
+  [[ "$output" == *"WSJT-X"*"$REBOOT_END_Q [Y/n]"* ]]
+  [[ "$output" != *"$REBOOT_NOW_Q"* ]]
+  grep -q 'Restarting the computer' "$XDG_STATE_HOME/amrron/logs/latest.log"
+}
+
+@test "restart: the menu run asks when the menu is left, and no means no" {
+  have_user
+  installed conky gum
+  rm -f "$UPG"
+  reboot_into_calls
+  : > "$XX_REBOOT_REQUIRED_FILE"
+  # update offer (Enter) / menu q / restart offer n
+  XX_ASSUME_TTY=1 run amrron setup <<< "$(printf '\nq\nn\n')"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"What would you like to do"*"$REBOOT_END_Q"* ]]
+  [[ "$output" == *"$REBOOT_LATER"* ]]
+  run ! grep -q reboot "$CALLS"
+}
+
+@test "restart: --yes and runs without a terminal never restart; they say to restart later" {
+  have_user
+  reboot_into_calls
+  : > "$XX_REBOOT_REQUIRED_FILE"
+  XX_ASSUME_TTY=1 run amrron setup --easy --yes --upgrade
+  [ "$status" -eq 0 ]
+  ran_mint_upgrade
+  grep -qx 'install js8call' "$CALLS"
+  [[ "$output" == *"$REBOOT_LATER"* ]]
+  [[ "$output" != *"Restart now"* ]]
+  XX_ASSUME_TTY=1 run amrron setup --upgrade --yes
+  [[ "$output" == *"$REBOOT_LATER"* ]]
+  run amrron setup --upgrade < /dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"$REBOOT_LATER"* ]]
+  [[ "$output" != *"Restart now"* ]]
+  run ! grep -q reboot "$CALLS"
+}
+
+@test "restart: --upgrade on its own offers the restart right after the update" {
+  reboot_into_calls
+  : > "$XX_REBOOT_REQUIRED_FILE"
+  XX_ASSUME_TTY=1 run amrron setup --upgrade <<< ""
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"$REBOOT_NOW_Q [Y/n]"* ]]
+  [ "$(cat "$CALLS")" = "reboot" ]
+}
+
+@test "restart: never offered when Linux Mint does not need one" {
+  have_user
+  installed conky gum
+  rm -f "$UPG"
+  reboot_into_calls
+  XX_ASSUME_TTY=1 run amrron setup --upgrade <<< "y"
+  [[ "$output" != *"Restart"* ]]
+  XX_ASSUME_TTY=1 run amrron setup --only wsjtx <<< "$(printf '\ny\n')"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"Restart"* ]]
+  run ! grep -q reboot "$CALLS"
 }
 
 @test "upgrade: a failed update under --yes exits 3 with a network fix and a Retry line" {
@@ -1179,7 +1246,7 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   run amrron setup --only wsjtx --yes --upgrade
   [ "$status" -eq 0 ]
   grep -qx 'sudo LC_ALL=C apt-get update' "$STUB_LOG"
-  grep -qx 'sudo LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade' "$STUB_LOG"
+  grep -qx 'sudo LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o APT::Status-Fd=2 full-upgrade' "$STUB_LOG"
   run ! grep -q mintupdate-cli "$STUB_LOG"
   grep -q 'mintupdate-cli not found, using apt-get' "$XDG_STATE_HOME/amrron/logs/latest.log"
   grep -qx 'install wsjtx' "$CALLS"
@@ -1274,15 +1341,45 @@ n_upgrades() { grep -c '^mintupdate-cli upgrade' "$STUB_LOG"; }
   [ -z "$(ls -A "$TMPDIR")" ]
 }
 
-@test "upgrade fix: Ctrl+C read by the gum spinner is handled the same way" {
+@test "upgrade fix: with gum installed the update shows the same progress line, and Ctrl+C is handled the same way" {
   have_user
   installed conky gum
-  export TMPDIR="$BATS_TEST_TMPDIR/tmp"
+  export TMPDIR="$BATS_TEST_TMPDIR/tmp" MINTUPDATE_STUB_INT=1
   mkdir -p "$TMPDIR"
-  XX_UI=gum GUM_STUB_ESC=1 run timeout 60 "$REPO_ROOT/bin/dispatch" setup --upgrade --yes
+  XX_UI=gum run timeout 60 setsid -w "$REPO_ROOT/bin/dispatch" setup --upgrade --yes
   [ "$status" -eq 130 ]
   [[ "$output" == *"The update was stopped part-way"* ]]
   [ -z "$(ls -A "$TMPDIR")" ]
+  run ! grep -q '^gum spin' "$STUB_LOG"
+}
+
+# ---------------------------------------------------------------- update progress
+
+@test "progress: without a terminal the update prints its progress as plain lines" {
+  have_user
+  installed conky gum
+  export MINTUPDATE_STUB_PROGRESS=1 MINTUPDATE_STUB_STEP=0.2 XX_PROGRESS_TICK=0.05 XX_PROGRESS_EVERY=0
+  run amrron setup --upgrade --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"… Updating Linux Mint"*"downloading file"*"installed "*" of 3 — now: "*"Linux Mint is up to date"* ]]
+  run ! grep -q 'status:' "$XDG_STATE_HOME/amrron/logs/latest.log"
+  grep -q 'Setting up pkg3' "$XDG_STATE_HOME/amrron/logs/latest.log"
+}
+
+@test "progress: on a terminal the update redraws one line with a bar, fitted to the width" {
+  have_user
+  installed conky gum
+  export MINTUPDATE_STUB_PROGRESS=1 MINTUPDATE_STUB_STEP=0.2 XX_PROGRESS_TICK=0.05 XX_PROGRESS_TTY=1 XX_PROGRESS_COLS=60
+  run amrron setup --upgrade --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'\r'"Updating Linux Mint "*"  ["*"]"*"%"* ]]
+  [[ "$output" == *"Linux Mint is up to date"* ]]
+  local frame
+  while IFS= read -r -d $'\r' frame; do
+    frame="${frame//$'\033[K'/}"
+    frame="${frame%%$'\n'*}"
+    [ "$(LC_ALL=C.UTF-8 bash -c 'printf %s "${#1}"' _ "$frame")" -le 59 ]
+  done <<< "$output"
 }
 
 @test "upgrade fix: a dead update source (mint-refresh-cache error) is a warning when the update itself worked" {
@@ -1404,4 +1501,96 @@ F
   installed conky gum
   run amrron setup --only wsjtx --yes
   [[ "$output" == *"No grid square set"*"DM65"* ]]
+}
+
+# ---------------------------------------------------------------- fix round 1
+
+@test "upgrade fix (I1): Ctrl+C lets apt finish what it is doing; its output still reaches the log" {
+  have_user
+  installed conky gum
+  export TMPDIR="$BATS_TEST_TMPDIR/tmp"
+  mkdir -p "$TMPDIR" "$BATS_TEST_TMPDIR/bin"
+  # apt-like: Ctrl+C reaches the whole group; apt finishes the package, still writing, then exits by itself
+  cat > "$BATS_TEST_TMPDIR/bin/mintupdate-cli" <<'F'
+#!/bin/bash
+printf 'mintupdate-cli %s\n' "$*" >> "$STUB_LOG"
+[ "${1:-}" != list ] || { printf '%-15s %-45s %s\n' package pkg9 1.1; exit 0; }
+[ "${1:-}" = upgrade ] || exit 0
+trap 'echo "stub got INT" >> "$STUB_LOG"' INT
+echo 'Setting up pkg1 (1) ...'
+kill -INT 0
+for i in 1 2 3 4 5 6 7 8; do echo "late line $i"; sleep 0.2; done
+echo "stub finished on its own" >> "$STUB_LOG"
+exit 0
+F
+  chmod +x "$BATS_TEST_TMPDIR/bin/mintupdate-cli"
+  # updates still waiting after this pass: a second pass must not start after Ctrl+C
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run timeout 60 setsid -w "$REPO_ROOT/bin/dispatch" setup --upgrade --yes
+  [ "$status" -eq 130 ]
+  [ "$(grep -c '^mintupdate-cli upgrade' "$STUB_LOG")" -eq 1 ]
+  [[ "$output" == *"Stopping after the current package… (this can take a minute)"* ]]
+  [[ "$output" == *"The update was stopped part-way"* ]]
+  grep -qx 'stub got INT' "$STUB_LOG"
+  grep -qx 'stub finished on its own' "$STUB_LOG"
+  grep -qx 'late line 8' "$XDG_STATE_HOME/amrron/logs/latest.log"
+}
+
+@test "restart fix (M4): Ctrl+C during the installs still says to restart" {
+  have_user
+  installed conky gum
+  : > "$XX_REBOOT_REQUIRED_FILE"
+  printf '%s\n' 'wsjtx::install() { kill -INT $$; sleep 5; }' >> "$XX_CATALOG"
+  run timeout 60 setsid -w "$REPO_ROOT/bin/dispatch" setup --only wsjtx --yes --upgrade
+  [ "$status" -eq 130 ]
+  [[ "$output" == *"$REBOOT_LATER"* ]]
+}
+
+@test "remove fix (M1): the password is asked before the live line starts" {
+  have_user
+  installed conky gum wsjtx
+  run amrron setup --remove wsjtx --yes
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^sudo -v' "$STUB_LOG")" -ge 2 ]
+}
+
+# ---------------------------------------------------------------- re-review leftovers
+
+@test "remove fix: a refused password says nothing was removed (not 'installed')" {
+  have_user
+  installed conky gum wsjtx
+  # the preflight's sudo -v works; the remove step's one is refused (e.g. typed wrong)
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat > "$BATS_TEST_TMPDIR/bin/sudo" <<F
+#!/bin/bash
+if [ "\$1" = -v ]; then
+  c="\$STUB_LOG.sudo-v"; n=\$(( \$(cat "\$c" 2>/dev/null || echo 0) + 1 )); echo "\$n" > "\$c"
+  [ "\$n" -lt 2 ] || exit 1
+fi
+exec "$REPO_ROOT/tests/stubs/sudo" "\$@"
+F
+  chmod +x "$BATS_TEST_TMPDIR/bin/sudo"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run amrron setup --remove wsjtx --yes
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Your password was not accepted (sudo), so nothing was removed."* ]]
+  [[ "$output" != *"nothing was installed"* ]]
+  grep -q '^wsjtx	' "$STATE"
+}
+
+@test "upgrade fix: Ctrl+C during the fallback's apt-get update starts no full-upgrade" {
+  have_user
+  installed conky gum
+  no_mintupdate
+  cat > "$BATS_TEST_TMPDIR/stubs/apt-get" <<'F'
+#!/bin/bash
+printf 'apt-get %s\n' "$*" >> "$STUB_LOG"
+case " $* " in
+  *" update "*) trap 'echo "apt got INT" >> "$STUB_LOG"' INT; kill -INT 0; sleep 0.5; echo "Reading package lists..."; exit 0 ;;
+esac
+exit 0
+F
+  chmod +x "$BATS_TEST_TMPDIR/stubs/apt-get"
+  run timeout 60 setsid -w "$REPO_ROOT/bin/dispatch" setup --upgrade --yes
+  [ "$status" -eq 130 ]
+  grep -q '^apt-get update' "$STUB_LOG"
+  run ! grep -q 'full-upgrade' "$STUB_LOG"
 }
