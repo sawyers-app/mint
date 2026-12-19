@@ -180,11 +180,21 @@ ui_input() {
   printf '%s\n' "${ans:-$default}"
 }
 
-# ui_confirm <prompt> [--default-yes]: return 0 for yes, 1 for no/cancel. Enter means
-# no (gum and plain alike), or yes with --default-yes; end of input (or Esc) is always no.
+# ui_confirm <prompt> [--default-yes] [--yes-ok] [--cancel-2]: return 0 for yes, 1 for
+# no/cancel. Enter means no (gum and plain alike), or yes with --default-yes; end of input
+# (or Esc) is always no. --yes-ok: yes without asking under XX_YES=1 (--yes).
+# --cancel-2: end of input, Esc or a gum failure return 2 instead (no gum error printed),
+# for callers that ask again next time when there was no real answer.
 ui_confirm() {
-  local prompt="$1" dyes=0 rc=0
-  [ "${2:-}" != --default-yes ] || dyes=1
+  local prompt="$1" dyes=0 cancel=1 rc=0 a
+  shift
+  for a in "$@"; do
+    case "$a" in
+      --default-yes) dyes=1 ;;
+      --yes-ok) [ "${XX_YES:-}" != 1 ] || return 0 ;;
+      --cancel-2) cancel=2 ;;
+    esac
+  done
   if _ui_use_gum; then
     if [ "$dyes" = 1 ]; then
       gum confirm --default=true "$prompt" || rc=$?
@@ -192,9 +202,9 @@ ui_confirm() {
       gum confirm --default=false "$prompt" || rc=$?
     fi
     case "$rc" in
-      0) return 0 ;;
-      1|130) return 1 ;;
-      *) _ui_gum_error confirm "$rc"; return "$rc" ;;
+      0|1) return "$rc" ;;
+      130) return "$cancel" ;;
+      *) [ "$cancel" = 1 ] || return 2; _ui_gum_error confirm "$rc"; return "$rc" ;;
     esac
   fi
   local ans
@@ -203,7 +213,7 @@ ui_confirm() {
   else
     printf '%s [y/N]: ' "$prompt" >&2
   fi
-  IFS= read -r ans || { printf '\n' >&2; return 1; }
+  IFS= read -r ans || { printf '\n' >&2; return "$cancel"; }
   [ -n "$ans" ] || [ "$dyes" = 0 ] || return 0
   case "$ans" in y|Y|yes|YES|Yes) return 0 ;; *) return 1 ;; esac
 }

@@ -570,11 +570,6 @@ _mode_fldigi_tri_off() {
   fi
   rm -f "$(_mode_fldigi_flag)" || { ui_fail "Could not remove $(_mode_fldigi_flag)."; return 1; }
 }
-# _mode_confirm <question>: yes automatically under XX_YES=1.
-_mode_confirm() {
-  [ "${XX_YES:-}" = 1 ] && return 0
-  ui_confirm "$1"
-}
 
 # _mode_firewall_on: rc 0 when ufw is switched on. Works without sudo (`ufw status` needs
 # root): the ufw service is active and /etc/ufw/ufw.conf (world-readable) says ENABLED=yes.
@@ -643,7 +638,7 @@ mode_start() {
   # Tri-Mode: an fldigi already open on the radio card directly must restart to share it.
   if [ "$m" = trimode ] && _mode_app_running fldigi && ! _mode_fldigi_shared; then conflicts+=(fldigi); fi
   if [ "${#conflicts[@]}" -gt 0 ]; then
-    if ! _mode_confirm "${conflicts[*]} is running and holds the radio's audio or serial port. Close it for $m?"; then
+    if ! ui_confirm "${conflicts[*]} is running and holds the radio's audio or serial port. Close it for $m?" --yes-ok; then
       ui_note "Nothing was changed. Close ${conflicts[*]} yourself, then run: $XX_PREFIX mode $m"
       return 1
     fi
@@ -772,7 +767,7 @@ mode_off() {
       if _mode_app_running "$app"; then running+=("$app"); fi
     done
     if [ "${#running[@]}" -gt 0 ]; then
-      if _mode_confirm "Close ${running[*]} too?"; then
+      if ui_confirm "Close ${running[*]} too?" --yes-ok; then
         for app in "${running[@]}"; do
           if ! pkill -x "$app"; then log_info "mode: $app had already closed"; fi
         done

@@ -155,7 +155,7 @@ _pat_aliases_add() {
       ui_fail "There is no ${modem^^} gateway list yet, and get${modem}list is not installed. Install it with: $XX_PREFIX setup --only findardop"
       return 1
     fi
-    if ! { [ "${XX_YES:-}" = 1 ] || ui_confirm "There is no ${modem^^} gateway list yet. Download it now (needs internet, a few minutes)?"; }; then
+    if ! ui_confirm "There is no ${modem^^} gateway list yet. Download it now (needs internet, a few minutes)?" --yes-ok; then
       ui_note "Nothing changed. Download the lists later with: $XX_PREFIX pat aliases --refresh"
       return 1
     fi
@@ -281,7 +281,7 @@ _pat_lan() {
       fi ;;
     on)
       log_mark_latest
-      if ! { [ "${XX_YES:-}" = 1 ] || ui_confirm "Anyone on your network will be able to open Pat and read and send your Winlink mail: Pat's page has no password. Only do this on a network you trust. Open it?"; }; then
+      if ! ui_confirm "Anyone on your network will be able to open Pat and read and send your Winlink mail: Pat's page has no password. Only do this on a network you trust. Open it?" --yes-ok; then
         ui_note "Nothing changed."
         return 1
       fi

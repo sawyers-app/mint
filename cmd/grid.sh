@@ -62,7 +62,7 @@ cmd_main() {
       read -r lat lon <<< "$fix"
       g="$(grid_from_latlon "$lat" "$lon")" || return 1
       printf 'GPS position %s, %s is grid %s\n' "$lat" "$lon" "$g"
-      if [ "${XX_YES:-}" = 1 ] || ui_confirm "Save $g as your grid?"; then
+      if ui_confirm "Save $g as your grid?" --yes-ok; then
         _grid_save "$g" || return 1
       else
         ui_note "Not saved. Save it later with: $XX_PREFIX grid $g"

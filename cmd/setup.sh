@@ -600,8 +600,7 @@ _setup_confirm_remove() {
   for id in "$@"; do names+=("$(cat_name "$id")"); done
   printf '\nThese apps will be REMOVED from this computer:\n' >&2
   printf '    %s\n' "${names[@]}" >&2
-  [ "${XX_YES:-}" != 1 ] || return 0
-  ui_confirm "Remove them now?"
+  ui_confirm "Remove them now?" --yes-ok
 }
 
 # --------------------------------------------------------------- desktop shortcuts
@@ -725,19 +724,6 @@ _setup_desktop_question() {
   fi
 }
 
-# _setup_desktop_ask <question>: rc 0 yes, 1 no, 2 no real answer (end of input,
-# Esc or Ctrl+C), which is not saved so the question comes again next time.
-_setup_desktop_ask() {
-  local rc=0 ans
-  if _ui_use_gum; then
-    gum confirm --default=true "$1" || rc=$?
-    case "$rc" in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
-  fi
-  printf '%s [Y/n]: ' "$1" >&2
-  IFS= read -r ans || { printf '\n' >&2; return 2; }
-  case "$ans" in ''|y|Y|yes|YES|Yes) return 0 ;; *) return 1 ;; esac
-}
-
 # _setup_desktop_offer: after installs. Asks once (never under --yes); after a yes,
 # adds the new apps' shortcuts without asking.
 _setup_desktop_offer() {
@@ -755,7 +741,8 @@ _setup_desktop_offer() {
   if [ "$choice" != yes ]; then
     [ "${XX_YES:-}" != 1 ] || return 0
     printf '\n'
-    _setup_desktop_ask "$(_setup_desktop_question "${names[@]}")" || rc=$?
+    # rc 2 (no real answer: end of input, Esc, Ctrl+C) is not saved, so it is asked again.
+    ui_confirm "$(_setup_desktop_question "${names[@]}")" --default-yes --cancel-2 || rc=$?
     if [ "$rc" = 2 ]; then
       ui_note "No shortcuts for now; you will be asked again next time. Or run: $XX_PREFIX setup --desktop-shortcuts"
       return 0

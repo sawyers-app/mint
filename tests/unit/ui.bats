@@ -258,3 +258,21 @@ setup() {
   assert_output --partial "• Log out and back in once."
   [ "$(cat "$XX_NOTES_FILE")" = "Log out and back in once." ]
 }
+
+@test "ui_confirm --yes-ok: yes without asking under XX_YES=1, else asks as usual" {
+  XX_YES=1 run -0 --separate-stderr ui_confirm "Sure?" --yes-ok < /dev/null
+  [ -z "$stderr" ]
+  run -1 ui_confirm "Sure?" --yes-ok <<< "n"
+  XX_YES=1 run -1 ui_confirm "Sure?" <<< "n"
+}
+
+@test "ui_confirm --cancel-2: end of input, Esc and a gum failure return 2 (no gum error); no is still 1" {
+  run -2 --separate-stderr ui_confirm "Sure?" --default-yes --cancel-2 < /dev/null
+  run -0 ui_confirm "Sure?" --default-yes --cancel-2 <<< ""
+  run -1 ui_confirm "Sure?" --default-yes --cancel-2 <<< "n"
+  GUM_STUB_ESC=1 XX_UI=gum run -2 ui_confirm "Sure?" --default-yes --cancel-2
+  GUM_STUB_RC=1 XX_UI=gum run -1 ui_confirm "Sure?" --default-yes --cancel-2
+  GUM_STUB_RC=2 XX_UI=gum run -2 --separate-stderr ui_confirm "Sure?" --default-yes --cancel-2
+  [ -z "$stderr" ]
+  grep -q -- '--default=true' "$STUB_LOG"
+}

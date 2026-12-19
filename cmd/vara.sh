@@ -543,7 +543,7 @@ _vara_undo() {
     ui_skip "VARA is not set up here. Nothing to remove."
     return 0
   fi
-  if [ "${XX_YES:-}" != 1 ] && ! ui_confirm "Remove VARA, any kept VARA versions, VarAC and Winlink Express (their Wine folders, launchers and menu entries)? The files you downloaded are not touched."; then
+  if ! ui_confirm "Remove VARA, any kept VARA versions, VarAC and Winlink Express (their Wine folders, launchers and menu entries)? The files you downloaded are not touched." --yes-ok; then
     ui_skip "Nothing was removed."
     return 0
   fi

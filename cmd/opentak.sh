@@ -62,7 +62,7 @@ _opentak_plain_on() {
     return 1
   fi
   printf '%s\n' "WARNING: the plain ports are unencrypted and have no login. Anyone on your network can read every position, chat and file sent through them, and send fake ones. Only switch them on for old TAK apps that cannot use certificates (port 8089 with enrollment is the safe way)."
-  if [ "${XX_YES:-}" != 1 ] && ! ui_confirm "Switch on the plain ports 8080 and 8088?"; then
+  if ! ui_confirm "Switch on the plain ports 8080 and 8088?" --yes-ok; then
     ui_note "Nothing was changed."
     return 1
   fi
