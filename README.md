@@ -350,6 +350,7 @@ and video with no internet needed.
   `amrron doctor` checks this.
 - Removing it keeps `~/ots` (settings, certificates) and its database; the closing note
   says how to delete them. Its logs: `journalctl -u opentakserver`.
+- OpenTAK Server 1.8.4 briefly passes its certificate password to openssl on the command line while it makes certificates; on a computer other people log in to, they could see it.
 
 ## Android phone
 

@@ -853,3 +853,32 @@ date_origin() { # make_origin, plus date tags on new commits: v26.12.18, v26.12.
   run -0 env XX_STATE_DIR="$XX_STATE_DIR" XX_CONFIG_DIR="$XX_CONFIG_DIR" "$REPO_ROOT/config/conky/amrron-status.sh" update
   [ "$output" = "v26.12.18.2: amrron update" ]
 }
+
+# ---------------------------------------------------------------- --version
+
+@test "version: --version is the release tag checked out (a same-day vYY.M.D.N too)" {
+  date_origin
+  run -0 dispatch --version
+  [ "$output" = v0.1.0 ]
+  git -C "$XX_REPO_DIR" checkout -q v26.12.18.2
+  run -0 dispatch --version
+  [ "$output" = v26.12.18.2 ]
+}
+
+@test "version: a commit that is not a release, or a malformed tag, is dev-<short commit>" {
+  date_origin
+  git -C "$XX_REPO_DIR" checkout -q v26.12.18.x
+  run -0 dispatch --version
+  [ "$output" = "dev-$(git -C "$XX_REPO_DIR" rev-parse --short=8 HEAD)" ]
+}
+
+@test "version: without a git checkout (or without git) it is brand.sh's version" {
+  make_origin
+  rm -rf "$XX_REPO_DIR/.git"
+  run -0 dispatch --version
+  [ "$output" = "$XX_VERSION" ]
+  make_origin_nogit_path="$BATS_TEST_TMPDIR/nogit"; mkdir -p "$make_origin_nogit_path"
+  local b; for b in bash dirname readlink sed; do ln -sf "$(command -v "$b")" "$make_origin_nogit_path/$b"; done
+  run -0 env PATH="$make_origin_nogit_path" "$XX_REPO_DIR/bin/dispatch" --version
+  [ "$output" = "$XX_VERSION" ]
+}

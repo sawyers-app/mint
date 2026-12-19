@@ -237,7 +237,8 @@ mode_of() { stat -c %a "$1"; }
 @test "amrron --version prints the version" {
   run "$BATS_TEST_TMPDIR/bin/amrron" --version
   [ "$status" -eq 0 ]
-  [ "$output" = "$XX_VERSION" ]
+  # a release tag, dev-<commit>, or (no git checkout here) brand.sh's constant
+  [[ "$output" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || [[ "$output" =~ ^dev-[0-9a-f]{8}$ ]] || [ "$output" = "$XX_VERSION" ]
 }
 @test "legacy xx-user basename is no longer supported: usage, exit 2" {
   run "$BATS_TEST_TMPDIR/bin/xx-user"
