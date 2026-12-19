@@ -2,7 +2,7 @@
 # dev/new-app: add an app to apps.sh by answering questions.
 #
 # Asks for the id, method and fields (plain prompts, read from standard input),
-# downloads the file for deb/appimage/tarball/script/source apps to compute its
+# downloads the file for deb/appimage/tarball/source apps to compute its
 # real SHA-256 (hashing only; the file is never run), inserts the row above the
 # "# === Overrides ===" marker and runs the catalog lint. If anything fails,
 # apps.sh is left exactly as it was. Methods that need special steps (config,
@@ -74,9 +74,9 @@ ask desc "One plain-English sentence about what it does:"; safe desc "$desc"
 ask srcpage "Official page this came from (https://...):"
 [[ "$srcpage" =~ ^https://[^[:space:]]+$ ]] || dev_die "the source page must be an https:// address."
 
-ver=""; url=""; pkg=""; bin=""; build=""; build_deps=""; key_url=""; key_fpr=""; sources=""; hint=""
+ver=""; url=""; pkg=""; bin=""; build=""; build_deps=""; key_url=""; key_fpr=""; sources=""
 case "$method" in
-  deb|appimage|tarball|script|source)
+  deb|appimage|tarball|source)
     ask ver "Version to pin (e.g. 2.3.1):"
     cat_valid_ver "$ver" || dev_die "'$ver' is not a valid version (letters, digits and . _ + ~ - only)."
     ask url "Download address, with {ver} where the version appears (https only):"
@@ -96,12 +96,11 @@ case "$method" in
     ask key_url "Signing key address (https):"
     ask key_fpr "Signing key full fingerprint (40 hex characters; check it on the author's site):"
     ask sources "Contents of the .sources file (use \\n for line breaks):" ;;
-  manual) ask hint "What should the user download, and from where?:" ;;
   bookmark) ask url "Web address for the bookmark (https):" ;;
   config) printf 'Note: method "config" has no generic install. Write %s::install and %s::check by hand in the Overrides part of apps.sh.\n' "$id" "$id" >&2 ;;
 esac
 case "$method" in
-  deb|appimage|tarball|script|source|pipx|apt|apt-repo|flatpak|config)
+  deb|appimage|tarball|source|pipx|apt|apt-repo|flatpak|config)
     ask bin "Main program name (used to tell if it is installed, optional):" optional ;;
 esac
 ask deps "Other app ids it needs first (space-separated, optional):" optional
@@ -123,14 +122,14 @@ fi
 if [ -n "$deps" ]; then
   for d in $deps; do need_re deps "$d" '^[a-z0-9][a-z0-9-]*$' "app ids (lowercase letters, digits, dashes) separated by spaces"; done
 fi
-for pair in "pkg:$pkg" "bin:$bin" "build_deps:$build_deps" "key_url:$key_url" "key_fpr:$key_fpr" "hint:$hint" "deps:$deps" "note:$note" "srcpage:$srcpage"; do
+for pair in "pkg:$pkg" "bin:$bin" "build_deps:$build_deps" "key_url:$key_url" "key_fpr:$key_fpr" "deps:$deps" "note:$note" "srcpage:$srcpage"; do
   safe "${pair%%:*}" "${pair#*:}"
 done
 safe sources "$sources" backslash
 
 sha=""
 case "$method" in
-  deb|appimage|tarball|script|source)
+  deb|appimage|tarball|source)
     real_url="${url//\{ver\}/$ver}"
     printf 'Downloading %s to compute its SHA-256...\n' "$real_url" >&2
     sha="$(dev_sha_of_url "$real_url")" \
@@ -160,8 +159,6 @@ fi
 [ -z "$key_url" ] || row="$row \\
   key_url=\"$key_url\" key_fpr=$key_fpr \\
   sources=\"$sources\""
-[ -z "$hint" ] || row="$row \\
-  hint=\"$hint\""
 row="$row \\
   desc=\"$desc\""
 [ -z "$note" ] || row="$row \\

@@ -320,46 +320,6 @@ DRV
 
 # ---------------------------------------------------------------- final review fixes (part B)
 
-_manual_cat() {
-  cat >> "$BATS_TEST_TMPDIR/apps.sh" <<'CAT'
-app m name="Manual App" cat=utilities platform=none easy=no method=manual hint="Download it yourself from https://example.org/m" bin=mbin desc="M"
-app n name="Needs Manual" cat=utilities platform=none easy=no method=apt pkg=n deps="m" desc="N"
-CAT
-  XX_LINT_PARTIAL=yes cat_load "$BATS_TEST_TMPDIR/apps.sh"
-}
-
-@test "I2a: a manual app never prompts: it is listed under Things to do next, not failed or skipped" {
-  _manual_cat
-  run run_install m < /dev/null
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"0 installed · 0 failed · 0 already current · 1 to do by hand"* ]]
-  [[ "$output" == *"Things to do next"* ]]
-  [[ "$output" == *"Manual App: Download it yourself from https://example.org/m"* ]]
-  [[ "$output" == *"When that is done, run: amrron setup --only m"* ]]
-  [[ "$output" != *"Retry: amrron setup --only m"* ]]
-  [[ "$output" != *"skipped"* ]]
-  run state_get m status
-  [ "$status" -ne 0 ]
-}
-
-@test "I2a: a manual app the user has installed is detected and recorded" {
-  _manual_cat
-  mkdir -p "$BATS_TEST_TMPDIR/bin"
-  printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/mbin"
-  chmod +x "$BATS_TEST_TMPDIR/bin/mbin"
-  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run run_install m
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"✓ Manual App — installed"* ]]
-  [ "$(state_get m status)" = ok ]
-}
-
-@test "I2a: an app that needs a manual app that is not there yet names it" {
-  _manual_cat
-  run run_install n
-  [ "$status" -eq 3 ]
-  [[ "$output" == *"needs Manual App, which you install by hand"* ]]
-}
-
 @test "I3: a note from inside an install job reaches the summary under Things to do next" {
   a::install() { _ok_install a; ui_note "Alpha: log out and back in once."; }
   run run_install a d

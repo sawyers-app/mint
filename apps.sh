@@ -30,8 +30,6 @@
 #                  pipx      a Python app from PyPI, kept in its own folder
 #                  apt-repo  the author's own apt repository (key is pinned)
 #                  flatpak   a Flatpak from Flathub (installed for you only)
-#                  script    a setup script downloaded from the author
-#                  manual    a file YOU must download yourself (e.g. VARA)
 #                  bookmark  just a web-browser bookmark
 #                  config    no generic install: the override section does it
 #   desc         One plain-English sentence about what the app is for.     (required)
@@ -64,7 +62,6 @@
 #   note         Extra advice shown next to the app.
 #   key_url, key_fpr, sources   apt-repo only: signing key address, its
 #                full 40-character fingerprint, and the .sources text.
-#   hint         manual only: what to tell the user to download.
 #   menu         Section of the AmRRON folder in the app menu (lib/menu.sh) when it
 #                should not follow `cat`: digital, winlink, packet, rig, sdr, mesh,
 #                programming, propagation, maps, comms, email, security, utilities.
@@ -1690,13 +1687,7 @@ meshchatx::install() {
 # USB permissions for RTL-SDR, HackRF and Airspy receivers (udev rules + plugdev group),
 # journaled under "radio" (lib/radio.sh). The RTL-SDR TV-driver blacklist is only added
 # when the user says they have that stick: amrron radio --rtlsdr.
-sdrpp::configure() {
-  if ! declare -F radio_sdr_apply >/dev/null; then
-    # shellcheck source=/dev/null
-    source "$XX_REPO_DIR/lib/radio.sh" || return 1
-  fi
-  radio_sdr_apply
-}
+sdrpp::configure() { radio_sdr_apply; }
 
 # === Conky ===
 # The panel rows come from ~/.config/<name>/conky-sections (seeded once from
@@ -1946,9 +1937,6 @@ veracrypt::install() {
   m_deb_install veracrypt
 }
 
-veracrypt::check() { m_deb_check veracrypt; }
-veracrypt::remove() { m_deb_remove veracrypt; }
-
 # === GPS tools ===
 # Ubuntu's gpsd ships USBAUTO="true", and its udev rules hand USB serial chips that radios use
 # (10c4:ea60 Digirig and Icom CP2102, 067b:2303 Prolific CAT cables) to gpsd. Once a gpsd client
@@ -1966,11 +1954,9 @@ gps::install() {
     || { method_fail dependency "GPS tools installed, but gpsd's USB auto-start could not be turned off. Set USBAUTO=\"false\" in /etc/default/gpsd yourself (it stops gpsd grabbing the radio's USB port)."; return 1; }
 }
 
-gps::check() { m_apt_check gps; }
-
 gps::remove() {
   # GPS time sync needs gpsd and chrony: take it back first.
-  if declare -F gps_time_off >/dev/null; then gps_time_off || return 1; fi
+  gps_time_off || return 1
   journal_cmd_uninstall install "$(_gps_usbauto false)" \
     || { method_fail dependency "Could not put gpsd's USB auto-start setting back. See latest.log, then retry."; return 1; }
   m_apt_remove gps
@@ -1990,9 +1976,6 @@ wireshark::install() {
     || { method_fail dependency "Wireshark installed, but adding you to the 'wireshark' group failed. Run 'sudo usermod -aG wireshark $USER' yourself, then log out and back in."; return 1; }
   ui_note "Wireshark: log out and back in once so you can capture network traffic."
 }
-
-wireshark::check() { m_apt_check wireshark; }
-wireshark::remove() { m_apt_remove wireshark; }
 
 # === OpenSnitch ===
 # Two .debs (the daemon and its window; the window URL follows the catalog version). The daemon would start asking about every
@@ -2022,9 +2005,6 @@ opensnitch::install() {
     || { method_fail dependency "OpenSnitch installed, but its tray icon could not be kept from starting at login. Run 'sudo rm $auto' yourself."; return 1; }
 }
 
-opensnitch::check() { m_deb_check opensnitch; }
-opensnitch::remove() { m_deb_remove opensnitch; }
-
 # === Fail2ban ===
 # The noble package turns on an SSH jail and starts the service as soon as it is
 # installed. Install it, then switch it off: only Hardening turns it on.
@@ -2033,9 +2013,6 @@ fail2ban::install() {
   _apps_service_off fail2ban \
     || { method_fail dependency "Fail2ban installed, but its background service could not be turned off. Run 'sudo systemctl disable --now fail2ban' yourself."; return 1; }
 }
-
-fail2ban::check() { m_apt_check fail2ban; }
-fail2ban::remove() { m_apt_remove fail2ban; }
 
 # === Wine ===
 # Linux Mint's own packages (with 32-bit support, turned on by `i386=yes`), plus
@@ -2263,8 +2240,6 @@ keyd::install() {
       || { method_fail dependency "keyd was built, but its 'keyd' group could not be created. Run 'sudo groupadd --system keyd' yourself."; return 1; }
   fi
 }
-
-keyd::check() { m_source_check keyd; }
 
 keyd::remove() {
   if [ "$(keys_hyper_status)" = on ] || [ -n "$(journal_list hyper)" ]; then

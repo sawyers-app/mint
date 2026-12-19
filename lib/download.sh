@@ -30,12 +30,7 @@ _dl_looks_like_html() {
 }
 
 # Emit a float hash on fd 3 when it is open. A closed or broken fd 3 is fine.
-_dl_emit_float() {
-  if { printf '%s\n' "$1" >&3; } 2>/dev/null; then
-    return 0
-  fi
-  return 0
-}
+_dl_emit_float() { { printf '%s\n' "$1" >&3; } 2>/dev/null || return 0; }
 
 dl_fetch() {
   local url="${1:-}" want="${2:-}" name="${3:-}"

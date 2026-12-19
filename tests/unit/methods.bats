@@ -651,24 +651,7 @@ source_cat() {
   [ "$(journal_list install | wc -l)" = 0 ]
 }
 
-# --- script / manual / bookmark / config --------------------------------
-
-@test "script downloads then runs it with bash, never piped" {
-  cat_from "app s name=\"S\" cat=utilities platform=none easy=no method=script ver=1.0 url=\"$U/setup-1.0.sh\" sha256=\"$(sha setup-1.0.sh)\" bin=sh desc=\"d\""
-  method_install s
-  [ -f "$HOME/script-ran" ]
-}
-
-@test "I2a: manual install never prompts: it is user_skipped and names the hint" {
-  cat_from 'app m name="M" cat=winlink platform=none easy=no method=manual hint="Get it from the author" desc="d"'
-  printf 'payload' > "$BATS_TEST_TMPDIR/user.bin"
-  run --separate-stderr method_install m <<< "$BATS_TEST_TMPDIR/user.bin"
-  [ "$status" -ne 0 ]
-  [ "$(fail_file_class)" = user_skipped ]
-  [[ "$stderr" == *"Get it from the author"* ]]
-  [[ "$stderr$output" != *"Full path"* ]]
-  [ ! -e "$XX_CACHE_DIR/downloads/user.bin" ]
-}
+# --- bookmark / config ---------------------------------------------------
 
 bm_cat() {
   cat_from 'app bm name="Cool Site" cat=utilities platform=none easy=no method=bookmark url="https://cool.example/?a=1&b=2" desc="d"' \

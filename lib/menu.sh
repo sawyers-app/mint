@@ -153,11 +153,10 @@ _menu_directory() {
 }
 
 # _menu_clean: remove our merge file and our .directory files (nothing else).
-# (amrron.directory is the parent folder an earlier version wrote: always removed.)
 _menu_clean() {
   local f
   rm -f "$(_menu_file)" || return 1
-  for f in "$(_menu_dirdir)/$XX_PREFIX.directory" "$(_menu_dirdir)/$XX_PREFIX"-*.directory; do
+  for f in "$(_menu_dirdir)/$XX_PREFIX"-*.directory; do
     [ ! -e "$f" ] || rm -f "$f" || return 1
   done
 }
@@ -201,7 +200,6 @@ _menu_write() {
   if [ ! -e "$merged" ] && [ ! -L "$merged" ]; then
     ln -s "${file%/*}" "$merged" || return 1
   fi
-  rm -f "$ddir/$XX_PREFIX.directory" || return 1
   tmp="$file.tmp.$$"
   {
     printf '%s\n' '<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"' \

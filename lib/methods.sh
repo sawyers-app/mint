@@ -421,7 +421,7 @@ m_deb_install() {
   _m_pkgs_record "$id" "${_M_NEW[@]}"
 }
 
-# Generic deb/appimage/tarball/script check (ruling R2): dpkg-query on pkg, else command -v bin.
+# Generic deb/appimage/tarball check (ruling R2): dpkg-query on pkg, else command -v bin.
 _m_check_pkg_or_bin() {
   local id="$1" pkg bin
   pkg="$(cat_get "$id" pkg)" || return 1
@@ -841,41 +841,6 @@ m_source_remove() {
   line="$(journal_list install | awk -F'\t' -v d="$_M_SDO" -v u="$_M_SUNDO" '$3 == "cmd" && $4 == d && $5 == u { print; exit }')" || line=""
   [ -z "$line" ] || _journal_remove_line "$line"
 }
-
-# --- script ---------------------------------------------------------------
-
-m_script_install() {
-  local id="$1"
-  _m_fetch "$id" || return 1
-  run_logged bash "$_M_FILE" \
-    || { method_fail dependency "The setup script for $(_m_name "$id") failed. Details are in the log (latest.log); retry, or skip this app."; return 1; }
-}
-
-m_script_check() { _m_check_pkg_or_bin "$1"; }
-
-m_script_remove() {
-  method_fail unsupported "$(_m_name "$1") was set up by a script, so it cannot be removed automatically. Follow the app's own uninstall steps."
-}
-
-# --- manual ---------------------------------------------------------------
-
-# Manual apps are downloaded by the user, so installing never prompts (runner jobs
-# have no keyboard). The runner lists the hint under "Things to do next" instead of
-# calling this; a direct call just reports the hint as a skip.
-m_manual_install() {
-  local id="$1" hint name
-  hint="$(cat_get "$id" hint)" || return 1
-  name="$(_m_name "$id")" || return 1
-  method_fail user_skipped "$name is installed by hand: $hint"
-}
-
-m_manual_check() {
-  local bin
-  bin="$(cat_get "$1" bin)" || return 1
-  [ -n "$bin" ] && command -v "$bin" >/dev/null 2>&1
-}
-
-m_manual_remove() { return 0; }
 
 # --- bookmark -------------------------------------------------------------
 

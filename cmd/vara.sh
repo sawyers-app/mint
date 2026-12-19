@@ -521,7 +521,7 @@ _vara_entry_names() {
 # categories (lib/menu.sh) and, for users who said yes to desktop shortcuts, the desktop
 # (cmd/setup.sh: it prunes dead shortcuts, then adds new ones) up to date. Never fails the run.
 _vara_launchers_changed() {
-  if declare -F menu_refresh >/dev/null; then menu_refresh; fi
+  menu_refresh
   if [ "$(head -n 1 "$XX_STATE_DIR/desktop-shortcuts" 2>/dev/null)" = yes ]; then
     "$XX_REPO_DIR/bin/dispatch" setup --desktop-shortcuts \
       || ui_note "The desktop shortcut could not be updated. Run: $XX_PREFIX setup --desktop-shortcuts"

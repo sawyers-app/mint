@@ -521,19 +521,18 @@ X
   cmp "$BATS_TEST_TMPDIR/once" "$f"
 }
 
-@test "direwolf: vox marker is #AMRRON-PTT, and an old #XX-PTT marker is recognised on re-render" {
+@test "direwolf: vox marker is #AMRRON-PTT, and it is recognised on re-render" {
   mkdir -p "$HOME/.config/direwolf"
   f="$HOME/.config/direwolf/direwolf.conf"
-  printf 'MYCALL N0CALL\n#XX-PTT not used with VOX keying\n' > "$f"
+  printf 'MYCALL N0CALL\n#AMRRON-PTT not used with VOX keying\n' > "$f"
   template_render "$T/direwolf.conf.tmpl" "$f"
   grep -qx '#AMRRON-PTT not used with VOX keying' "$f"
-  run -1 grep -q 'XX-PTT' "$f"
   [ "$(grep -c 'PTT' "$f")" = 1 ]
   export XX_PTT_METHOD=cat
-  printf '#XX-PTT not used with VOX keying\n' > "$f"
+  printf '#AMRRON-PTT not used with VOX keying\n' > "$f"
   template_render "$T/direwolf.conf.tmpl" "$f"
   [ "$(grep -c '^PTT ' "$f")" = 1 ]
-  run -1 grep -q 'XX-PTT' "$f"
+  run -1 grep -q 'AMRRON-PTT' "$f"
 }
 
 # ---- template_render_all ----

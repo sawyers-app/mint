@@ -10,13 +10,13 @@ _xx_catalog_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 CAT_VALID_CATS="digital winlink packet sdr mesh programming propagation comms email security utilities desktop"
 CAT_VALID_PLATFORMS="hf-digital hf-data winlink packet mesh messaging email fileshare sdr none"
-CAT_VALID_METHODS="apt deb appimage tarball apt-repo flatpak pipx source script manual bookmark config"
+CAT_VALID_METHODS="apt deb appimage tarball apt-repo flatpak pipx source bookmark config"
 CAT_REQUIRED_FIELDS="name cat platform easy method desc"
 CAT_OPTIONAL_FIELDS="deps bin i386 core note pkg allow_float build_deps sha256 ver url stow_only menu"
 # Sections of the AmRRON folder in the app menu (lib/menu.sh). An app's `menu` field picks
 # one; without it the section follows the app's cat.
 CAT_VALID_MENUS="digital winlink packet rig sdr mesh programming propagation maps comms email security utilities"
-CAT_METHOD_FIELDS="build key_url key_fpr sources hint"
+CAT_METHOD_FIELDS="build key_url key_fpr sources"
 CAT_ALL_FIELDS="$CAT_REQUIRED_FIELDS $CAT_OPTIONAL_FIELDS $CAT_METHOD_FIELDS"
 
 declare -gA CAT_DATA=()    # "<id>|<field>" -> raw value
@@ -258,11 +258,10 @@ cat_lint() {
         local need=""
         case "$m" in
           apt|flatpak) need="pkg" ;;
-          deb|appimage|tarball|script) need="ver url sha256" ;;
+          deb|appimage|tarball) need="ver url sha256" ;;
           apt-repo) need="pkg key_url key_fpr sources" ;;
           pipx) need="pkg ver" ;;
           source) need="ver url sha256 build" ;;
-          manual) need="hint" ;;
           bookmark) need="url" ;;
         esac
         for f in $need; do

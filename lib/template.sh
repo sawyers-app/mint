@@ -206,8 +206,7 @@ _tpl_line_key() {
       k="${line%%=*}" ;;
     dw)
       line="${line#"${line%%[![:space:]]*}"}"
-      # \#XX- is the marker older versions wrote; still recognised so an upgrade does not duplicate the PTT line.
-      line="${line#\#XX-}"; line="${line#\#AMRRON-}"
+      line="${line#\#AMRRON-}"   # the VOX placeholder "#AMRRON-PTT ..." is the PTT line
       k="${line%%[[:space:]]*}"
       k="${k^^}" ;;
     *) return 1 ;;

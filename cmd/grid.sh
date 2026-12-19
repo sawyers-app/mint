@@ -20,7 +20,7 @@ _grid_save() {
   XX_GRID="$1"
   id_save || return 1
   ui_ok "Saved your grid: $1"
-  if declare -F template_render_all >/dev/null; then template_render_all || return 1; fi
+  template_render_all || return 1
 }
 
 # _grid_offer_time: after a GPS position, offer GPS time sync when a GPS shows up in

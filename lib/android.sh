@@ -13,8 +13,7 @@
 #   plan.tsv              the last debloat plan: package<TAB>reason
 #   inflight.tsv          the batch being switched off right now (an interrupted run leaves it)
 #   removed.tsv           package<TAB>reason<TAB>was-disabled(0|1)<TAB>epoch<TAB>method: what
-#                         undo restores. method "disable" (pm enable undoes it); rows with
-#                         "uninstall" or no method are undone with install-existing
+#                         undo restores. method "disable" (pm enable undoes it)
 #   keep.txt              packages brought back by name: later debloat runs leave them alone
 #   packages-after.txt    packages after the last debloat
 #
@@ -540,26 +539,19 @@ _and_tsv_drop() {
 and_apply_plan() {
   local plan="$AND_DIR/plan.tsv" removed="$AND_DIR/removed.tsv" inflight="$AND_DIR/inflight.tsv"
   local -a batch=() reasons=()
-  local pkg reason total ok=0 failed=0 row off_now inst_now method
+  local pkg reason total ok=0 failed=0 row off_now
   total="$(grep -c . "$plan" || [ $? -eq 1 ])"
   touch "$removed" || { log_error "Could not write $removed. Check free disk space."; return 1; }
   # A run that lost the phone left its batch in inflight.tsv: record what of it is really
   # off before the next batch overwrites the file, so --restore --all still covers it.
-  # A "disable" row counts when the package is off; an older "uninstall" (or 4-column) row
-  # counts when the package is gone.
   if [ -s "$inflight" ]; then
-    if ! off_now="$(and_pkgs -d)" || ! inst_now="$(and_pkgs)"; then
+    if ! off_now="$(and_pkgs -d)"; then
       log_error "Could not read the phone's app list to settle the interrupted batch."; return 1
     fi
     while IFS= read -r row; do
       pkg="${row%%$'\t'*}"
       and_valid_pkg "$pkg" || continue
-      IFS=$'\t' read -r _ _ _ _ method <<< "$row"
-      if [ "$method" = disable ]; then
-        printf '%s\n' "$off_now" | grep -qxF -- "$pkg" || continue
-      else
-        ! printf '%s\n' "$inst_now" | grep -qxF -- "$pkg" || continue
-      fi
+      printf '%s\n' "$off_now" | grep -qxF -- "$pkg" || continue
       printf '%s\n' "$row" >> "$removed" || return 1
     done < "$inflight"
     rm -f "$inflight" || return 1
@@ -624,11 +616,11 @@ _and_keep() {
   ui_note "$1 will be left alone when the debloat step runs again (the list is $AND_DIR/keep.txt)."
 }
 
-# and_restore <--all | package...>: undo each row by its method: "disable" -> pm enable;
-# "uninstall" or none (older records) -> install-existing, then put back a disabled state the
-# package had before. Rows that came back leave removed.tsv.
+# and_restore <--all | package...>: undo each row by its method: "disable" -> pm enable.
+# A package named by hand that is not in removed.tsv (method "any") is enabled when it is on
+# the phone, else brought back with install-existing. Rows that came back leave removed.tsv.
 and_restore() {
-  local removed="$AND_DIR/removed.tsv" inflight="$AND_DIR/inflight.tsv" p reason was method rc=0 out line now="" off="" good
+  local removed="$AND_DIR/removed.tsv" inflight="$AND_DIR/inflight.tsv" p reason method rc=0 out line now="" off="" good
   local -a rows=()
   if [ "$1" = --all ]; then
     # An interrupted removal left its batch here: bring those back too.
@@ -659,7 +651,7 @@ and_restore() {
   now="$(and_pkgs)" || now=""
   off="$(and_pkgs -d)" || off=""
   for line in "${rows[@]}"; do
-    IFS=$'\t' read -r p reason was _ method <<< "$line"
+    IFS=$'\t' read -r p reason _ _ method <<< "$line"
     and_valid_pkg "$p" || { log_warn "Skipping '$p': not a valid package name."; continue; }
     if [ "$method" = any ]; then
       if [ -n "$now" ] && printf '%s\n' "$now" | grep -qxF -- "$p"; then method=disable; else method=uninstall; fi
@@ -673,7 +665,6 @@ and_restore() {
       fi
       out="$(and_sh "pm enable --user 0 $p")" || true  # allow-fail: judged by the output below
       good=0; [[ "$out" == *"new state: enabled"* ]] && good=1
-      was=0   # a package that was already off was never in the plan
     else
       if [ -n "$now" ] && printf '%s\n' "$now" | grep -qxF -- "$p"; then
         _and_tsv_drop "$removed" "$p" || return 1
@@ -685,9 +676,6 @@ and_restore() {
       good=0; [[ "$out" == *"installed for user"* ]] && good=1
     fi
     if [ "$good" = 1 ]; then
-      if [ "$was" = 1 ]; then
-        and_sh "pm disable-user --user 0 $p" >/dev/null || log_warn "$p is back but could not be disabled again as it was before."
-      fi
       _and_tsv_drop "$removed" "$p" || return 1
       ui_ok "Restored $p"
       [ "$1" = --all ] || _and_keep "$p" || return 1

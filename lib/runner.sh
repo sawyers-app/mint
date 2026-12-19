@@ -12,12 +12,9 @@
 #   run_summary          print the table for the last run_install.
 #
 # Per-run results (reset by run_install): RUN_ORDER (ids in run order) and
-# RUN_STATUS[id] = installed | failed | skipped | current | manual, with RUN_CLASS[id]
-# (failure class) and RUN_DETAIL[id] (a reason that overrides RUNNER_REASON; for
-# manual apps, the catalog hint).
+# RUN_STATUS[id] = installed | failed | skipped | current, with RUN_CLASS[id]
+# (failure class) and RUN_DETAIL[id] (a reason that overrides RUNNER_REASON).
 #
-# Manual apps (method=manual) are never run as jobs (a job has no keyboard): when
-# their check fails they are listed under "Things to do next" with their hint.
 # Notes that jobs print with ui_note are collected (XX_NOTES_FILE) and shown there
 # too. sudo: run_install asks for the password once, keeps it fresh in the
 # background (every XX_SUDO_REFRESH_SECS, default 50) and gives jobs a sudo that
@@ -46,9 +43,10 @@ _RUNNER_ERR=""
 _RUNNER_NOTES=()   # notes the jobs left for "Things to do next"
 _RUNNER_SUDO_PID=""  # background sudo refresher
 
-# _runner_ver <id>: the version to record: catalog ver, or "float" for methods whose
+# run_app_ver <id>: the version to record: catalog ver, or "float" for methods whose
 # version floats (apt, apt-repo, flatpak, sha256=float) and anything unversioned.
-_runner_ver() {
+# rc 1 when the catalog entry can't be read.
+run_app_ver() {
   local m v s
   m="$(cat_get "$1" method)" || return 1
   v="$(cat_get "$1" ver)" || return 1
@@ -63,10 +61,6 @@ _runner_ver() {
   fi
 }
 
-# run_app_ver <id>: public form of _runner_ver — the version a run would record
-# (catalog ver, or "float"). rc 1 when the catalog entry can't be read.
-run_app_ver() { _runner_ver "$@"; }
-
 # _runner_name <id>: display name, falling back to the id.
 _runner_name() {
   local n
@@ -74,8 +68,8 @@ _runner_name() {
   printf '%s\n' "${n:-$1}"
 }
 
-# _runner_record <id> <installed|failed|skipped|current|manual> [class] [detail]
-# Updates the in-memory results and (except for current and manual) state.tsv.
+# _runner_record <id> <installed|failed|skipped|current> [class] [detail]
+# Updates the in-memory results and (except for current) state.tsv.
 _runner_record() {
   local id="$1" kind="$2" class="${3:-}" detail="${4:-}" ver method status
   [ "$_RUNNER_CUR" != "$id" ] || _RUNNER_CUR=""
@@ -86,12 +80,12 @@ _runner_record() {
   RUN_CLASS[$id]="$class"
   RUN_DETAIL[$id]="$detail"
   case "$kind" in
-    current|manual) return 0 ;;
+    current) return 0 ;;
     installed) status=ok ;;
     skipped) status=skipped ;;
     failed) status="failed:$class" ;;
   esac
-  ver="$(_runner_ver "$id")" || ver=float
+  ver="$(run_app_ver "$id")" || ver=float
   method="$(cat_get "$id" method)" || method=""
   [ -n "$method" ] || method=unknown
   state_set "$id" "$ver" "$method" "$status" \
@@ -163,7 +157,6 @@ _runner_bad_dep() {
     case "${RUN_STATUS[$dep]:-}" in
       failed) printf '%s, which failed — fix %s first, then retry\n' "$(_runner_name "$dep")" "$(_runner_name "$dep")"; return 0 ;;
       skipped) printf '%s, which was skipped — install %s first, then retry\n' "$(_runner_name "$dep")" "$(_runner_name "$dep")"; return 0 ;;
-      manual) printf '%s, which you install by hand — see Things to do next, then retry\n' "$(_runner_name "$dep")"; return 0 ;;
     esac
   done
   return 1
@@ -211,16 +204,7 @@ _runner_one() {
     *) _runner_record "$id" failed unknown "the catalog entry for $id could not be read — report this"; return 0 ;;
   esac
 
-  ver="$(_runner_ver "$id")" || ver=float
-  if [ "$(cat_get "$id" method)" = manual ] && ! cat_has_fn "$id" install; then
-    # Downloaded by the user: never a job (no keyboard there). Detected, or listed.
-    if _runner_check "$id"; then
-      if state_is_current "$id" "$ver"; then _runner_record "$id" current; else _runner_record "$id" installed; fi
-    else
-      _runner_record "$id" manual "" "$(cat_get "$id" hint)"
-    fi
-    return 0
-  fi
+  ver="$(run_app_ver "$id")" || ver=float
   if state_is_current "$id" "$ver" && _runner_check "$id"; then
     _runner_record "$id" current
     return 0
@@ -243,9 +227,10 @@ _runner_kill_job() {
   ui_kill_tree "$pid"
 }
 
-# _runner_sudo_start: ask for the sudo password once, here on the terminal, then keep
-# it fresh in the background until _runner_sudo_stop. rc 1 = password refused.
-_runner_sudo_start() {
+# run_sudo_hold: ask for the sudo password once, here on the terminal, then keep it fresh
+# in the background until run_sudo_release. Used by run_install and other long sudo jobs
+# (the Linux Mint update). rc 1 = password refused (said why).
+run_sudo_hold() {
   local secs="${XX_SUDO_REFRESH_SECS:-50}" parent="$$"
   _RUNNER_SUDO_PID=""
   if ! command -v sudo >/dev/null 2>&1; then
@@ -259,13 +244,13 @@ _runner_sudo_start() {
     printf "    Fix: run 'sudo -v' in a terminal to check that your password works, then retry.\n" >&2
     return 1
   fi
-  # Stops by itself if this shell dies; _runner_sudo_stop stops it normally.
+  # Stops by itself if this shell dies; run_sudo_release stops it normally.
   ( while sleep "$secs" && kill -0 "$parent" 2>/dev/null; do sudo -n -v || exit 0; done ) \
     < /dev/null > /dev/null 2>&1 3>&- &
   _RUNNER_SUDO_PID=$!
 }
 
-_runner_sudo_stop() {
+run_sudo_release() {
   local pid="$_RUNNER_SUDO_PID"
   [ -n "$pid" ] || return 0
   _RUNNER_SUDO_PID=""
@@ -273,11 +258,6 @@ _runner_sudo_stop() {
   # A killed refresher exits non-zero by design.
   wait "$pid" 2>/dev/null || log_info "Stopped the sudo refresher."
 }
-
-# run_sudo_hold / run_sudo_release: the same password-once keep-alive as run_install,
-# for other long sudo jobs (the Linux Mint update). rc 1 = password refused (said why).
-run_sudo_hold() { _runner_sudo_start; }
-run_sudo_release() { _runner_sudo_stop; }
 
 # _runner_collect_notes: keep the jobs' notes (once each) before the temp dir goes.
 _runner_collect_notes() {
@@ -293,7 +273,7 @@ _runner_collect_notes() {
 }
 
 _runner_cleanup() {
-  _runner_sudo_stop
+  run_sudo_release
   [ -z "$_RUNNER_DIR" ] || rm -rf "$_RUNNER_DIR"
   _RUNNER_DIR=""
 }
@@ -345,7 +325,7 @@ run_install() {
 
   _RUNNER_DIR="$(mktemp -d "${TMPDIR:-/tmp}/${XX_PREFIX}-run.XXXXXX")" \
     || { log_error "Could not create a temporary folder. Check free disk space and retry."; return 1; }
-  _runner_sudo_start || { _runner_cleanup; return 1; }
+  run_sudo_hold || { _runner_cleanup; return 1; }
   if [ -n "${XX_FAIL_FILE+x}" ]; then
     had_ff=1
     saved_ff="$XX_FAIL_FILE"
@@ -382,13 +362,13 @@ run_install() {
 }
 
 # run_summary: counts line, failures first, then installed, skipped, current, then
-# "Things to do next" (manual apps and the notes the jobs left).
+# "Things to do next" (the notes the jobs left).
 run_summary() {
-  local id kind line note hint bin
+  local id kind line note
   # Our own notes here are printed, not collected again.
   local XX_NOTES_FILE=""
-  local -a failed=() manual=()
-  local -A count=([installed]=0 [failed]=0 [skipped]=0 [current]=0 [manual]=0)
+  local -a failed=()
+  local -A count=([installed]=0 [failed]=0 [skipped]=0 [current]=0)
   for id in "${RUN_ORDER[@]:-}"; do
     [ -n "$id" ] || continue
     count[${RUN_STATUS[$id]}]=$((count[${RUN_STATUS[$id]}] + 1))
@@ -396,9 +376,6 @@ run_summary() {
   line="${count[installed]} installed · ${count[failed]} failed · ${count[current]} already current"
   if [ "${count[skipped]}" -gt 0 ]; then
     line="$line · ${count[skipped]} skipped"
-  fi
-  if [ "${count[manual]}" -gt 0 ]; then
-    line="$line · ${count[manual]} to do by hand"
   fi
   printf '\n%s\n\n' "$line"
 
@@ -430,19 +407,8 @@ run_summary() {
   if [ "${#failed[@]}" -ge 2 ]; then
     printf '\nRetry all failed: %s setup --only %s\n' "$XX_PREFIX" "$(IFS=,; printf '%s' "${failed[*]}")"
   fi
-  for id in "${RUN_ORDER[@]:-}"; do
-    [ -n "$id" ] || continue
-    [ "${RUN_STATUS[$id]:-}" != manual ] || manual+=("$id")
-  done
-  if [ "${#manual[@]}" -gt 0 ] || [ -n "${_RUNNER_NOTES[*]:-}" ]; then
+  if [ -n "${_RUNNER_NOTES[*]:-}" ]; then
     printf '\nThings to do next:\n'
-    for id in "${manual[@]:-}"; do
-      [ -n "$id" ] || continue
-      hint="${RUN_DETAIL[$id]:-}"
-      ui_note "$(_runner_name "$id"): ${hint:-install it by hand (see its project page).}"
-      bin="$(cat_get "$id" bin 2>/dev/null)" || bin=""
-      [ -z "$bin" ] || printf '    When that is done, run: %s setup --only %s\n' "$XX_PREFIX" "$id"
-    done
     for note in "${_RUNNER_NOTES[@]:-}"; do
       [ -z "$note" ] || ui_note "$note"
     done

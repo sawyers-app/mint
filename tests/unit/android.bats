@@ -441,13 +441,12 @@ snapshot() { run -0 android --step snapshot; }
   [ ! -s "$ST/removed.tsv" ]
 }
 
-@test "restore: an older record made by uninstalling is undone with install-existing" {
+@test "restore <pkg>: an app that is not on the phone (and not recorded) comes back with install-existing" {
   moto_phone
   ready
   grep -vx com.huub.tiger "$P/packages" > "$P/p2"; mv "$P/p2" "$P/packages"
   printf 'com.huub.tiger\n' > "$P/removed"
-  printf 'com.huub.tiger\tAmRRON list\t0\t1\n' > "$ST/removed.tsv"
-  run -0 android --restore --all
+  run -0 android --restore com.huub.tiger
   grep -q 'cmd package install-existing --user 0 com.huub.tiger' "$STUB_LOG"
   grep -qx com.huub.tiger "$P/packages"
 }
@@ -1284,15 +1283,6 @@ local_plugin() {
   grep -qx com.huub.tiger "$ST/keep.txt"
   run -0 android --step debloat --dry-run
   run -1 inplan com.huub.tiger
-}
-
-@test "final M3: a leftover uninstall row in inflight.tsv stays restorable when the package is gone" {
-  moto_phone
-  ready
-  grep -vx com.huub.tiger "$P/packages" > "$P/p2"; mv "$P/p2" "$P/packages"
-  printf 'com.huub.tiger\tAmRRON list\t0\t1\tuninstall\n' > "$ST/inflight.tsv"
-  run -0 android --step debloat < <(printf 'y\n')
-  grep -q $'^com.huub.tiger\t' "$ST/removed.tsv"
 }
 
 @test "final M4: the disable-only steps never say 'remove' about the phone's apps" {

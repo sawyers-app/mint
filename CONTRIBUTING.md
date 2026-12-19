@@ -62,15 +62,12 @@ of `apps.sh`.
 | `core` | `yes` = always installed, never optional (Conky, gum). |
 | `note` | Extra advice shown beside the app. |
 | `key_url`, `key_fpr`, `sources` | `apt-repo` only: the signing key's address, its full 40-character fingerprint, and the `.sources` text (use `\n` for line breaks). |
-| `hint` | `manual` only: what to tell the user to download. |
 | `menu` | Which AmRRON menu category the app goes in, when it should not follow `cat`: `digital winlink packet rig sdr mesh programming propagation maps comms email security utilities`. The app's menu entry is found by `<id>.desktop`, the Flatpak id, the `bin`, the deb's own files, or (jpackage `.deb`s like PFTE) `<pkg>-*.desktop`. |
 
 Methods: `apt` (Mint's own package list), `deb`, `appimage`, `tarball` (ready-made
 `.tar.gz`), `source` (source `.tar.gz` built here), `pipx` (PyPI, in its own folder),
 `apt-repo` (the author's apt repository, key pinned), `flatpak` (Flathub, `--user`),
-`script` (a setup script downloaded and **hash-checked, never piped to a shell**),
-`manual` (a file the user downloads), `bookmark` (a browser bookmark), `config` (no
-generic install: an override does the work).
+`bookmark` (a browser bookmark), `config` (no generic install: an override does the work).
 
 **Overrides.** When a program needs special steps, define `<id>::install`,
 `<id>::check` (return 0 when installed), `<id>::remove` and optionally
@@ -177,8 +174,7 @@ a venv under `~/.local/share/amrron/venvs/<id>`.
 ## Never re-host
 
 Do **not** host, mirror, or commit any of these, ever. The installer links to the
-author and has the user download the file themselves (`manual` method, or the
-`amrron vara` prompt):
+author and has the user download the file themselves (the `amrron vara` prompt):
 
 - VARA HF / VARA FM (and the VB6 runtime that goes with it)
 - Winlink Express

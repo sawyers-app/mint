@@ -31,5 +31,5 @@ cmd_main() {
   backup_restore "$file" "$yes" || return $?
   # Re-apply identity, radio and the stored Winlink password to the installed apps, so the
   # restored settings and Pat's password (blanked in a backup made without secrets) agree.
-  if declare -F template_render_all >/dev/null; then template_render_all || return 1; fi
+  template_render_all || return 1
 }

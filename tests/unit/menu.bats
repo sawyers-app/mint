@@ -79,14 +79,6 @@ _block() { tr -d '\n' < "$MENU" | grep -o "<Menu>[[:space:]]*<Name>$1</Name>.*" 
   [ ! -e "$DIRS/amrron-winlink.directory" ]
 }
 
-@test "refresh: the parent folder an earlier version wrote (amrron.directory) is removed" {
-  installed_with_entries
-  mkdir -p "$DIRS"
-  printf '[Desktop Entry]\nType=Directory\nName=AmRRON\n' > "$DIRS/amrron.directory"
-  menu_refresh
-  [ ! -e "$DIRS/amrron.directory" ]
-}
-
 @test "refresh: every menu entry an apt/deb app's packages ship is listed (gps: xgps and xgpsspeed)" {
   export DPKG_STUB_LIST_DIR="$BATS_TEST_TMPDIR/lists"
   mkdir -p "$DPKG_STUB_LIST_DIR"

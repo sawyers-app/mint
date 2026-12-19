@@ -112,7 +112,7 @@ _update_stale_ids() {
     [ "$status" = ok ] || continue
     # VARA is set up by `amrron vara` from your own zip, not from the catalog.
     case "$id" in vara-hf|vara-fm) continue ;; esac
-    if ! want="$(_runner_ver "$id" 2>/dev/null)"; then
+    if ! want="$(run_app_ver "$id" 2>/dev/null)"; then
       ui_note "Skipped $id: it is no longer in the catalog." >&2
       continue
     fi

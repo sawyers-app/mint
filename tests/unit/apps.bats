@@ -558,7 +558,7 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
 
 @test "the Task 12 apps with their own install step also define a check and a remove" {
   local id
-  for id in protonmail veracrypt wireshark opensnitch fail2ban wine; do
+  for id in protonmail wine; do
     cat_has_fn "$id" install
     cat_has_fn "$id" check
     cat_has_fn "$id" remove
