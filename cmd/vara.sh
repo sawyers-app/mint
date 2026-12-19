@@ -67,7 +67,7 @@ U
 }
 
 vara_prefix() { printf '%s/wine/vara\n' "$XX_DATA_DIR"; }
-vara_launcher() { printf '%s/bin/%s-vara-%s\n' "$XX_DATA_DIR" "$XX_PREFIX" "$1"; }
+vara_launcher() { _vara_tool_launcher "vara-$1"; }
 # _vara_cur_prefix: the prefix this run works in (the main one unless --keep-version).
 _vara_cur_prefix() { if [ -n "$_VARA_PFX" ]; then printf '%s\n' "$_VARA_PFX"; else vara_prefix; fi; }
 # _vara_tool_launcher / _vara_tool_desktop <name>: launcher and menu entry for <name>
@@ -101,10 +101,10 @@ _vara_skip() {
   return 0
 }
 
-# _vara_fail <flavor> <class> <message>: record the failure, say what to do, return 1.
+# _vara_fail <flavor> <class> [message]: record the failure, say what to do, return 1.
 _vara_fail() {
   _vara_record "$1" float "failed:$2" || log_warn "Could not save the failure in the state file."
-  log_error "$3"
+  [ -z "${3:-}" ] || log_error "$3"
   return 1
 }
 
@@ -146,15 +146,22 @@ _vara_ver_from_name() {
   fi
 }
 
+# _vara_inames <pattern>...: set _VARA_INAMES to find's "-iname a -o -iname b ..." for them.
+_vara_inames() {
+  local p
+  _VARA_INAMES=()
+  for p in "$@"; do
+    [ ${#_VARA_INAMES[@]} -eq 0 ] || _VARA_INAMES+=(-o)
+    _VARA_INAMES+=(-iname "$p")
+  done
+}
+
 # _vara_find_named <iname-pattern>...: newest file in ~/Downloads matching any pattern.
 _vara_find_named() {
-  local out args=() p
+  local out
   [ -d "$HOME/Downloads" ] || return 1
-  for p in "$@"; do
-    [ ${#args[@]} -eq 0 ] || args+=(-o)
-    args+=(-iname "$p")
-  done
-  out="$(find "$HOME/Downloads" -maxdepth 1 -type f \( "${args[@]}" \) | sort -V | tail -n 1)" || return 1
+  _vara_inames "$@"
+  out="$(find "$HOME/Downloads" -maxdepth 1 -type f \( "${_VARA_INAMES[@]}" \) | sort -V | tail -n 1)" || return 1
   [ -n "$out" ] || return 1
   printf '%s\n' "$out"
 }
@@ -345,7 +352,7 @@ _vara_unpack_setup() {
 # marker _vara_run_setup touches; installers keep the files' original modify times,
 # so ctime is the honest clock). An old copy from an earlier install does not count.
 _vara_find_exe() {
-  local p args=() n out fresh=()
+  local p out fresh=()
   if [ "${1:-}" = --fresh ]; then
     shift
     [ -n "$_VARA_MARK" ] && [ -f "$_VARA_MARK" ] || return 1
@@ -353,11 +360,8 @@ _vara_find_exe() {
   fi
   p="$(_vara_cur_prefix)/drive_c"
   [ -d "$p" ] || return 1
-  for n in "$@"; do
-    [ ${#args[@]} -eq 0 ] || args+=(-o)
-    args+=(-iname "$n")
-  done
-  out="$(find "$p" -maxdepth 4 -path "$p/windows" -prune -o -type f \( "${args[@]}" \) "${fresh[@]}" -print | sort | sed -n 1p)" || return 1
+  _vara_inames "$@"
+  out="$(find "$p" -maxdepth 4 -path "$p/windows" -prune -o -type f \( "${_VARA_INAMES[@]}" \) "${fresh[@]}" -print | sort | sed -n 1p)" || return 1
   [ -n "$out" ] || return 1
   printf '%s\n' "$out"
 }
@@ -585,14 +589,19 @@ _vara_choose_target() {
 # from the installer the user downloaded, into the main VARA prefix.
 _vara_extra() {
   local what="$1" file="$2" given="$3" label page opt pats inner name comment setup="" work="" rc=0 exe crc=0
+  local done_fn quiet exes missing
   if [ "$what" = varac ]; then
     label="VarAC"; page="$VARAC_OFFICIAL_PAGE"; opt="--varac"
     pats=("VarAC*.exe" "VarAC*.zip"); inner="VarAC*.exe"; name=varac
     comment="VarAC keyboard chat over VARA"
+    # VarAC's installer is NSIS: /S is its quiet switch.
+    done_fn=_vara_done_varac; quiet=(/S); exes=(VarAC.exe); missing="VarAC.exe"
   else
     label="Winlink Express"; page="$WLE_OFFICIAL_PAGE"; opt="--winlink-express"
     pats=("*Winlink*Express*.zip" "*Winlink*Express*.exe"); inner="*Winlink*Express*.exe"; name=winlink-express
     comment="Winlink Express mail over VARA, ARDOP or packet"
+    done_fn=_vara_done_wle; quiet=(/VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/LOG=C:\\$WLE_SETUP_LOG")
+    exes=("RMS Express.exe" "Winlink Express.exe"); missing="Winlink Express"
   fi
   ui_header "$label setup"
   ui_note "$label is free Windows software, but it is not ours to share, so you download it yourself."
@@ -621,15 +630,11 @@ _vara_extra() {
     setup="$file"
   fi
   if [ "$rc" = 0 ]; then
-    if [ "$what" = varac ]; then
-      # VarAC's installer is NSIS: /S is its quiet switch.
-      _vara_run_setup "$label" "Click through it and keep the default folder. Close it when it says it is done." \
-        "$setup" _vara_done_varac -- /S || crc=$?
-    else
+    if [ "$what" = wle ]; then
       rm -f "$(_vara_cur_prefix)/drive_c/$WLE_SETUP_LOG" || log_warn "Could not clear the old Winlink Express setup log."
-      _vara_run_setup "$label" "Click through it and keep the default folder. Close it when it says it is done." \
-        "$setup" _vara_done_wle -- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/LOG=C:\\$WLE_SETUP_LOG" || crc=$?
     fi
+    _vara_run_setup "$label" "Click through it and keep the default folder. Close it when it says it is done." \
+      "$setup" "$done_fn" -- "${quiet[@]}" || crc=$?
   fi
   if [ -n "$work" ]; then
     rm -rf "$work" || log_warn "Could not remove the temporary folder $work. You can delete it."
@@ -642,11 +647,7 @@ _vara_extra() {
     log_error "$label did not finish installing. Run '$retry' to try again; details: ${XX_PREFIX} log (Winlink Express also writes C:\\$WLE_SETUP_LOG in the Wine folder)."
     return 1
   fi
-  if [ "$what" = varac ]; then
-    exe="$(_vara_find_exe VarAC.exe)" || { log_error "VarAC.exe was not found after the install. Run '$retry' to try again."; return 1; }
-  else
-    exe="$(_vara_find_exe "RMS Express.exe" "Winlink Express.exe")" || { log_error "Winlink Express was not found after the install. Run '$retry' to try again."; return 1; }
-  fi
+  exe="$(_vara_find_exe "${exes[@]}")" || { log_error "$missing was not found after the install. Run '$retry' to try again."; return 1; }
   if ! _vara_write_entry "$name" "$label" "$comment" "$exe"; then
     log_error "Could not write the $label launcher under $XX_DATA_DIR/bin and ~/.local/share/applications. Check free space and permissions, then run: $retry"
     return 1
@@ -744,7 +745,7 @@ cmd_main() {
   retry="${XX_PREFIX} vara --${flavor}$([ "$keep" = 0 ] || printf ' --keep-version') --zip \"$zip\""
   _vara_check_zip "$zip" "$label zip" "$VARA_OFFICIAL_PAGE" "$retry" || rc=$?
   if [ "$rc" = 3 ]; then
-    _vara_record "$flavor" float failed:dependency || log_warn "Could not save the failure in the state file."
+    _vara_fail "$flavor" dependency
     return 1
   fi
   [ "$rc" = 0 ] || return 1
@@ -762,7 +763,7 @@ cmd_main() {
   fi
 
   # 2. Tools, prefix, VB6 runtime, sound, Windows 7, pdh.dll and the common controls.
-  _vara_prepare "$retry" || { _vara_record "$flavor" float "failed:$_VARA_FAIL_CLASS" || log_warn "Could not save the failure in the state file."; return 1; }
+  _vara_prepare "$retry" || { _vara_fail "$flavor" "$_VARA_FAIL_CLASS"; return 1; }
 
   # 3. Unpack, install.
   work="$(mktemp -d "$XX_CACHE_DIR/vara-unzip.XXXXXX")" \
