@@ -69,7 +69,7 @@ latest_github() {
     fi
     return 1
   fi
-  tag="$(printf '%s\n' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+  tag="$(printf '%s\n' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n 1p)"
   [ -n "$tag" ] || return 1
   case "$tag" in "$PRE"*"$SUF") ;; *) printf '%s\n' "the repository's latest release is tagged '$tag', which is not '${PRE}{ver}${SUF}' (it may be a different product): bump by hand."; return 3 ;; esac
   tag="${tag#"$PRE"}"; tag="${tag%"$SUF"}"
@@ -129,7 +129,7 @@ rewrite_row() {
 
 # bump_one <id>: return 0 fine (updated, current or skipped), 1 problem.
 bump_one() {
-  local id="$1" cur tmpl newv url sha oldsha tmpfile rc=0 fns mode
+  local id="$1" cur tmpl newv url sha oldsha tmpfile rc=0 fns mode others
   cat_load "$DEV_CATALOG" || return 1
   if ! _cat_exists "$id"; then
     printf "Error: there is no app '%s' in %s. Check the spelling.\n" "$id" "$DEV_CATALOG" >&2
@@ -212,9 +212,10 @@ bump_one() {
   if [ -n "$fns" ]; then
     printf '  Note: %s has an override section in apps.sh. If it pins other files (a signature, a second package), check them for the new version.\n' "$id"
   fi
-  if grep -nF -- "$cur" "$DEV_CATALOG" | grep -v "^[0-9]*:#" | head -n 5 | grep -q .; then
+  others="$(grep -nF -- "$cur" "$DEV_CATALOG" | grep -v "^[0-9]*:#" || test $? -eq 1)"
+  if [ -n "$others" ]; then
     printf '  Note: the old version %s also appears elsewhere in apps.sh (build lines, other apps); check these:\n' "$cur"
-    grep -nF -- "$cur" "$DEV_CATALOG" | grep -v "^[0-9]*:#" | head -n 5 | cut -c1-140 | sed 's/^/    /'
+    printf '%s\n' "$others" | sed -n 1,5p | cut -c1-140 | sed 's/^/    /'
   fi
   printf '  Next: run tests/run.sh unit, then tests/run.sh smoke %s\n' "$id"
 }

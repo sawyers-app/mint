@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Lint: ShellCheck on shell files, then forbid "|| true" without "# allow-fail:".
+# Lint: ShellCheck on shell files, then forbid "|| true" without "# allow-fail:" and pipes into
+# readers that stop early (grep -q/-m/-l, head, sed q, read, awk exit) without "# allow-pipe:".
 # Usage: dev/lint [file...]   (no args: lib/ apps.sh bin/ cmd/ dev/ config/ addons/ install.sh;
 # tests/ and addons/*/tests/ exempt)
 set -Eeuo pipefail
@@ -9,7 +10,7 @@ cd "$root"
 
 is_shell() {
   case "$1" in *.sh|*.bash) return 0 ;; esac
-  head -n1 "$1" 2>/dev/null | grep -Eq '^#!.*(bash|/sh|env sh)'
+  awk 'NR == 1 { f = /^#!.*(bash|\/sh|env sh)/; exit } END { exit !f }' "$1" 2>/dev/null
 }
 
 files=()
@@ -39,6 +40,193 @@ shellcheck -x "${files[@]}" || rc=1
 bad="$(grep -nE '\|\|[[:space:]]*true([^[:alnum:]_]|$)' "${files[@]}" | grep -v '# allow-fail:' || test $? -eq 1)"
 if [[ -n $bad ]]; then
   echo "lint: '|| true' swallows errors; add '# allow-fail: <reason>' or handle the error:" >&2
+  echo "$bad" >&2
+  rc=1
+fi
+
+# allow-pipe marker rule: everything runs under pipefail, so a reader that stops early
+# (grep -q/-m/-l, head, sed q, read, awk with exit) can kill the writer with SIGPIPE and
+# fail the whole pipeline (141) even when it matched. Use has_line/has_line_prefix
+# (lib/core.sh), grep the file, sed -n 1p, or an awk that reads all input.
+# "# allow-pipe: <reason>" marks a checked exception; it covers the pipes on its own line
+# (the line with the "|" or the line the reader starts on), nothing else.
+# Lines ending in "\", "|" or "&&" are joined with the next (at most 50), and a piped awk
+# program is read up to its closing quote (at most 50 lines, else "unterminated").
+# The reader's words are split like the shell does (quotes, backslashes), so options
+# such as awk -F'\t' / -v k='a' are skipped before the program, and a sed script is
+# parsed into commands (an s/// is skipped whole) before looking for q/Q.
+bad="$(awk -v q="'" '
+  # tok <text> <W>: the shell words of one command, up to an unquoted | ; & ) < > newline or
+  # comment. TOK_OPEN = 1 when a quote is still open at the end of the text.
+  function tok(s, W,   i, L, c, n, w, inw, qs) {
+    n = 0; w = ""; inw = 0; qs = ""; TOK_OPEN = 0; L = length(s)
+    for (i = 1; i <= L; i++) {
+      c = substr(s, i, 1)
+      if (qs == q) { if (c == q) qs = ""; else w = w c; continue }
+      if (qs == "\"") {
+        if (c == "\\" && i < L) { i++; w = w substr(s, i, 1); continue }
+        if (c == "\"") qs = ""; else w = w c
+        continue
+      }
+      if (c == q || c == "\"") { qs = c; inw = 1; continue }
+      if (c == "\\") {
+        if (substr(s, i + 1, 1) == "\n") { i++; c = " " }
+        else { i++; w = w substr(s, i, 1); inw = 1; continue }
+      }
+      if (c == "\n" || c ~ /[|;&)<>]/ || (c == "#" && !inw)) break
+      if (c ~ /[[:space:]]/) { if (inw) { W[++n] = w; w = ""; inw = 0 }; continue }
+      w = w c; inw = 1
+    }
+    if (qs != "") TOK_OPEN = 1
+    if (inw) W[++n] = w
+    return n
+  }
+  # strip_end: s without its END { ... } blocks (braces counted, so nested ones are fine)
+  function strip_end(s,   out, j, d, c) {
+    out = ""
+    while (match(s, /END[[:space:]]*[{]/)) {
+      out = out substr(s, 1, RSTART - 1)
+      j = RSTART + RLENGTH; d = 1
+      while (j <= length(s) && d > 0) {
+        c = substr(s, j, 1)
+        if (c == "{") d++
+        else if (c == "}") d--
+        j++
+      }
+      s = substr(s, j)
+    }
+    return out s
+  }
+  # sed_quits <script>: 1 when a command of the sed script is q or Q (addresses skipped,
+  # s/// and y/// skipped whole, so "s/ q/x/" is not a quit).
+  function sed_quits(sc,   i, L, c, d, k, r) {
+    i = 1; L = length(sc)
+    while (i <= L) {
+      c = substr(sc, i, 1)
+      if (c ~ /[;{}!\n[:space:]]/) { i++; continue }
+      r = substr(sc, i)
+      if (match(r, /^([0-9]+|[$]|\/([^\/\\]|\\.)*\/)(,([0-9]+|[$]|\/([^\/\\]|\\.)*\/))?/)) { i += RLENGTH; continue }
+      if (c == "q" || c == "Q") return 1
+      if (c == "s" || c == "y") {
+        d = substr(sc, i + 1, 1); i += 2
+        for (k = 0; i <= L && k < 2; i++) {
+          if (substr(sc, i, 1) == "\\") { i++; continue }
+          if (substr(sc, i, 1) == d) k++
+        }
+      } else if (c ~ /[aic]/) {
+        while (i <= L && substr(sc, i, 1) != "\n") i++
+      }
+      while (i <= L && substr(sc, i, 1) !~ /[;}\n]/) i++
+    }
+    return 0
+  }
+  # reader <text after the pipe>: 1 when that reader can stop before the end of its input,
+  # 2 when it is an awk whose program is not closed yet, else 0.
+  function reader(r,   W, n, k, w, prog, sc, nsc, opt) {
+    sub(/^[[:space:]]+/, "", r)
+    while (match(r, /^(sudo|command|builtin|env|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)[[:space:]]+/)) r = substr(r, RLENGTH + 1)
+    n = tok(r, W)
+    if (n == 0) return 0
+    w = W[1]
+    if (w == "read") return 1
+    if (w ~ /^[efz]?grep$/) {
+      opt = 1
+      for (k = 2; k <= n; k++) {
+        if (!opt || W[k] !~ /^-/) continue
+        if (W[k] == "--") { opt = 0; continue }
+        if (W[k] ~ /^--(quiet|silent|max-count|files-with)/) return 1
+        if (W[k] ~ /^-[^-]/ && W[k] ~ /^-[A-Za-z]*[qmlL]/) return 1
+        if (W[k] ~ /^-[A-Za-z]*[efABCdD]$/) k++   # the option takes the next word
+      }
+      return 0
+    }
+    if (w == "head") {
+      if ((W[2] == "-n" || W[2] == "-c") && W[3] ~ /^-[0-9]/) return 0
+      if (W[2] ~ /^-[nc]-[0-9]/ || W[2] ~ /^--(lines|bytes)=-/) return 0
+      return 1
+    }
+    if (w == "sed") {
+      nsc = 0; sc = ""
+      for (k = 2; k <= n; k++) {
+        if (W[k] == "-e" || W[k] == "--expression") { nsc++; sc = sc "\n" W[++k]; continue }
+        if (W[k] ~ /^--expression=/) { nsc++; sc = sc "\n" substr(W[k], 14); continue }
+        if (W[k] == "-f" || W[k] ~ /^--file/) return 1   # script in a file: cannot be checked
+        if (W[k] == "-l") { k++; continue }
+        if (W[k] ~ /^-/) continue
+        if (nsc == 0) { nsc = 1; sc = W[k] }
+        break
+      }
+      return sed_quits(sc)
+    }
+    if (w ~ /^[gm]?awk$/) {
+      prog = ""
+      for (k = 2; k <= n; k++) {
+        if (W[k] == "--") { k++; break }
+        if (W[k] == "-f" || W[k] ~ /^--file/) return 1   # program in a file: cannot be checked
+        if (W[k] == "-F" || W[k] == "-v") { k++; continue }
+        if (W[k] ~ /^-/) continue
+        break
+      }
+      if (k > n) return TOK_OPEN ? 2 : 0
+      if (TOK_OPEN && k == n) return 2
+      prog = W[k]
+      return strip_end(prog) ~ /(^|[^[:alnum:]_])exit([^[:alnum:]_]|$)/
+    }
+    return 0
+  }
+  # lineof <offset>: the line number in buf of a character offset
+  function lineof(off,   t) { t = substr(buf, 1, off); return gsub(/\n/, "\n", t) + 1 }
+  # scan: report every early reader in buf; SCAN_OPEN = 1 (nothing reported) when a piped
+  # awk program is still open.
+  function scan(report,   rest, base, pos, after, r, rs, pl, rl, nl, Lines) {
+    SCAN_OPEN = 0
+    nl = split(buf, Lines, "\n")
+    rest = buf; base = 0
+    while (match(rest, /(^|[^|])[|]([^|]|$)/)) {
+      pos = (substr(rest, RSTART, 1) == "|") ? RSTART : RSTART + 1
+      after = substr(rest, pos + 1)
+      if (substr(after, 1, 1) == "&") after = substr(after, 2)
+      r = reader(after)
+      if (r == 2) { SCAN_OPEN = 1; if (report) OPENLINE = lineof(base + pos); return }
+      if (r == 1 && report) {
+        pl = lineof(base + pos)
+        rs = after; sub(/^[[:space:]]+/, "", rs)
+        rl = lineof(base + pos + length(after) - length(rs) + 1)
+        if (Lines[pl] !~ /# allow-pipe:/ && Lines[rl] !~ /# allow-pipe:/)
+          print file ":" (start + pl - 1) ":" Lines[pl]
+      }
+      base += pos; rest = substr(rest, pos + 1)
+    }
+  }
+  function flush(   Lines) {
+    if (buf != "") {
+      scan(1)
+      if (SCAN_OPEN) {
+        split(buf, Lines, "\n")
+        if (Lines[OPENLINE] !~ /# allow-pipe:/)
+          print file ":" (start + OPENLINE - 1) ":" Lines[OPENLINE] "  (unterminated awk program: cannot be checked)"
+      }
+    }
+    buf = ""; n = 0
+  }
+  FNR == 1 { flush() }
+  {
+    if (buf == "") {
+      if ($0 ~ /^[[:space:]]*#/) next
+      file = FILENAME; start = FNR
+    }
+    buf = buf (buf == "" ? "" : "\n") $0
+    n++
+    if (n < 50) {
+      if ($0 ~ /(\\|[|]|&&)[[:space:]]*$/) next
+      scan(0)
+      if (SCAN_OPEN) next
+    }
+    flush()
+  }
+  END { flush() }' "${files[@]}")"
+if [[ -n $bad ]]; then
+  echo "lint: a pipe into a reader that can stop early (grep -q/-m/-l, head, sed q, read, awk exit) fails under pipefail when the writer gets SIGPIPE; use has_line/has_line_prefix or read all input, or add '# allow-pipe: <reason>':" >&2
   echo "$bad" >&2
   rc=1
 fi

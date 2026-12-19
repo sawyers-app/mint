@@ -452,6 +452,16 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
   [ -z "$missing" ] || { echo "missing:$missing"; false; }
 }
 
+@test "apps whose settings or commands need jq depend on it (stock Linux Mint 22 has no jq)" {
+  # pat: its config.json is merged with jq, and 'amrron pat' edits it with jq.
+  # gps: 'amrron grid --gps' reads gpsd's JSON with jq.
+  local id
+  for id in pat gps; do
+    [[ " $(cat_get "$id" deps) " == *" jq "* ]] || { echo "$id does not depend on jq"; false; }
+  done
+  [ "$(cat_get jq method)" = apt ]
+}
+
 @test "core apps are exactly conky and gum" {
   [ "$(cat_ids_where core yes | tr '\n' ' ')" = "conky gum " ]
 }

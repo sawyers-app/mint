@@ -24,6 +24,9 @@ REPO_ROOT="$root"
 source "$root/tests/libs.bash"
 load_libs
 
+# Start from what a stock Linux Mint has: take away the test-only tools (jq, git, ...).
+bash "$root/tests/integration/mint-baseline.sh"
+
 # The test image is a minimal Mint without a desktop. Some .deb post-install scripts
 # (xdg-desktop-menu) need the menu folders a real Mint desktop always has.
 sudo mkdir -p /etc/xdg/menus/applications-merged /usr/share/desktop-directories

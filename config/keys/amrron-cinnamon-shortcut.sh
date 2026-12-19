@@ -187,7 +187,7 @@ cmd_find_command() {
     [ "$n" != "$not" ] || continue
     c="$(gv_unstr "$(gsettings get "$(slot "$item")" command)")"
     case "$c" in *"$text"*) ;; *) continue ;; esac
-    b="$(strv_items "$(gsettings get "$(slot "$item")" binding)" | head -n 1)"
+    b="$(strv_items "$(gsettings get "$(slot "$item")" binding)" | sed -n 1p)"
     printf '%s\t%s\n' "$n" "$b"
     return 0
   done < <(strv_items "$(list_get)")

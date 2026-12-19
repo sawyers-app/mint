@@ -283,7 +283,7 @@ app freedv \
 
 # source: https://github.com/la5nta/pat/releases/tag/v1.1.0
 app pat \
-  name="Pat" cat=winlink platform=winlink easy=yes \
+  name="Pat" cat=winlink platform=winlink easy=yes deps="jq" \
   method=deb ver=1.1.0 pkg=pat bin=pat \
   url="https://github.com/la5nta/pat/releases/download/v{ver}/pat_{ver}_linux_amd64.deb" \
   sha256=9333aca06e66d42fdf21de48622e14f431e12602c5c69273658a2ee29a6ea9f3 \
@@ -468,7 +468,7 @@ app meshchatx \
 
 # source: https://gpsd.io/
 app gps \
-  name="GPS tools" cat=utilities platform=none easy=yes \
+  name="GPS tools" cat=utilities platform=none easy=yes deps="jq" \
   method=apt pkg="gpsd gpsd-clients gpsd-tools chrony" bin=gpsd \
   desc="GPS daemon, viewers, u-blox tools and accurate time-keeping from a GPS receiver." \
   menu=maps \
@@ -1457,7 +1457,7 @@ ragtime::install() {
     method_fail unknown "Could not unpack Ragtime. Delete $_M_FILE and retry."
     return 1
   fi
-  img="$(find "$tmp" -maxdepth 3 -type f -iname '*.AppImage' | head -n 1)"
+  img="$(find "$tmp" -maxdepth 3 -type f -iname '*.AppImage' | sed -n 1p)"
   if [ -z "$img" ]; then
     rm -rf "$tmp"
     method_fail dependency "The Ragtime download did not contain an AppImage. Report this."
@@ -1936,7 +1936,7 @@ protonmail::install() {
     method_fail download "Proton's version list did not have a stable .deb with a checksum, so Proton Mail was not installed. Try again later, or download it from https://proton.me/mail/download."
     return 1
   fi
-  if [ "$(printf '%s\n%s\n' "$_PROTON_MIN_VER" "$ver" | sort -V | head -n 1)" != "$_PROTON_MIN_VER" ]; then
+  if [ "$(printf '%s\n%s\n' "$_PROTON_MIN_VER" "$ver" | sort -V | sed -n 1p)" != "$_PROTON_MIN_VER" ]; then
     method_fail checksum "Proton's version list offers Proton Mail $ver, which is older than $_PROTON_MIN_VER, the oldest version we tested. It was not installed. Try again later and report this if it repeats."
     return 1
   fi
@@ -2386,14 +2386,14 @@ _amrron_keys_pgpony() {
     || { method_fail dependency "PGPony could not list its keys. $(_amrron_keys_pgpony_fix)"; return 1; }
   for e in "${_AMRRON_KEYS[@]}"; do
     fpr="${e##* }"
-    printf '%s\n' "$have" | grep -qxF "$fpr" && continue
+    grep -qxF "$fpr" <<< "$have" && continue
     run_logged "$bin" import "$(_amrron_key_file "$e")" \
       || { method_fail dependency "PGPony did not accept the AmRRON key $fpr. $(_amrron_keys_pgpony_fix)"; return 1; }
   done
   have="$(_amrron_keys_pgpony_list)" \
     || { method_fail dependency "PGPony could not list its keys. $(_amrron_keys_pgpony_fix)"; return 1; }
   for e in "${_AMRRON_KEYS[@]}"; do
-    printf '%s\n' "$have" | grep -qxF "${e##* }" \
+    grep -qxF "${e##* }" <<< "$have" \
       || { method_fail checksum "The AmRRON key ${e##* } is not in PGPony after the import. $(_amrron_keys_pgpony_fix)"; return 1; }
   done
 }
@@ -2421,7 +2421,7 @@ amrron-keys::check() {
   [ -x "$(_amrron_pgpony_bin)" ] || return 0
   have="$(_amrron_keys_pgpony_list)" || return 1
   for e in "${_AMRRON_KEYS[@]}"; do
-    printf '%s\n' "$have" | grep -qxF "${e##* }" || return 1
+    grep -qxF "${e##* }" <<< "$have" || return 1
   done
 }
 
@@ -2433,7 +2433,7 @@ amrron-keys::doctor() {
   day=86400
   for e in "${_AMRRON_KEYS[@]}"; do
     file="$(_amrron_key_file "$e")"
-    exp="$(gpg --show-keys --with-colons "$file" 2>/dev/null | awk -F: '$1 == "pub" { print $7; exit }')" || continue
+    exp="$(gpg --show-keys --with-colons "$file" 2>/dev/null | awk -F: '$1 == "pub" && !f { print $7; f = 1 }')" || continue
     case "$exp" in ''|*[!0-9]*) continue ;; esac
     d="$(date -u -d "@$exp" +%Y-%m-%d)"
     if [ "$exp" -le "$now" ]; then

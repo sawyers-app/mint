@@ -1,9 +1,12 @@
 #!/bin/bash
-# pipx stub: logs argv. `list --short` prints $PIPX_STUB_LIST ("name ver" lines, \n escapes).
+# pipx stub: logs argv. `list --short` prints $PIPX_STUB_LIST ("name ver" lines, \n escapes),
+# or the file $PIPX_STUB_LIST_FILE (for a list bigger than an environment variable can hold).
 # `install` prints $PIPX_STUB_OUT and exits $PIPX_STUB_INSTALL_RC (default 0).
 printf 'pipx %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 case "$1" in
-  list) [ -z "${PIPX_STUB_LIST:-}" ] || printf '%b\n' "$PIPX_STUB_LIST" ;;
+  list)
+    if [ -n "${PIPX_STUB_LIST_FILE:-}" ]; then cat "$PIPX_STUB_LIST_FILE"
+    elif [ -n "${PIPX_STUB_LIST:-}" ]; then printf '%b\n' "$PIPX_STUB_LIST"; fi ;;
   install)
     [ -z "${PIPX_STUB_OUT:-}" ] || printf '%s\n' "$PIPX_STUB_OUT" >&2
     exit "${PIPX_STUB_INSTALL_RC:-0}" ;;

@@ -320,7 +320,7 @@ _ots_config() {
     _ots_yml_set OTS_RABBITMQ_USERNAME ots || return 1
     _ots_yml_set OTS_RABBITMQ_PASSWORD "$_OTS_RMQ_PW" || return 1
   fi
-  _OTS_PW="$(sed -n 's#^SQLALCHEMY_DATABASE_URI: postgresql+psycopg://ots:\([A-Za-z0-9]*\)@127\.0\.0\.1/ots$#\1#p' "$cfg" | head -n 1)"
+  _OTS_PW="$(sed -n 's#^SQLALCHEMY_DATABASE_URI: postgresql+psycopg://ots:\([A-Za-z0-9]*\)@127\.0\.0\.1/ots$#\1#p' "$cfg" | sed -n 1p)"
   [ -n "$_OTS_PW" ] || { method_fail unsupported "$cfg no longer points at the local 'ots' database this installer sets up. Put back the line 'SQLALCHEMY_DATABASE_URI: postgresql+psycopg://ots:<password>@127.0.0.1/ots' (letters and digits only), then retry."; return 1; }
 }
 
@@ -472,21 +472,21 @@ _ots_webui() {
 # stdin so it is never on a command line or in the log), then RabbitMQ's built-in 'guest' login
 # is deleted. Removing OpenTAK Server deletes 'ots' again and never puts 'guest' back.
 _ots_rmq_users() {
-  local users fix="Run 'sudo systemctl status rabbitmq-server' to check RabbitMQ is running, then retry; details are in the log (latest.log)."
+  local users undo fix="Run 'sudo systemctl status rabbitmq-server' to check RabbitMQ is running, then retry; details are in the log (latest.log)."
   # RabbitMQ answers only once it has fully started (it can take a minute on a slow computer).
   run_logged sudo rabbitmqctl -q await_startup --timeout 180 \
     || { method_fail dependency "RabbitMQ did not finish starting. $fix"; return 1; }
   users="$(sudo rabbitmqctl -q --no-table-headers list_users 2>>"${XX_LOG_FILE:-/dev/null}" | cut -f1)" \
     || { method_fail dependency "Could not list RabbitMQ's logins. $fix"; return 1; }
-  if printf '%s\n' "$users" | grep -qx ots; then
+  if grep -qx ots <<< "$users"; then
     printf '%s\n' "$_OTS_RMQ_PW" | run_logged sudo rabbitmqctl change_password ots \
       || { method_fail dependency "Could not set the password of OpenTAK Server's RabbitMQ login 'ots'. $fix"; return 1; }
   else
     printf '%s\n' "$_OTS_RMQ_PW" | run_logged sudo rabbitmqctl add_user ots \
       || { method_fail dependency "Could not create OpenTAK Server's RabbitMQ login 'ots'. $fix"; return 1; }
     _JOURNAL_LAST=""
-    if ! { _journal_append install cmd "sudo rabbitmqctl add_user ots" \
-        "if command -v rabbitmqctl >/dev/null 2>&1 && sudo rabbitmqctl -q --no-table-headers list_users | cut -f1 | grep -qx ots; then sudo rabbitmqctl delete_user ots; fi" \
+    undo="if command -v rabbitmqctl >/dev/null 2>&1 && sudo rabbitmqctl -q --no-table-headers list_users | cut -f1 | grep -qx ots; then sudo rabbitmqctl delete_user ots; fi"  # allow-pipe: the undo runs in bash -c, where pipefail is off
+    if ! { _journal_append install cmd "sudo rabbitmqctl add_user ots" "$undo" \
         && _ots_rec_add "$_JOURNAL_LAST"; }; then
       method_fail disk_full "Could not write the journal. Check free disk space; then delete the RabbitMQ login by hand if you remove OpenTAK Server: sudo rabbitmqctl delete_user ots"
       return 1
@@ -494,7 +494,7 @@ _ots_rmq_users() {
   fi
   run_logged sudo rabbitmqctl set_permissions -p / ots '.*' '.*' '.*' \
     || { method_fail dependency "Could not give OpenTAK Server's RabbitMQ login its rights. $fix"; return 1; }
-  printf '%s\n' "$users" | grep -qx guest || return 0
+  grep -qx guest <<< "$users" || return 0
   # 'guest' is deleted only from a RabbitMQ that OpenTAK Server brought: on one you already
   # had, another program may use it (with PROXY protocol it only works from this computer).
   if grep -qx rabbitmq-server "$(_m_pkgs_file opentakserver)" 2>/dev/null; then
@@ -748,7 +748,7 @@ _ots_doctor_fw() {
   while IFS= read -r rule; do
     grep -qxF -- "ufw $rule" "$_OTS_FW_KEPT" 2>/dev/null && continue
     if [ -f "$_OTS_REC" ] && [ -f "$jf" ] \
-        && grep -F -- $'\tcmd\tsudo ufw '"$rule"$'\t' "$_OTS_REC" | grep -qxFf - "$jf"; then
+        && grep -F -- $'\tcmd\tsudo ufw '"$rule"$'\t' "$_OTS_REC" | grep -qxFf - "$jf"; then  # allow-pipe: grep -f - reads every pattern before it stops
       continue
     fi
     missing=$((missing + 1))
@@ -827,13 +827,13 @@ opentakserver::backup() {
         ui_note "Left out: OpenTAK Server's database (its users and enrolled devices) is never in this backup. Save it separately with: sudo -u postgres pg_dump ots > ots-database.sql   (its video recordings in ~/ots/mediamtx/recordings are not saved either)."
       fi ;;
     restored-private)
-      if printf '%s\n' "$2" | grep -q '^ots/'; then
+      if has_line_prefix ots/ "$2"; then
         chmod -R go-rwx "$HOME/ots" || log_warn "Could not make ~/ots private. Run: chmod -R go-rwx ~/ots"
       fi ;;
     restored)
       if [ "$2" = yes ] && [ -s "$XX_STATE_DIR/opentakserver.done" ]; then
         ui_note "OpenTAK Server: the passwords '$XX_PREFIX opentak password' shows now match the backed-up computer's. The web login's password lives in this computer's database: if the one shown does not work, use the one you had here, or change it on the web page."
-        if printf '%s\n' "$3" | grep -q '^ots/'; then
+        if has_line_prefix ots/ "$3"; then
           ui_note "OpenTAK Server: its settings and certificates (~/ots) came from the backup too. Run '$XX_PREFIX setup --reinstall --only opentakserver' so its database and RabbitMQ use the restored passwords."
         fi
       fi ;;

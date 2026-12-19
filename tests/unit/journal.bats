@@ -376,3 +376,24 @@ rows() { journal_list "${1:-}" | wc -l | tr -d ' '; }
   printf 'leak\n' | journal_file_uninstall radio "$SB/t.conf"
   [ ! -s "$m" ]
 }
+
+@test "a member is found in a group database line over 128 KB (pipefail, no SIGPIPE)" {
+  { printf 'dialout:x:20:tester'; seq -f ',member%06g' 1 15000 | tr -d '\n'; printf '\n'; } > "$BATS_TEST_TMPDIR/group"
+  [ "$(wc -c < "$BATS_TEST_TMPDIR/group")" -gt 131072 ]
+  export GETENT_STUB_FILE="$BATS_TEST_TMPDIR/group"
+  set -o pipefail   # as every entry point runs
+  journal_group_add radio dialout
+  [ "$(rows)" = 0 ]
+  run ! grep -q usermod "$STUB_LOG"
+}
+
+@test "a member is found in a group database line over 128 KB with no room for temp files" {
+  { printf 'dialout:x:20:tester'; seq -f ',member%06g' 1 15000 | tr -d '\n'; printf '\n'; } > "$BATS_TEST_TMPDIR/group"
+  export GETENT_STUB_FILE="$BATS_TEST_TMPDIR/group"
+  # Files capped at 100 KB (SIGXFSZ ignored): a here-string this big cannot get its temp file.
+  run -0 bash -c 'trap "" XFSZ; ulimit -f 100; set -Eeuo pipefail
+    source "$1/lib/brand.sh"; source "$1/lib/core.sh"; source "$1/lib/journal.sh"
+    xx_paths_init; log_init; journal_group_add radio dialout' _ "$REPO_ROOT"
+  [ "$(rows)" = 0 ]
+  run ! grep -q usermod "$STUB_LOG"
+}

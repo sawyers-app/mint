@@ -62,7 +62,7 @@ commands_body() {
   printf '| Command | What it does |\n|---|---|\n'
   while IFS= read -r f; do
     name="${f##*/}"; name="${name%.sh}"
-    desc="$(sed -n 's/^# summary: *//p' "$f" | head -n 1)"
+    desc="$(sed -n 's/^# summary: *//p' "$f" | sed -n 1p)"
     desc="$(printf '%s' "${desc:0:1}" | tr '[:lower:]' '[:upper:]')${desc:1}"
     # shellcheck disable=SC2016  # the backticks are Markdown, not a command
     printf '| `%s %s` | %s |\n' "$XX_PREFIX" "$name" "$desc"

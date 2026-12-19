@@ -35,7 +35,7 @@ _harden_ufw_prior_policy() {
   local dir="$1" active="$2" line pol="" f="${XX_UFW_DEFAULTS:-/etc/default/ufw}"
   if [ "$active" = 1 ]; then
     line="$(_harden_ufwq status verbose | sed -n 's/^Default: //p')"
-    pol="$(printf '%s\n' "$line" | tr ',' '\n' | sed -n "s/^ *\\([a-z]*\\) ($dir).*/\\1/p" | head -n 1)"
+    pol="$(printf '%s\n' "$line" | tr ',' '\n' | sed -n "s/^ *\\([a-z]*\\) ($dir).*/\\1/p" | sed -n 1p)"
   elif [ -r "$f" ]; then
     case "$dir" in incoming) line="$(sed -n 's/^DEFAULT_INPUT_POLICY="\(.*\)"/\1/p' "$f")" ;; *) line="$(sed -n 's/^DEFAULT_OUTPUT_POLICY="\(.*\)"/\1/p' "$f")" ;; esac
     case "$line" in DROP) pol=deny ;; REJECT) pol=reject ;; ACCEPT) pol=allow ;; esac
@@ -61,7 +61,7 @@ _harden_ufw_rule() {
 # _harden_sshd_port: the SSH server's port (default 22).
 _harden_sshd_port() {
   local port=""
-  port="$(sudo sshd -T 2>/dev/null | awk '/^port /{print $2; exit}')" || port=""
+  port="$(sudo sshd -T 2>/dev/null | awk '/^port / && !f { print $2; f = 1 }')" || port=""
   case "$port" in ''|*[!0-9]*) port=22 ;; esac
   printf '%s\n' "$port"
 }
@@ -151,17 +151,18 @@ harden_fw_ports_closed() {
   out="$(_harden_fw_verbose)" || return 1
   printf '%s\n' "$out" | XX_H_PORTS="$*" awk '
     BEGIN { n = split(ENVIRON["XX_H_PORTS"], want, " ") }
+    open { next }   # decided: read the rest without stopping (no SIGPIPE for the writer)
     /^--/ { rules = 1; next }
     !rules || NF < 2 { next }
     {
       a = 0
       for (k = 1; k <= NF; k++) if ($k ~ /^(ALLOW|LIMIT|DENY|REJECT)$/) { a = k; break }
-      if (a == 0) { open = 1; exit }
+      if (a == 0) { open = 1; next }
       if ($a != "ALLOW" && $a != "LIMIT") next
-      if ($1 == "Anywhere") { open = 1; exit }
+      if ($1 == "Anywhere") { open = 1; next }
       spec = ""
       for (k = 1; k < a; k++) if ($k ~ /^[0-9][0-9,:]*(\/(tcp|udp))?$/) { spec = $k; break }
-      if (spec == "") { open = 1; exit }
+      if (spec == "") { open = 1; next }
       proto = ""
       if (index(spec, "/")) { proto = substr(spec, index(spec, "/") + 1); spec = substr(spec, 1, index(spec, "/") - 1) }
       if (proto == "udp") next
@@ -169,8 +170,8 @@ harden_fw_ports_closed() {
       for (i = 1; i <= m; i++) {
         lo = part[i]; hi = part[i]
         if (index(lo, ":")) { hi = substr(lo, index(lo, ":") + 1); lo = substr(lo, 1, index(lo, ":") - 1) }
-        if (lo !~ /^[0-9]+$/ || hi !~ /^[0-9]+$/) { open = 1; exit }
-        for (j = 1; j <= n; j++) if (want[j] + 0 >= lo + 0 && want[j] + 0 <= hi + 0) { open = 1; exit }
+        if (lo !~ /^[0-9]+$/ || hi !~ /^[0-9]+$/) { open = 1; next }
+        for (j = 1; j <= n; j++) if (want[j] + 0 >= lo + 0 && want[j] + 0 <= hi + 0) { open = 1; next }
       }
     }
     END { exit open ? 1 : 0 }'
@@ -315,7 +316,7 @@ _harden_lynis() {
 # (from `sshd -T`, %h/%u/%% expanded, relative paths taken from $HOME).
 _harden_ssh_akfiles() {
   local list f user="${USER:-$(id -un)}"
-  list="$(sudo sshd -T 2>/dev/null | awk '/^authorizedkeysfile /{ $1 = ""; print; exit }')" || list=""
+  list="$(sudo sshd -T 2>/dev/null | awk '/^authorizedkeysfile / && !f { $1 = ""; print; f = 1 }')" || list=""
   [ -n "${list// /}" ] || list=".ssh/authorized_keys .ssh/authorized_keys2"
   for f in $list; do
     [ "$f" != none ] || continue
@@ -411,8 +412,8 @@ _harden_ssh_keyonly() {
     log_error "The SSH server rejected its settings with this change, so it was taken back out and ssh was not reloaded. Fix: run 'sudo sshd -t' to see the problem in your SSH settings, correct it, then choose this item again."
   else
     eff="$(sudo sshd -T 2>/dev/null)" || eff=""
-    if ! printf '%s\n' "$eff" | grep -qx 'passwordauthentication no' \
-      || ! printf '%s\n' "$eff" | grep -qx 'kbdinteractiveauthentication no'; then
+    if ! grep -qx 'passwordauthentication no' <<< "$eff" \
+      || ! grep -qx 'kbdinteractiveauthentication no' <<< "$eff"; then
       log_error "Another SSH setting read earlier keeps password logins on, so this change would do nothing; it was taken back out. Fix: run 'grep -ri -e PasswordAuthentication -e KbdInteractiveAuthentication /etc/ssh/sshd_config /etc/ssh/sshd_config.d/' and change the 'yes' line it finds to 'no', then choose this item again."
       eff=""
     fi

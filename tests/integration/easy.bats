@@ -14,6 +14,8 @@ setup_file() {
     echo "easy.bats really installs software: run it with tests/run.sh integration (inside the test container)." >&2
     return 1
   fi
+  # Start from what a stock Linux Mint has: take away the test-only tools (jq, git, ...).
+  bash "$REPO_ROOT/tests/integration/mint-baseline.sh"
   # Same container fixes as smoke.sh: a real Mint desktop always has these.
   sudo mkdir -p /etc/xdg/menus/applications-merged /usr/share/desktop-directories
   # Flatpak apps (KeePassXC, Kleopatra) need the system message bus, which a container does not run.

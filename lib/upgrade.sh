@@ -60,7 +60,7 @@ _upgrade_mint() {
     log_warn "Some update sources could not be read (mint-refresh-cache); the update went on with the lists it had."
     _upgrade_info refresh_failed
   fi
-  if [ "$rc" -eq 0 ] && ! printf '%s\n' "$rest" | grep -qE '^(E:|Traceback )'; then return 0; fi
+  if [ "$rc" -eq 0 ] && ! has_line_prefix E: "$rest" && ! has_line_prefix 'Traceback ' "$rest"; then return 0; fi
   if [ "$rc" -ne 0 ]; then
     _m_apt_fail "$out" "mintupdate-cli exit code $rc"
   else

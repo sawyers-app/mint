@@ -190,11 +190,14 @@ _vara_need_unzip() {
 
 # _vara_zip_safe <zip>: 0 only if no entry is a symlink, absolute, or has a ".." component.
 _vara_zip_safe() {
-  local listing names
+  local listing names n re='(^|[/\\])\.\.([/\\]|$)|^[/\\]'
   listing="$(zipinfo "$1")" || return 1
   names="$(zipinfo -1 "$1")" || return 1
-  if printf '%s\n' "$listing" | grep -q '^l'; then return 1; fi
-  if printf '%s\n' "$names" | grep -Eq '(^|[/\\])\.\.([/\\]|$)|^[/\\]'; then return 1; fi
+  # Matched in the shell: a here-string this big would need a temp file, which can fail.
+  if has_line_prefix l "$listing"; then return 1; fi
+  while IFS= read -r n; do
+    if [[ $n =~ $re ]]; then return 1; fi
+  done < <(printf '%s\n' "$names")
   return 0
 }
 

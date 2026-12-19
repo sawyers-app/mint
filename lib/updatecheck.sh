@@ -90,7 +90,7 @@ uc_on() {
     return 0
   fi
   # A row from an earlier switch-on whose timer was later switched off by hand: drop it first.
-  if journal_list update | grep -qF "$_UC_TIMER" && ! systemctl --user is-enabled "$_UC_TIMER" >/dev/null 2>&1; then
+  if grep -qF "$_UC_TIMER" <<< "$(journal_list update)" && ! systemctl --user is-enabled "$_UC_TIMER" >/dev/null 2>&1; then
     journal_cmd_uninstall update "$(_uc_do_cmd)" || return 0
   fi
   journal_cmd update "$(_uc_do_cmd)" "$(_uc_undo_cmd)" \

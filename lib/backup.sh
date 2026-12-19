@@ -362,7 +362,7 @@ _bk_new_keys() {
   while IFS= read -r line; do
     line="${line%$'\r'}"
     [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
-    if [ -f "$dest" ] && tr -d '\r' < "$dest" | grep -qxF -- "$line"; then continue; fi
+    if [ -f "$dest" ] && has_line "$line" "$(tr -d '\r' < "$dest")"; then continue; fi
     grep -qxF -- "$line" "$out" && continue
     printf '%s\n' "$line" >> "$out"
   done <<< "$keys"
@@ -375,12 +375,12 @@ _bk_key_desc() {
   tmp="$(mktemp "$XX_CACHE_DIR/key.XXXXXX")" || return 1
   printf '%s\n' "$1" > "$tmp"
   if command -v ssh-keygen >/dev/null 2>&1; then
-    fp="$(ssh-keygen -lf "$tmp" 2>> "$XX_LOG_FILE" | head -n 1)" || fp=""
+    fp="$(ssh-keygen -lf "$tmp" 2>> "$XX_LOG_FILE" | sed -n 1p)" || fp=""
   fi
   rm -f "$tmp"
   if [ -n "$fp" ]; then printf '%s\n' "${fp#* }"; return 0; fi
   # Options may come first; the type is the word before the base64 blob.
-  read -r type comment < <(printf '%s\n' "$1" | awk '{ for (i = 1; i < NF; i++) if ($(i+1) ~ /^AAAA/) { c = ""; for (j = i + 2; j <= NF; j++) c = c (c == "" ? "" : " ") $j; print $i, c; exit } }')
+  read -r type comment < <(printf '%s\n' "$1" | awk '!f { for (i = 1; i < NF; i++) if ($(i+1) ~ /^AAAA/) { c = ""; for (j = i + 2; j <= NF; j++) c = c (c == "" ? "" : " ") $j; print $i, c; f = 1; break } }')
   printf '%s %s (fingerprint could not be read)\n' "${type:-unknown-type}" "${comment:-no comment}"
 }
 
@@ -405,7 +405,7 @@ _bk_add_keys() {
 
 # backup_restore <archive> <yes:0|1>
 backup_restore() {
-  local file="$1" yes="${2:-0}" man names listing m n=0 over pre="" secrets shown=0 ak=.ssh/authorized_keys added=0 newkeys="" nk=0 kr=0
+  local file="$1" yes="${2:-0}" man mtext names listing m n=0 over pre="" secrets shown=0 ak=.ssh/authorized_keys added=0 newkeys="" nk=0 kr=0
   man="$(_bk_manifest_name)"
   if [ ! -f "$file" ]; then
     log_error "Cannot find the backup file $file. Fix: check the name and folder (for example: $XX_PREFIX restore ~/$XX_NAME-backup-20261218-120000.tar.gz)."
@@ -416,12 +416,13 @@ backup_restore() {
     log_error "$file could not be read: it is damaged or not a backup file. Fix: copy it again from where you keep your backups, then retry."
     return 1
   fi
-  if ! printf '%s\n' "$names" | grep -qxF -- "$man" \
-     || ! tar -xzOf "$file" "$man" 2>/dev/null | grep -qx 'format=1'; then
+  if ! has_line "$man" "$names" \
+     || ! mtext="$(tar -xzOf "$file" "$man" 2>/dev/null)" \
+     || ! has_line format=1 "$mtext"; then
     log_error "$file is not a $XX_NAME backup (or was made by a newer version). Fix: choose a file made by '$XX_PREFIX backup', or update with '$XX_PREFIX update'."
     return 1
   fi
-  if printf '%s\n' "$listing" | grep -qv '^-'; then
+  if [ -z "$listing" ] || [[ $'\n'"$listing" == *$'\n'[!-]* ]]; then   # a line that is not a plain file
     log_error "$file holds links or folders, which $XX_NAME backups never contain, so it looks unsafe and nothing was restored. Fix: use a backup made by '$XX_PREFIX backup'."
     return 1
   fi
@@ -434,7 +435,7 @@ backup_restore() {
       log_error "$file holds $m, which a $XX_NAME backup never contains (it could run commands when you log in), so it looks unsafe and nothing was restored. Fix: use a backup you made yourself with '$XX_PREFIX backup'."
       return 1
     fi
-  done <<< "$names"
+  done < <(printf '%s\n' "$names")   # not <<<: a big list needs a temp file, which can fail
   secrets="$(tar -xzOf "$file" "$man" | sed -n 's/^secrets=//p')"
   over="$(mktemp "$XX_CACHE_DIR/restore.XXXXXX")" || { log_error "Could not prepare the restore. Check free disk space, then retry."; return 1; }
   while IFS= read -r m; do
@@ -442,7 +443,7 @@ backup_restore() {
     n=$((n + 1))
     [ "$m" != "$ak" ] || continue  # merged, never replaced
     if [ -e "$HOME/$m" ] || [ -L "$HOME/$m" ]; then printf '%s\n' "$m" >> "$over"; fi
-  done <<< "$names"
+  done < <(printf '%s\n' "$names")   # not <<<: a big list needs a temp file, which can fail
   ui_note "This restores $n files into your home folder ($HOME)."
   if [ -s "$over" ]; then
     ui_note "These $(wc -l < "$over") files already exist and will be replaced (a safety copy is kept first):"
@@ -452,7 +453,7 @@ backup_restore() {
       printf '    %s\n' "$m"
     done < "$over"
   fi
-  if printf '%s\n' "$names" | grep -qxF -- "$ak"; then
+  if has_line "$ak" "$names"; then
     newkeys="$(mktemp "$XX_CACHE_DIR/keys.XXXXXX")" || { rm -f "$over"; log_error "Could not prepare the restore. Check free disk space, then retry."; return 1; }
     _bk_new_keys "$file" "$newkeys" || { rm -f "$over" "$newkeys"; return 1; }
     nk="$(wc -l < "$newkeys")"
@@ -481,14 +482,14 @@ backup_restore() {
   # Keep private things private, whatever the umask did on the way in.
   while IFS= read -r m; do
     case "$m" in */secrets.conf|.reticulum/*) chmod 600 "$HOME/$m" ;; esac
-  done <<< "$names"
-  if printf '%s\n' "$names" | grep -q '^\.reticulum/'; then
+  done < <(printf '%s\n' "$names")   # not <<<: a big list needs a temp file, which can fail
+  if has_line_prefix .reticulum/ "$names"; then
     chmod 700 "$HOME/.reticulum" || log_warn "Could not make ~/.reticulum private. Run: chmod 700 ~/.reticulum"
   fi
-  if printf '%s\n' "$names" | grep -q '^\.ssh/'; then
+  if has_line_prefix .ssh/ "$names"; then
     chmod 700 "$HOME/.ssh" || log_warn "Could not set ~/.ssh to 700. Run: chmod 700 ~/.ssh"
   fi
-  if printf '%s\n' "$names" | grep -q '^\.gnupg/'; then
+  if has_line_prefix .gnupg/ "$names"; then
     chmod -R go-rwx "$HOME/.gnupg" || log_warn "Could not make ~/.gnupg private. Run: chmod -R go-rwx ~/.gnupg"
   fi
   _bk_hook restored-private "$names"

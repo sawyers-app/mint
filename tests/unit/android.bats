@@ -592,6 +592,18 @@ snapshot() { run -0 android --step snapshot; }
   grep -q 'apt-get .*install.*qrencode' "$STUB_LOG"
 }
 
+@test "prep: missing jq (stock Mint has none) -> offered, and a yes installs it through the catalog" {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  # A PATH that has everything except jq: the stubs, then the system's programs.
+  for c in "$REPO_ROOT"/tests/stubs/* /usr/bin/*; do
+    [ "${c##*/}" = jq ] || [ -e "$BATS_TEST_TMPDIR/bin/${c##*/}" ] || ln -s "$c" "$BATS_TEST_TMPDIR/bin/"
+  done
+  PATH="$BATS_TEST_TMPDIR/bin"
+  run android --step prep < <(printf 'y\n')
+  [[ "$output" == *"jq"* ]]
+  grep -q 'apt-get .*install.* jq' "$STUB_LOG"
+}
+
 @test "restore: a value that is not a package name is refused" {
   run -2 android --restore 'rm -rf'
   [[ "$output" == *"not an Android package name"* ]]
@@ -1381,9 +1393,9 @@ offer_env() {
   offer_env
   export RUN_INSTALL_RC=3
   run -1 _step_prep < <(printf 'y\n')
-  grep -qx 'run_install adb qrencode' "$STUB_LOG"
+  grep -qx 'run_install adb qrencode jq' "$STUB_LOG"
   [[ "$output" == *"The Android tools did not install (see above)."* ]]
-  [[ "$output" == *"sudo apt install adb android-sdk-platform-tools-common qrencode   then: amrron android --step prep"* ]]
+  [[ "$output" == *"sudo apt install adb android-sdk-platform-tools-common qrencode jq   then: amrron android --step prep"* ]]
 }
 
 @test "a8: obtainium install failure is quiet about the adb line and logs adb's answer" {
@@ -1425,4 +1437,124 @@ offer_env() {
   [[ "$output" == *"Could not restore com.huub.tiger"* ]]
   run -1 grep -q 'install-existing' "$STUB_LOG"
   grep -qP '^com\.huub\.tiger\t' "$ST/removed.tsv"
+}
+
+# --- big phones: package lists over 128 KB ------------------------------------------
+# Everything runs under pipefail. A reader that stops at its first match (grep -q, head,
+# awk exit) used to leave the writer to die of SIGPIPE, so a match read as a failure once
+# the list outgrew the pipe buffer, as a real phone's does.
+
+# pad_phone <prefix> [off]: 6000 more installed apps <prefix>00001… after the phone's own
+# (also switched off with "off"), so every package list is well over 128 KB. Pick a prefix
+# that sorts after the apps a test looks for: the reader must stop early to show the bug.
+pad_phone() {
+  seq -f "$1%05g" 1 6000 > "$BATS_TEST_TMPDIR/pad"
+  cat "$BATS_TEST_TMPDIR/pad" >> "$P/packages"
+  [ "${2:-}" != off ] || cat "$BATS_TEST_TMPDIR/pad" >> "$P/disabled"
+  [ "$(wc -c < "$P/packages")" -gt 131072 ]
+}
+
+@test "big phone: installed apps are found in a package list over 128 KB (defaults)" {
+  moto_phone
+  snapshot
+  printf '%s\n' helium314.keyboard me.zhanghai.android.files org.mozilla.fennec_fdroid >> "$P/packages"
+  sed -i 's|^secure default_input_method=.*|secure default_input_method=helium314.keyboard/.latin.LatinIME|' "$P/settings"
+  printf 'org.mozilla.fennec_fdroid\n' > "$P/browser"
+  pad_phone zz.pad.filler.app
+  run -0 android --step defaults < /dev/null
+  grep -qx defaults "$ST/steps"
+}
+
+@test "big phone: system modules, the Google plan and the Play services note over 128 KB" {
+  moto_phone
+  printf 'com.google.android.foo.mod\n' >> "$P/packages"
+  printf 'com.google.android.foo.mod\n' > "$P/apexpkgs"
+  pad_phone com.google.android.pad.app
+  ready
+  run -0 android --step debloat --dry-run
+  [[ "$output" == *"Disabling Google Play services:"* ]]
+  [ "$(cut -f1 "$ST/plan.tsv" | wc -c)" -gt 131072 ]
+  inplan com.google.android.gms
+  inplan com.google.android.pad.app06000
+  run -1 inplan com.google.android.foo.mod
+}
+
+@test "big phone: switched-off apps are confirmed against a disabled list over 128 KB" {
+  moto_phone
+  pad_phone zz.pad.filler.app off
+  ready
+  run -0 android --step debloat < <(printf 'y\n')
+  [[ "$output" != *"Kept by the phone"* ]]
+  grep -qP '^com\.motorola\.bloat\.rec\tUAD-NG Recommended\t0\t[0-9]+\tdisable$' "$ST/removed.tsv"
+  grep -qP '^com\.google\.android\.gms\t' "$ST/removed.tsv"
+  grep -qx debloat "$ST/steps"
+}
+
+# no_bigfiles <cmd...>: run with every file capped at 100 KB (SIGXFSZ ignored, so a bigger
+# write fails with EFBIG). A here-string over the pipe size then cannot get its temp file.
+# (An unwritable TMPDIR alone does not do it: bash falls back to /tmp.)
+no_bigfiles() { bash -c 'trap "" XFSZ; ulimit -f 100; exec "$@"' no_bigfiles "$@"; }
+
+@test "big phone, no room for temp files: installed apps are still found (defaults)" {
+  moto_phone
+  snapshot
+  printf '%s\n' helium314.keyboard me.zhanghai.android.files org.mozilla.fennec_fdroid >> "$P/packages"
+  sed -i 's|^secure default_input_method=.*|secure default_input_method=helium314.keyboard/.latin.LatinIME|' "$P/settings"
+  printf 'org.mozilla.fennec_fdroid\n' > "$P/browser"
+  pad_phone zz.pad.filler.app
+  run -0 no_bigfiles "$REPO_ROOT/bin/dispatch" android --step defaults < /dev/null
+  grep -qx defaults "$ST/steps"
+}
+
+@test "big phone, no room for temp files: restore by name finds the app in the list" {
+  moto_phone
+  pad_phone zz.pad.filler.app
+  run -0 no_bigfiles "$REPO_ROOT/bin/dispatch" android --restore com.google.android.apps.maps
+  grep -q 'pm enable --user 0 com.google.android.apps.maps' "$STUB_LOG"
+  run -1 grep -qx com.google.android.apps.maps "$P/disabled"
+}
+
+@test "batch confirm, no room for temp files: an app that is off is recorded, not 'kept by the phone'" {
+  seq -f 'zz.pad.filler.app%05g' 1 6000 > "$BATS_TEST_TMPDIR/pad"
+  run -0 no_bigfiles bash -c '
+    set -Eeuo pipefail
+    T="$2"
+    for l in brand core ui state journal download catalog methods preflight runner upgrade identity \
+             template radio modes harden menu keys updatecheck android; do source "$1/lib/$l.sh"; done
+    xx_paths_init; log_init
+    AND_DIR="$T/and"; mkdir -p "$AND_DIR"; AND_BATCH=10
+    printf "com.bloat.one\tAmRRON list\n" > "$AND_DIR/plan.tsv"
+    and_sh() { printf "ok\n"; }
+    and_pkgs() { [ "${1:-}" = -d ] || return 0; printf "com.bloat.one\n"; cat "$T/pad"; }
+    and_apply_plan
+    printf "applied=%s failed=%s\n" "$AND_APPLY_OK" "$AND_APPLY_FAILED"' _ "$REPO_ROOT" "$BATS_TEST_TMPDIR"
+  [[ "$output" == *"applied=1 failed=0"* ]]
+  grep -q '^com\.bloat\.one'$'\t' "$BATS_TEST_TMPDIR/and/removed.tsv"
+}
+
+@test "restore: the switched-off list cannot be read -> stops, nothing restored, no record dropped" {
+  moto_phone
+  ready
+  run -0 android --step debloat < <(printf 'y\n')
+  cp "$ST/removed.tsv" "$BATS_TEST_TMPDIR/removed.before"
+  [ -s "$BATS_TEST_TMPDIR/removed.before" ]
+  : > "$STUB_LOG"
+  export ADB_STUB_FAIL_CMD='*packages -d*'
+  run -1 android --restore --all
+  [[ "$output" == *"Fix:"* ]]
+  cmp "$ST/removed.tsv" "$BATS_TEST_TMPDIR/removed.before"
+  run -1 grep -q 'pm enable' "$STUB_LOG"
+  run -1 android --restore com.motorola.bloat.rec
+  cmp "$ST/removed.tsv" "$BATS_TEST_TMPDIR/removed.before"
+}
+
+@test "debloat: the switched-off list cannot be re-read after a good batch -> stops (lost), inflight kept" {
+  moto_phone
+  ready
+  export ADB_STUB_FAIL_AFTER_DISABLE='*packages -d*'
+  run -1 android --step debloat < <(printf 'y\n')
+  [[ "$output" == *"Disabling stopped part way"* ]]
+  [[ "$output" != *"Kept by the phone"* ]]
+  [ -s "$ST/inflight.tsv" ]
+  run -1 grep -qx debloat "$ST/steps"
 }

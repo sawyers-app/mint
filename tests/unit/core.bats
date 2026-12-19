@@ -203,3 +203,19 @@ fake_os() {
   [ -d "$d/adir" ]
   [ "$(ls "$d")" = "$(printf 'adir\nout.conf')" ]
 }
+
+@test "has_line matches whole lines only; has_line_prefix matches line starts" {
+  t=$'com.a\ncom.b.c\n\nzz'
+  has_line com.a "$t"
+  has_line com.b.c "$t"
+  has_line zz "$t"
+  has_line '' "$t"            # the empty line, like grep -qxF ''
+  run ! has_line com.b "$t"   # a prefix is not the line
+  run ! has_line b.c "$t"
+  run ! has_line 'com.a*' "$t" # no glob in the line
+  has_line_prefix com.b "$t"
+  has_line_prefix z "$t"
+  run ! has_line_prefix b.c "$t"
+  run ! has_line_prefix '*' "$t"
+  run ! has_line x ''
+}
