@@ -85,9 +85,7 @@ _update_checkout() {
 }
 
 _update_write_prev() { # atomic write of $XX_STATE_DIR/prev_tag
-  local f="$XX_STATE_DIR/prev_tag"
-  if ! { printf '%s\n' "$1" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"; }; then
-    rm -f "$f.tmp.$$"
+  if ! write_atomic "$XX_STATE_DIR/prev_tag" printf '%s\n' "$1"; then
     log_error "Could not save the previous version. Check free disk space and retry."
     return 1
   fi

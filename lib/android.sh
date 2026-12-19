@@ -523,11 +523,10 @@ and_build_plan() {
 
 # _and_tsv_drop <file> <package>: remove the package's row (atomic).
 _and_tsv_drop() {
-  local f="$1" tmp="$1.tmp.$$"
+  local f="$1"
   [ -f "$f" ] || return 0
-  if ! awk -F'\t' -v p="$2" '$1 != p' "$f" > "$tmp" || ! mv -f "$tmp" "$f"; then
-    rm -f "$tmp"; log_error "Could not update $f. Check free disk space."; return 1
-  fi
+  # shellcheck disable=SC2016  # an awk program, not shell
+  write_atomic "$f" awk -F'\t' -v p="$2" '$1 != p' "$f" || { log_error "Could not update $f. Check free disk space."; return 1; }
 }
 
 # and_apply_plan: switch off every package in plan.tsv (`pm disable-user --user 0`), in

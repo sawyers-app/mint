@@ -98,6 +98,23 @@ user_session_ok() {
   return 1
 }
 
+# write_atomic [--mode <octal>] <file> <command> [args…]: replace <file> with the
+# command's output, atomically: a temp file beside it, then the mode (the given one, else
+# what the umask gives a new file), then mv. Nothing changes unless every step works, and
+# the temp file never stays. rc 1: the temp file could not be made; 2: the command failed
+# (or its output could not be written); 3: the mode or the replace failed. The caller
+# prints its own message.
+write_atomic() {
+  local mode="" f tmp
+  if [ "${1:-}" = --mode ]; then mode="$2"; shift 2; fi
+  f="$1"
+  shift
+  [ -n "$mode" ] || mode="$(printf '%o' $(( 0666 & ~$(umask) )))"
+  tmp="$(mktemp "$f.XXXXXX")" || return 1
+  "$@" > "$tmp" || { rm -f "$tmp"; return 2; }
+  { chmod "$mode" "$tmp" && mv -fT "$tmp" "$f"; } || { rm -f "$tmp"; return 3; }
+}
+
 # Print VERSION_CODENAME from os-release (path override: XX_OS_RELEASE).
 os_codename() {
   local f="${XX_OS_RELEASE:-/etc/os-release}"

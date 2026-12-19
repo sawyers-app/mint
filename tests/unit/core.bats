@@ -172,3 +172,29 @@ fake_os() {
   unset XDG_RUNTIME_DIR
   run -1 user_session_ok
 }
+
+@test "write_atomic: replaces the file with the command's output; umask mode, or --mode" {
+  d="$BATS_TEST_TMPDIR/w"; mkdir "$d"; f="$d/out.conf"
+  printf 'old\n' > "$f"
+  umask 022
+  write_atomic "$f" printf 'new\n'
+  [ "$(cat "$f")" = new ]
+  [ "$(stat -c %a "$f")" = 644 ]
+  write_atomic --mode 600 "$f" printf 'secret\n'
+  [ "$(cat "$f")" = secret ]
+  [ "$(stat -c %a "$f")" = 600 ]
+  [ "$(ls "$d")" = out.conf ]
+}
+
+@test "write_atomic: nothing changes and no temp file is left when a step fails (rc 1/2/3)" {
+  d="$BATS_TEST_TMPDIR/w"; mkdir "$d"; f="$d/out.conf"
+  printf 'old\n' > "$f"
+  run -2 write_atomic "$f" false
+  [ "$(cat "$f")" = old ]
+  [ "$(ls "$d")" = out.conf ]
+  run -1 write_atomic "$d/missing/x" printf 'new\n'
+  mkdir "$d/adir"
+  run -3 write_atomic "$d/adir" printf 'new\n'
+  [ -d "$d/adir" ]
+  [ "$(ls "$d")" = "$(printf 'adir\nout.conf')" ]
+}

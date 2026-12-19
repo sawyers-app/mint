@@ -858,7 +858,7 @@ _m_bm_fields() {
 # _m_bm_add <url> <name>: add one bookmark to bookmarks.html (once per url).
 # Also used by catalog overrides that add several bookmarks (amrron-library).
 _m_bm_add() {
-  local url name f tmp note
+  local url name f note
   url="$(_m_html_escape "$1")"
   name="$(_m_html_escape "$2")"
   f="$(_m_bm_file)"
@@ -870,11 +870,8 @@ _m_bm_add() {
       || { method_fail disk_full "Could not write $f. Check free disk space and retry."; return 1; }
   fi
   if ! grep -qF "HREF=\"$url\"" "$f"; then
-    tmp="$f.tmp.$$"
-    if ! { XX_BM_LINE="    <DT><A HREF=\"$url\">$name</A>" awk '
-        /^<\/DL><p>$/ && !done { print ENVIRON["XX_BM_LINE"]; done = 1 } { print }' "$f" > "$tmp" \
-        && mv -f "$tmp" "$f"; }; then
-      rm -f "$tmp"
+    if ! XX_BM_LINE="    <DT><A HREF=\"$url\">$name</A>" write_atomic "$f" awk '
+        /^<\/DL><p>$/ && !done { print ENVIRON["XX_BM_LINE"]; done = 1 } { print }' "$f"; then
       method_fail disk_full "Could not update $f. Check free disk space and retry."
       return 1
     fi
@@ -898,13 +895,11 @@ _m_bm_has() {
 
 # _m_bm_del <url>: remove that url's bookmark (nothing else).
 _m_bm_del() {
-  local f tmp
+  local f
   f="$(_m_bm_file)"
   [ -f "$f" ] || return 0
-  tmp="$f.tmp.$$"
-  if ! { XX_BM_URL="HREF=\"$(_m_html_escape "$1")\"" awk 'index($0, ENVIRON["XX_BM_URL"]) == 0' "$f" > "$tmp" \
-      && mv -f "$tmp" "$f"; }; then
-    rm -f "$tmp"
+  # shellcheck disable=SC2016  # an awk program, not shell
+  if ! XX_BM_URL="HREF=\"$(_m_html_escape "$1")\"" write_atomic "$f" awk 'index($0, ENVIRON["XX_BM_URL"]) == 0' "$f"; then
     method_fail unknown "Could not update $f. Remove the bookmark by hand."
     return 1
   fi

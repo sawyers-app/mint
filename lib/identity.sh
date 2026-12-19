@@ -73,9 +73,9 @@ _kv_get() {
 }
 
 # _kv_write <file> <key=value…>: replace those keys in <file> (other keys kept)
-# atomically. The temp file is mode 600 before any content is written.
+# atomically, mode 600 (the temp file is private before any content is written).
 _kv_write() {
-  local file="$1" tmp line pair k
+  local file="$1" pair rc=0
   shift
   for pair in "$@"; do
     case "$pair" in
@@ -83,24 +83,30 @@ _kv_write() {
     esac
   done
   mkdir -p "$(dirname "$file")"
-  tmp="$(umask 077; mktemp "$file.XXXXXX")" || {
-    printf 'Error: could not create a temporary file next to %s. Check free disk space and permissions.\n' "$file" >&2
-    return 1
-  }
-  chmod 600 "$tmp"
-  {
-    if [ -f "$file" ]; then
-      while IFS= read -r line || [ -n "$line" ]; do
-        for pair in "$@"; do
-          k="${pair%%=*}"
-          [ "${line%%=*}" != "$k" ] || continue 2
-        done
-        printf '%s\n' "$line"
-      done < "$file"
-    fi
-    printf '%s\n' "$@"
-  } > "$tmp" || { rm -f "$tmp"; printf 'Error: could not write %s. Check free disk space.\n' "$file" >&2; return 1; }
-  mv -fT "$tmp" "$file" || { rm -f "$tmp"; printf 'Error: could not replace %s. Check permissions on its folder.\n' "$file" >&2; return 1; }
+  write_atomic --mode 600 "$file" _kv_lines "$file" "$@" || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    1) printf 'Error: could not create a temporary file next to %s. Check free disk space and permissions.\n' "$file" >&2 ;;
+    2) printf 'Error: could not write %s. Check free disk space.\n' "$file" >&2 ;;
+    *) printf 'Error: could not replace %s. Check permissions on its folder.\n' "$file" >&2 ;;
+  esac
+  return 1
+}
+
+# _kv_lines <file> <key=value…>: print <file> without those keys, then the new pairs.
+_kv_lines() {
+  local file="$1" line pair k
+  shift
+  if [ -f "$file" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      for pair in "$@"; do
+        k="${pair%%=*}"
+        [ "${line%%=*}" != "$k" ] || continue 2
+      done
+      printf '%s\n' "$line"
+    done < "$file"
+  fi
+  printf '%s\n' "$@"
 }
 
 # id_load: export XX_CALL XX_GRID XX_NAME_OP from user.conf. A non-empty value

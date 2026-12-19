@@ -73,14 +73,13 @@ state_is_current() {
 
 # state_del <id>: forget the id's row (after an app is removed). No row is fine.
 state_del() {
-  local id="${1:-}" f tmp
+  local id="${1:-}" f
   [ -n "$id" ] || { log_error "state_del: no app id given."; return 2; }
   f="$(_state_file)"
   [ -f "$f" ] || return 0
-  tmp="$f.tmp.$$"
-  XX_S_ID="$id" awk -F'\t' '$1 != ENVIRON["XX_S_ID"]' "$f" > "$tmp" \
-    || { rm -f "$tmp"; log_error "Could not update the state file. Check free disk space and retry."; return 1; }
-  mv -f "$tmp" "$f" || { rm -f "$tmp"; log_error "Could not update the state file. Check free disk space and retry."; return 1; }
+  # shellcheck disable=SC2016  # an awk program, not shell
+  XX_S_ID="$id" write_atomic "$f" awk -F'\t' '$1 != ENVIRON["XX_S_ID"]' "$f" \
+    || { log_error "Could not update the state file. Check free disk space and retry."; return 1; }
 }
 
 # state_ids <status>: ids whose recorded status is exactly <status>, file order.

@@ -151,11 +151,9 @@ upgrade_decision() {
 }
 
 upgrade_decision_set() {
-  local f tmp
+  local f
   f="$(_upgrade_decision_file)"
-  tmp="$f.tmp.$$"
-  if ! { mkdir -p "${f%/*}" && printf '%s %s\n' "$1" "$(date +%s)" > "$tmp" && mv -f "$tmp" "$f"; }; then
-    rm -f "$tmp"
+  if ! { mkdir -p "${f%/*}" && write_atomic "$f" printf '%s %s\n' "$1" "$(date +%s)"; }; then
     log_warn "Could not save your answer to the update offer in $f; it may be asked again."
   fi
   return 0

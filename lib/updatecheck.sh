@@ -34,8 +34,7 @@ uc_pending() { _uc_read_tag "$(uc_file)"; }
 
 # _uc_write <file> <line>: atomic one-line write.
 _uc_write() {
-  mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" > "$1.tmp.$$" && mv -f "$1.tmp.$$" "$1" && return 0
-  rm -f "$1.tmp.$$"
+  mkdir -p "$(dirname "$1")" && write_atomic "$1" printf '%s\n' "$2" && return 0
   log_warn "Could not write $1. Check free disk space."
   return 1
 }

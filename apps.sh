@@ -1517,14 +1517,15 @@ _rns_block() {
 # _rns_edit <cfg> <awk program> [awk -v args]: rewrite the config atomically (mode 600:
 # it may hold the AmRRONNet passphrase).
 _rns_edit() {
-  local cfg="$1" prog="$2" tmp
+  local cfg="$1" prog="$2" rc=0
   shift 2
-  tmp="$(umask 077; mktemp "$cfg.XXXXXX")" || { method_fail disk_full "Could not create a temporary file next to $cfg. Check free disk space."; return 1; }
-  if ! { awk "$@" "$prog" "$cfg" > "$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$cfg"; }; then
-    rm -f "$tmp"
-    method_fail disk_full "Could not update $cfg. Check free disk space and permissions on ~/.reticulum."
-    return 1
-  fi
+  write_atomic --mode 600 "$cfg" awk "$@" "$prog" "$cfg" || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    1) method_fail disk_full "Could not create a temporary file next to $cfg. Check free disk space." ;;
+    *) method_fail disk_full "Could not update $cfg. Check free disk space and permissions on ~/.reticulum." ;;
+  esac
+  return 1
 }
 
 # _rns_add_block <cfg> <name>: insert the block right after the [interfaces] line
@@ -2659,9 +2660,8 @@ _ots_yml_set() {
     method_fail unsupported "$cfg has no '$1' line, so it does not look like OpenTAK Server's settings file. Move it aside, then retry (OpenTAK Server makes a new one)."
     return 1
   fi
-  if ! { ( umask 077; XX_T_K="$1" XX_T_V="$2" awk 'index($0, ENVIRON["XX_T_K"] ": ") == 1 { print ENVIRON["XX_T_K"] ": " ENVIRON["XX_T_V"]; next } { print }' "$cfg" > "$cfg.tmp" ) \
-      && chmod 600 "$cfg.tmp" && mv -f "$cfg.tmp" "$cfg"; }; then
-    rm -f "$cfg.tmp"
+  if ! XX_T_K="$1" XX_T_V="$2" write_atomic --mode 600 "$cfg" \
+      awk 'index($0, ENVIRON["XX_T_K"] ": ") == 1 { print ENVIRON["XX_T_K"] ": " ENVIRON["XX_T_V"]; next } { print }' "$cfg"; then
     method_fail disk_full "Could not update $cfg. Check free disk space and retry."
     return 1
   fi
@@ -2692,9 +2692,7 @@ _ots_config() {
     _ots_yml_set OTS_ENABLE_TCP_STREAMING_PORT false || return 1
     # Last: once the placeholder is gone, this is no longer a first install.
     pw="$(_ots_newpw)" || { method_fail unknown "Could not make a random database password. Retry."; return 1; }
-    if ! { ( umask 077; XX_T_PW="$pw" awk '{ gsub(/POSTGRESQL_PASSWORD/, ENVIRON["XX_T_PW"]); print }' "$cfg" > "$cfg.tmp" ) \
-        && chmod 600 "$cfg.tmp" && mv -f "$cfg.tmp" "$cfg"; }; then
-      rm -f "$cfg.tmp"
+    if ! XX_T_PW="$pw" write_atomic --mode 600 "$cfg" awk '{ gsub(/POSTGRESQL_PASSWORD/, ENVIRON["XX_T_PW"]); print }' "$cfg"; then
       method_fail disk_full "Could not update $cfg. Check free disk space and retry."
       return 1
     fi
