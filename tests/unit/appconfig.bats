@@ -281,3 +281,40 @@ seed_models() {
   grep -qx '#amrron-off: gridsq=CN87up' "$HOME/arim/arim.ini"
   run -1 grep -q '^gridsq' "$HOME/arim/arim.ini"
 }
+
+# ---- re-review edge cases ----
+@test "nocall rereview 1: a [tnc] section without listen/enpingack gets them added as FALSE (fail closed)" {
+  export XX_CALL=NOCALL XX_GRID=""
+  prep arim varim
+  mkdir -p "$HOME/arim" "$HOME/varim"
+  printf '[tnc]\nmycall = NOCALL\nlisten = TRUE\nenpingack = TRUE\n[tnc]\nmycall = NOCALL\n[arim]\nmycall = NOCALL\n' > "$HOME/arim/arim.ini"
+  printf '[port]\nmycall = NOCALL\nlisten = ON\n[port]\nmycall = NOCALL\n[arim]\nmycall = NOCALL\n' > "$HOME/varim/varim.ini"
+  run template_render_all
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^listen=FALSE$' "$HOME/arim/arim.ini")" -eq 2 ]
+  [ "$(grep -c '^enpingack=FALSE$' "$HOME/arim/arim.ini")" -eq 2 ]
+  [ "$(grep -c '^listen=OFF$' "$HOME/varim/varim.ini")" -eq 2 ]
+  # The second section really holds them (not appended after [arim]).
+  [ "$(awk '/^\[/{s++} s==2 && /^listen=FALSE$/' "$HOME/arim/arim.ini" | wc -l)" -eq 1 ]
+  run -1 awk '/^\[arim\]/{a=1} a && /^(listen|enpingack)=/{f=1} END{exit !f}' "$HOME/arim/arim.ini"
+  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87\n' > "$XX_CONFIG_DIR/user.conf"
+  template_render_all
+  [ "$(grep -c '^listen=TRUE$' "$HOME/arim/arim.ini")" -eq 2 ]
+  run -1 grep -q 'FALSE' "$HOME/arim/arim.ini"
+  [ "$(grep -c '^listen=ON$' "$HOME/varim/varim.ini")" -eq 2 ]
+}
+
+@test "nocall rereview 2: an active gridsq next to our commented one is never written twice" {
+  prep arim
+  mkdir -p "$HOME/arim"
+  printf '[tnc]\nmycall = KD7ABC\n#amrron-off: gridsq = FN31\ngridsq = EM10\n[arim]\nmycall = KD7ABC\n' > "$HOME/arim/arim.ini"
+  template_render_all
+  [ "$(grep -c 'gridsq' "$HOME/arim/arim.ini")" -eq 1 ]
+  grep -qx 'gridsq=CN87up' "$HOME/arim/arim.ini"
+  # Blank grid: the active one is commented out, and only one commented copy stays.
+  printf '[tnc]\nmycall = KD7ABC\ngridsq = EM10\n#amrron-off: gridsq = FN31\n[arim]\nmycall = KD7ABC\n' > "$HOME/arim/arim.ini"
+  printf 'XX_CALL=KD7ABC\nXX_GRID=\n' > "$XX_CONFIG_DIR/user.conf"
+  template_render_all
+  [ "$(grep -c 'gridsq' "$HOME/arim/arim.ini")" -eq 1 ]
+  grep -qx '#amrron-off: gridsq = EM10' "$HOME/arim/arim.ini"
+}

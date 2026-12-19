@@ -277,12 +277,16 @@ _tpl_plain_flush() {
   done
 }
 
-# _tpl_ini_flush <section>: print managed keys of that section not yet written.
+# _tpl_ini_flush <section>: print the managed keys of that section not yet written in the
+# section being closed. Run inside _tpl_ini_merge: "here" (its local) holds the managed lines
+# this section already has, so a file with several sections of one name (ARIM's [tnc])
+# gets every missing key in each of them.
 _tpl_ini_flush() {
   local i
   for i in "${!_TI_K[@]}"; do
-    if [ "${_TI_S[i]}" = "$1" ] && [ "${_TI_D[i]}" = 0 ]; then
+    if [ "${_TI_S[i]}" = "$1" ] && [ -z "${here[$i]+x}" ]; then
       printf '%s\n' "${_TI_L[i]}" || return 1
+      here[$i]=1
       _TI_D[i]=1
     fi
   done
@@ -298,9 +302,9 @@ _tpl_ini_key() {
 # Rendered "off" lines (_TPL_OFF + key=...) comment that key out in their section; a line
 # we commented out earlier comes back as the managed line once the key has a value again.
 _tpl_ini_merge() {
-  local line k i cur="" hit s inner
+  local line k i cur="" hit s inner n=0
   local re_sec='^\[([^]]*)\][[:space:]]*$'
-  local -A seen=() off=()
+  local -A seen=() off=() here=() active=()
   _TI_S=(); _TI_K=(); _TI_L=(); _TI_D=()
   while IFS= read -r line || [ -n "$line" ]; do
     if [[ "$line" =~ $re_sec ]]; then cur="${BASH_REMATCH[1]}"; continue; fi
@@ -313,10 +317,19 @@ _tpl_ini_merge() {
     case "$k" in '#'*|';'*) continue ;; esac
     _TI_S+=("$cur"); _TI_K+=("$k"); _TI_L+=("$line"); _TI_D+=(0)
   done <<< "$2"
-  cur=""
+  # Keys with an active line, per section (numbered in file order): our commented copy of
+  # such a key is dropped, so the key is never written twice.
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" =~ $re_sec ]]; then n=$((n + 1)); continue; fi
+    [[ "$line" == *=* && "$line" != '#'* && "$line" != ';'* ]] || continue
+    active["$n|$(_tpl_ini_key "$line")"]=1
+  done < "$1"
+  cur=""; n=0
   while IFS= read -r line || [ -n "$line" ]; do
     if [[ "$line" =~ $re_sec ]]; then
       _tpl_ini_flush "$cur" || return 1
+      here=()
+      n=$((n + 1))
       cur="${BASH_REMATCH[1]}"
       seen["s:$cur"]=1
       printf '%s\n' "$line" || return 1
@@ -326,9 +339,11 @@ _tpl_ini_merge() {
     if [[ "$line" == "$_TPL_OFF"* ]]; then
       # Ours, commented out earlier: back as the managed line when the key is managed again.
       inner="$(_tpl_ini_key "${line#"$_TPL_OFF"}")"
+      [ -z "${active["$n|$inner"]+x}" ] || continue
       for i in "${!_TI_K[@]}"; do
         if [ "${_TI_S[i]}" = "$cur" ] && [ "${_TI_K[i]}" = "$inner" ]; then
           printf '%s\n' "${_TI_L[i]}" || return 1
+          here[$i]=1
           _TI_D[i]=1
           hit=1
           break
@@ -343,6 +358,7 @@ _tpl_ini_merge() {
       for i in "${!_TI_K[@]}"; do
         if [ "${_TI_S[i]}" = "$cur" ] && [ "${_TI_K[i]}" = "$k" ]; then
           printf '%s\n' "${_TI_L[i]}" || return 1
+          here[$i]=1
           _TI_D[i]=1
           hit=1
           break
@@ -355,6 +371,7 @@ _tpl_ini_merge() {
   for i in "${!_TI_K[@]}"; do
     s="${_TI_S[i]}"
     if [ "${_TI_D[i]}" = 0 ] && [ -n "$s" ] && [ -z "${seen["s:$s"]+x}" ]; then
+      here=()
       printf '\n[%s]\n' "$s" || return 1
       _tpl_ini_flush "$s" || return 1
       seen["s:$s"]=1
