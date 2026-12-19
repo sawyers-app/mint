@@ -525,6 +525,48 @@ _harden_explain() {
   esac
 }
 
+# _harden_ask_ssh_rule: with an SSH server installed, ask whether the firewall should allow
+# incoming SSH (rc 0 = yes, add ufw-ssh). rc 1 = no SSH server, or the answer was no (then
+# a warning). Shared by harden_menu and harden_security.
+_harden_ask_ssh_rule() {
+  _harden_ssh_installed || return 1
+  if ui_confirm "An SSH server is installed. Also allow incoming SSH (rate-limited)?"; then
+    return 0
+  fi
+  ui_note "Warning: with the firewall on and no SSH rule, NEW SSH logins to this computer will be blocked."
+  return 1
+}
+
+# harden_security: the one "Security" choice (firewall, Wi-Fi privacy, SSH login protection,
+# Lynis check). Shows what it does once and asks one question. Under --yes (XX_YES=1) or
+# when the answer is no (or there is no keyboard) nothing is turned on.
+harden_security() {
+  local item ssh=0
+  local -a items=(ufw mac)
+  _harden_ssh_installed && ssh=1
+  [ "$ssh" = 0 ] || items+=(fail2ban)
+  items+=(lynis)
+  if [ "${XX_YES:-}" = 1 ]; then
+    ui_note "Security: the packages are installed, but nothing is turned on. Run '$XX_PREFIX harden' to turn it on."
+    return 0
+  fi
+  ui_header "Security"
+  for item in "${items[@]}"; do printf '\n'; _harden_explain "$item"; done
+  printf '\n'
+  [ "$ssh" = 1 ] || ui_note "Fail2ban only guards SSH logins and stays off, because no SSH server is installed."
+  ui_note "Everything above can be undone with '$XX_PREFIX harden --undo'."
+  if ! ui_confirm "Turn all of this on?" --default-yes; then
+    ui_note "Nothing was turned on. Run '$XX_PREFIX harden' whenever you want it."
+    return 0
+  fi
+  local -a apply=(ufw)
+  ! _harden_ask_ssh_rule || apply+=(ufw-ssh)
+  apply+=(mac)
+  [ "$ssh" = 0 ] || apply+=(fail2ban)
+  apply+=(lynis)
+  harden_apply "${apply[@]}"
+}
+
 # harden_menu: interactive. Nothing is pre-selected; choosing nothing changes nothing.
 harden_menu() {
   local ssh=0 item choice line
@@ -534,6 +576,7 @@ harden_menu() {
   opts+=(opensnitch lynis)
   ui_header "Hardening (optional)"
   ui_note "None of this is done by Easy Install. Everything chosen here can be undone later."
+  ui_note "The quick way: in Pick categories > Security, one choice turns on the firewall, Wi-Fi privacy, login protection (with an SSH server) and a security check. Use this menu to fine-tune: key-only SSH, OpenSnitch, random MAC addresses."
   for item in "${opts[@]}"; do printf '\n'; _harden_explain "$item"; done
   printf '\n'
   while IFS= read -r line; do [ -z "$line" ] || picks+=("$line"); done < <(ui_multi "Choose what to apply" "" "${opts[@]}")  # cancel (Esc/q) prints nothing = choose nothing
@@ -545,11 +588,7 @@ harden_menu() {
     case "$item" in
       ufw)
         apply+=(ufw)
-        if [ "$ssh" = 1 ] && ui_confirm "An SSH server is installed. Also allow incoming SSH (rate-limited)?"; then
-          apply+=(ufw-ssh)
-        elif [ "$ssh" = 1 ]; then
-          ui_note "Warning: with the firewall on and no SSH rule, NEW SSH logins to this computer will be blocked."
-        fi ;;
+        ! _harden_ask_ssh_rule || apply+=(ufw-ssh) ;;
       mac)
         choice="$(ui_choose "MAC address mode" "stable (recommended)" "random")" || choice="stable (recommended)"
         if [ "$choice" = random ]; then

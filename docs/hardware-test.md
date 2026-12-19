@@ -296,6 +296,11 @@ interfaces, not just localhost, so on a shared network anyone could connect to t
 - [ ] `ss -ltnp | grep -E ':(8515|8516)\b'`
 - **Expect:** both ports listed, probably as `0.0.0.0:8515` / `0.0.0.0:8516` (or `*:`).
   **Record** exactly what it shows.
+- [ ] The one Security choice: `amrron setup` -> **Pick categories** -> **Security** -> pick it, answer **yes** once.
+  **Expect:** `sudo ufw status` says `Status: active`; the Wi-Fi MAC setting is saved
+  (`/etc/NetworkManager/conf.d/99-amrron-mac.conf` exists, `wifi.cloned-mac-address=stable`); the Lynis report
+  exists (`/var/log/lynis-report.dat`); Fail2ban is on only if an SSH server is installed. With `--yes`
+  nothing is turned on and it says "Run 'amrron harden' to turn it on." `amrron harden --undo` restores all of it.
 - [ ] Turn on the firewall: `amrron harden` (or `amrron setup` -> **Harden this system**) -> choose **UFW**
   (default deny incoming). Then `sudo ufw status verbose` and, from a **second computer on
   the same network**, `nc -vz <this-machine-ip> 8515`.

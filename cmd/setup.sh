@@ -192,6 +192,10 @@ _setup_run() {
   # gum may have just been installed: forget cached command paths so the next
   # menu finds it and switches from plain prompts to gum.
   hash -r
+  # Picked Security: its packages are in; now the one question (never during Easy Install).
+  if _setup_has_id security "$@" && [ "$(state_get security status 2>/dev/null)" = ok ]; then
+    harden_security || rc=$?
+  fi
   _setup_render
   menu_refresh
   uc_ensure

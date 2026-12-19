@@ -52,8 +52,11 @@ installs the apps below, one at a time, with a progress line for each. If one
 app fails, the rest still install, and the summary at the end tells you exactly how
 to retry it.
 
-Easy Install **never** changes your firewall, fail2ban or OpenSnitch settings
-(those are optional: `amrron harden`, or `amrron setup` then "Harden this system"). The status
+Easy Install **never** changes your firewall, fail2ban or OpenSnitch settings.
+Those are optional: in `amrron setup`, Pick categories > Security is one choice that asks
+once, then turns on the firewall, Wi-Fi address privacy, SSH login protection and a
+Lynis security check (`amrron harden --undo` puts it all back). `amrron harden` stays
+for fine-tuning (key-only SSH, OpenSnitch, random Wi-Fi addresses). The status
 overlay (Conky) is always installed and started with your desktop.
 
 <!-- easy-install:start -->
@@ -135,8 +138,6 @@ overlay (Conky) is always installed and started with your desktop.
 - PGPony: Simple OpenPGP program for encrypting, signing and checking messages and files.
 - PFTE (Paranoia File and Text Encryption): Encrypt files and text with a password, for sending secure messages over radio.
 - Wireshark: Look at the network traffic on your computer, for troubleshooting and learning.
-- Lynis: Security checkup: scans your computer and lists what to fix.
-- UFW firewall: A simple firewall that blocks unwanted connections to your computer.
 
 **Helpers**
 
@@ -452,7 +453,7 @@ Removing the tools keeps the saved firmware; delete that folder yourself to free
 - Nothing the installer downloads is ever piped straight into a shell, and nothing is run as root except
   single commands that need it (installing packages, rules for your radio's USB).
 - Passwords are kept in a private file only you can read.
-- Hardening (firewall, brute-force protection, network privacy) is opt-in and undoable: `amrron harden` (or `amrron setup` then "Harden this system"). Easy Install may install the UFW package but never turns it on.
+- Hardening (firewall, brute-force protection, network privacy) is opt-in and undoable: pick **Security** in Pick categories (one question, then it is on), or fine-tune with `amrron harden` (or `amrron setup` then "Harden this system"). `amrron harden --undo` puts it all back. Easy Install may install the UFW package but never turns it on.
 - Pat's web page listens only on this computer (`localhost:8080`). The ARDOP modem
   (ardopcf, ports 8515-8516) accepts connections from your local network while a
   Winlink ARDOP mode runs; turn on the firewall with `amrron harden` to keep other

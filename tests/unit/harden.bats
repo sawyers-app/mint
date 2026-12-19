@@ -274,8 +274,11 @@ setup() {
   if [ -f "$REPO_ROOT/cmd/setup.sh" ]; then
     # The only hardening call is the main menu's own "Harden this system" item;
     # Easy Install never reaches it (behaviour tested in setup.bats).
+    # (and the Security choice's one question, asked after a run that picked it; it never
+    # runs for Easy Install because "security" is easy=no)
     run grep -c 'harden_' "$REPO_ROOT/cmd/setup.sh"
-    [ "$output" = 1 ]
+    [ "$output" = 2 ]
+    grep -q 'harden_security' "$REPO_ROOT/cmd/setup.sh"
     grep -q '"Harden this system"\*) harden_menu ' "$REPO_ROOT/cmd/setup.sh"
     run sed -n '/^_setup_easy() {/,/^}/p' "$REPO_ROOT/cmd/setup.sh"
     [[ "$output" == *"_setup_run"* ]]
@@ -465,4 +468,112 @@ _ssh_setup() {
   run harden_menu <<< $'4\ny'
   [ "$status" -eq 0 ]
   [ -e "$SSHDROP" ]
+}
+
+# ---------------------------------------------------------------- the one Security choice
+
+_sec_stub_apply() { harden_apply() { printf '%s\n' "$*" >> "$BATS_TEST_TMPDIR/applied"; }; }
+
+@test "security: not in Easy Install; ufw, fail2ban and lynis are hidden helpers" {
+  cat_load "$REPO_ROOT/apps.sh"
+  [ "$(cat_get security easy)" = no ]
+  [ "$(cat_get security method)" = config ]
+  [ "$(cat_get security deps)" = "ufw fail2ban lynis" ]
+  ! cat_ids_where easy yes | grep -qx security
+  local id
+  for id in ufw fail2ban lynis; do cat_hidden "$id"; done
+  ! cat_hidden security
+  ! cat_hidden opensnitch
+}
+
+@test "security: yes turns on ufw, mac and lynis (no SSH server: fail2ban stays off, with a note)" {
+  _sec_stub_apply
+  run harden_security <<< "y"
+  [ "$status" -eq 0 ]
+  assert_output --partial "FIREWALL (ufw)"
+  assert_output --partial "WI-FI MAC ADDRESS"
+  assert_output --partial "LYNIS"
+  assert_output --partial "Turn all of this on?"
+  assert_output --partial "Fail2ban only guards SSH logins and stays off"
+  rm -f "$BATS_TEST_TMPDIR/applied"
+  harden_security <<< "y" >/dev/null
+  [ "$(cat "$BATS_TEST_TMPDIR/applied")" = "ufw mac lynis" ]
+}
+
+@test "security: with an SSH server it adds fail2ban and asks the SSH-rule question once" {
+  export DPKG_STUB_INSTALLED="ufw fail2ban opensnitch python3-opensnitch-ui lynis openssh-server"
+  _sec_stub_apply
+  run harden_security <<< $'y\ny'
+  assert_output --partial "FAIL2BAN"
+  assert_output --partial "allow incoming SSH"
+  rm -f "$BATS_TEST_TMPDIR/applied"
+  harden_security <<< $'y\ny' >/dev/null
+  [ "$(cat "$BATS_TEST_TMPDIR/applied")" = "ufw ufw-ssh mac fail2ban lynis" ]
+  : > "$BATS_TEST_TMPDIR/applied"
+  run harden_security <<< $'y\nn'
+  assert_output --partial "NEW SSH logins"
+  : > "$BATS_TEST_TMPDIR/applied"
+  harden_security <<< $'y\nn' >/dev/null
+  [ "$(cat "$BATS_TEST_TMPDIR/applied")" = "ufw mac fail2ban lynis" ]
+}
+
+@test "security: no (or no keyboard) turns nothing on and says how to later" {
+  _sec_stub_apply
+  run harden_security <<< "n"
+  [ "$status" -eq 0 ]
+  assert_output --partial "Nothing was turned on"
+  assert_output --partial "$XX_PREFIX harden"
+  [ ! -e "$BATS_TEST_TMPDIR/applied" ]
+  run harden_security < /dev/null
+  [ "$status" -eq 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/applied" ]
+}
+
+@test "security: --yes never turns anything on and prints the hint" {
+  _sec_stub_apply
+  XX_YES=1 run harden_security <<< "y"
+  [ "$status" -eq 0 ]
+  assert_output --partial "Run '$XX_PREFIX harden' to turn it on."
+  [ ! -e "$BATS_TEST_TMPDIR/applied" ]
+}
+
+@test "security: removing it runs harden_undo; the check wants the three packages" {
+  cat_load "$REPO_ROOT/apps.sh"
+  harden_undo() { echo undo >> "$BATS_TEST_TMPDIR/applied"; }
+  security::remove
+  [ "$(cat "$BATS_TEST_TMPDIR/applied")" = undo ]
+  security::check
+  DPKG_STUB_INSTALLED="ufw lynis"
+  ! security::check
+}
+
+@test "security: picked through setup, yes applies the real items; --yes installs only" {
+  export XX_UI=plain XX_REPO_DIR="$REPO_ROOT" XX_DF_GB=100 XX_ON_BATTERY=0 CURL_STUB_RC=0
+  export XX_DPKG_UPDATES_DIR="$BATS_TEST_TMPDIR/dpkg-updates"; mkdir -p "$XX_DPKG_UPDATES_DIR"; unset XDG_SESSION_TYPE
+  export XX_OS_RELEASE="$BATS_TEST_TMPDIR/os-release"
+  printf 'VERSION_CODENAME=wilma\n' > "$XX_OS_RELEASE"
+  export XX_CATALOG="$BATS_TEST_TMPDIR/apps.sh"
+  cat > "$XX_CATALOG" <<'CAT'
+catdesc security "Keys"
+app ufw name="UFW" cat=security platform=none easy=no hidden=yes method=apt pkg=ufw desc="fw"
+app fail2ban name="Fail2ban" cat=security platform=none easy=no hidden=yes method=apt pkg=fail2ban desc="f2b"
+app lynis name="Lynis" cat=security platform=none easy=no hidden=yes method=apt pkg=lynis desc="l"
+app security name="Security" cat=security platform=none easy=no method=config deps="ufw fail2ban lynis" desc="s"
+security::check() { pkg_installed ufw && pkg_installed fail2ban && pkg_installed lynis; }
+security::remove() { harden_undo; }
+CAT
+  mkdir -p "$XDG_CONFIG_HOME/amrron"
+  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87\nXX_NAME_OP=Pat\n' > "$XDG_CONFIG_HOME/amrron/user.conf"
+  mkdir -p "$XDG_STATE_HOME/amrron"; printf 'declined 1\n' > "$XDG_STATE_HOME/amrron/system-update"
+  export XX_REBOOT_REQUIRED_FILE="$BATS_TEST_TMPDIR/reboot-required"
+  run "$REPO_ROOT/bin/dispatch" setup --only security --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Run 'amrron harden' to turn it on."* ]]
+  run grep -E '^ufw --force enable$' "$STUB_LOG"
+  [ "$status" -eq 1 ]
+  [ "$(awk -F'\t' '$1 == "security" { print $4 }' "$XDG_STATE_HOME/amrron/state.tsv")" = ok ]
+  run "$REPO_ROOT/bin/dispatch" setup --only security --reinstall <<< "y"
+  [ "$status" -eq 0 ]
+  grep -qE '^ufw --force enable$' "$STUB_LOG"
+  grep -q 'wifi.cloned-mac-address=stable' "$DROPIN"
 }

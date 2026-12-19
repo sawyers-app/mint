@@ -76,12 +76,12 @@ installed() { # installed <id…>: already installed (state + check)
   run -1 grep -nE '(^|[^a-z-])(freedv|putty|minicom|onboard)([^a-z-]|$)' "$REPO_ROOT/apps.sh" "$REPO_ROOT/tests/integration/known-container-gaps.txt"
 }
 
-@test "catalog: exactly these ten apps are hidden" {
+@test "catalog: exactly these thirteen apps are hidden" {
   load_libs
   cat_load "$REPO_ROOT/apps.sh"
   local got want
   got="$(cat_ids_where hidden yes | sort | tr '\n' ' ')"
-  want="adb amrron-keys apksigner gum hamlib jq keyd meshcore-tools qrencode uad-ng "
+  want="adb amrron-keys apksigner fail2ban gum hamlib jq keyd lynis meshcore-tools qrencode uad-ng ufw "
   [ "$got" = "$want" ]
 }
 

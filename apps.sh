@@ -706,7 +706,7 @@ app wireshark \
 
 # source: https://cisofy.com/lynis/
 app lynis \
-  name="Lynis" cat=security platform=none easy=yes \
+  name="Lynis" cat=security platform=none easy=yes hidden=yes \
   method=apt-repo pkg=lynis bin=lynis \
   key_url="https://packages.cisofy.com/keys/cisofy-software-public.key" \
   key_fpr=84FAA9983B24AEF24D6C87F1FEBB7D1812576482 \
@@ -725,17 +725,30 @@ app opensnitch \
 
 # source: https://packages.ubuntu.com/noble/fail2ban
 app fail2ban \
-  name="Fail2ban" cat=security platform=none easy=no \
+  name="Fail2ban" cat=security platform=none easy=no hidden=yes \
   method=apt pkg=fail2ban bin=fail2ban-client \
   desc="Blocks computers that keep guessing your passwords." \
   note="Only installed when you pick it. The installer switches it off straight after installing, because the Linux Mint package would start watching SSH logins on its own. It is switched on only by Hardening (amrron harden)."
 
 # source: https://packages.ubuntu.com/noble/ufw
 app ufw \
-  name="UFW firewall" cat=security platform=none easy=yes \
+  name="UFW firewall" cat=security platform=none easy=yes hidden=yes \
   method=apt pkg=ufw bin=ufw \
   desc="A simple firewall that blocks unwanted connections to your computer." \
   note="Installed only, and not turned on. Choose its rules in Hardening (amrron harden)."
+
+# One choice for the four hardening items. The packages come in as its deps; the question
+# and the turning-on happen in the foreground after the install (harden_security in
+# lib/harden.sh), because an install job has no keyboard. Never part of Easy Install.
+# source: https://cisofy.com/lynis/ (it bundles ufw, fail2ban and lynis; see their rows)
+app security \
+  name="Security (firewall, login protection, Wi-Fi privacy, security check)" cat=security platform=none easy=no \
+  method=config deps="ufw fail2ban lynis" \
+  desc="Turns on the firewall, Wi-Fi address privacy, SSH login protection and a security check, after one question." \
+  note="Asks once, then turns on: the UFW firewall (blocks unwanted incoming connections), a stable fake Wi-Fi MAC address, Fail2ban for SSH logins (only if an SSH server is installed), and a Lynis security check. 'amrron harden --undo' puts it all back."
+
+security::check() { pkg_installed ufw && pkg_installed fail2ban && pkg_installed lynis; }
+security::remove() { harden_undo; }
 
 # --- Desktop ------------------------------------------------------------------
 
