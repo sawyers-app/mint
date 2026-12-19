@@ -233,6 +233,7 @@ _block() { tr -d '\n' < "$MENU" | grep -o "<Menu>[[:space:]]*<Name>$1</Name>.*" 
 _load_setup() {
   source "$REPO_ROOT/lib/identity.sh"
   source "$REPO_ROOT/lib/template.sh"
+  source "$REPO_ROOT/lib/updatecheck.sh"
   source "$REPO_ROOT/cmd/setup.sh"
   export XX_DESKTOP_DIR="$HOME/Desktop"
   echo no > "$XX_STATE_DIR/desktop-shortcuts"
