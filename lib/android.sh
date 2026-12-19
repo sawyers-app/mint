@@ -50,6 +50,7 @@ AND_ATAK_CERT=${XX_ANDROID_ATAK_CERT:-94cf4bac08acfd8a90ddfce88f5772215ae0639833
 # "CN=TAK Product Center ATAK Untrusted Plugin Release, O=TAK": certificate SHA-256 below.
 AND_PLUGIN_CERT=${XX_ANDROID_PLUGIN_CERT:-f24a38057275fcecf67be975ab803d12f75dc23581bef69cba9eb03a15bb8c17}
 AND_PLUGINS_TSV=${XX_ANDROID_PLUGINS:-}
+AND_RECOMMENDED_TSV=${XX_ANDROID_RECOMMENDED:-}
 # Names that look like calling, SIM or emergency-alert parts (see and_build_plan).
 AND_TEL_GUARD='ims|telephony|carrierconfig|emergency|iwlan|qualifiednetworks|\.stk|simapp|simtoolkit|cellbroadcast|dialer|incallui|\.phone($|\.)|\.server\.telecom|euicc'
 # Google-named parts of Android itself (module APKs, their overlays and resources): kept.

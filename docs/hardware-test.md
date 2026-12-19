@@ -532,6 +532,13 @@ Samsung A16 5G; any other phone counts as untested).
   `-a android.intent.action.SET_WALLPAPER`): one `package/class` line each, which is what
   the debloat step reads to keep the home screen and the wallpaper pickers.
 - [ ] Steps 2 and 4: with the phone plugged in by USB, the brand is found and the question is skipped.
+- [ ] Step 8 with HeliBoard installed but not the keyboard: it is switched on and set by itself
+  (`ime list -a -s` shows its id). **Record:** the id, and whether a Samsung needs the manual steps.
+- [ ] Step 11: the three PGP keys are always copied. With OpenKeychain installed, each key opens
+  its import screen (a file:// link to /sdcard). **Record:** per Android version, whether
+  OpenKeychain can read the file or shows an error (then the manual steps are the way).
+- [ ] Step 7 with Aurora Store installed: MeshCore and NXP TagWriter each open on their Aurora
+  Store page; Install, then Check again says installed.
 - [ ] The QR step: maximise the terminal first; the whole code (67 columns, 33 lines) fits
   and the next-steps lines show under it.
 - [ ] After debloat and a reboot, with and without a SIM: the emergency-calling screen opens

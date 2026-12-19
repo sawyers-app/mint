@@ -16,6 +16,8 @@
 #   home       package that resolves as the home screen; browser: package that opens https links
 #   homes      every package that answers HOME (default: home)
 #   wallpapers every package that answers SET_WALLPAPER (default: none)
+#   allimes    every installed keyboard for `ime list -a -s` (default: same as imes)
+#   ime-enabled / am-started: written by the stub (`ime enable <id>`, `am start ...` lines)
 #   imes       enabled keyboards, "pkg/class" lines for `ime list -s` (default: the default keyboard)
 #   dialer     the DIALER role holder and system dialer
 #   sms        the SMS role holder (default: none)
@@ -133,6 +135,13 @@ one() {  # one shell command, as a word list
     "settings put "*) ;;
     "ime list -s")
       if [ -f "$P/imes" ]; then cat "$P/imes"; else p="$(setting secure default_input_method)"; [ -z "$p" ] || printf '%s\n' "$p"; fi ;;
+    "ime list -a -s")
+      if [ -f "$P/allimes" ]; then cat "$P/allimes"; elif [ -f "$P/imes" ]; then cat "$P/imes"; else p="$(setting secure default_input_method)"; [ -z "$p" ] || printf '%s\n' "$p"; fi ;;
+    "ime enable "*) printf '%s\n' "$3" >> "$P/ime-enabled" ;;
+    "ime set "*)
+      { grep -v '^secure default_input_method=' "$P/settings" || [ $? -eq 1 ]; printf 'secure default_input_method=%s\n' "$3"; } > "$P/settings.tmp"
+      mv "$P/settings.tmp" "$P/settings" ;;
+    "am start "*) printf '%s\n' "$a" >> "$P/am-started"; echo "Starting: Intent { $a }" ;;
     "cmd package query-activities"*)
       # The layout of AOSP PackageManagerShellCommand.runQueryIntentActivities:
       # --brief alone: "N activities found:", "  Activity #i:", then the resolve-info line and
