@@ -9,7 +9,8 @@ Usage: ${XX_PREFIX} opentak <password | firewall | plain on | plain off>
   password    show the web page login (administrator) and the passwords made at install
   firewall    open OpenTAK Server's ports to your local network only (the firewall must be on)
   plain on    also let old TAK apps that cannot use certificates connect: plain TAK on port
-              8088 and the Marti API on 8080. These are unencrypted and have no login. Asks first.
+              8088 and the Marti API on 8080. These are unencrypted and have no login. Asks first;
+              needs the firewall on ('${XX_PREFIX} harden'), which keeps them to your local network.
   plain off   switch those plain ports off again (the default)
 U
 }
@@ -42,7 +43,7 @@ _opentak_firewall() {
   _opentak_ready || return 1
   _ots_firewall || return 1
   if [ "$_OTS_FW" != open ]; then
-    ui_fail "The firewall is not on, so no rules were added. Fix: $(_ots_fw_fix)."
+    ui_fail "The firewall is not on (or lets every incoming connection in), so no rules were added. Fix: $(_ots_fw_fix)."
     return 1
   fi
   ui_ok "OpenTAK Server's firewall rules are in place."
@@ -53,6 +54,12 @@ _opentak_plain_on() {
   if [ -s "$_OTS_PLAIN_REC" ]; then
     ui_ok "The plain ports (8080, 8088) are already on. Switch them off with: $XX_PREFIX opentak plain off"
     return 0
+  fi
+  # Like Pat's LAN page: a no-login port is only opened behind a firewall that refuses
+  # incoming connections by default (then the rules let in your local network only).
+  if ! harden_fw_default_deny; then
+    ui_fail "The firewall is not on (or lets every incoming connection in), so the plain ports would be open to every network this computer joins (a café or hotel Wi-Fi too). Nothing was changed. $(harden_fw_fix)"
+    return 1
   fi
   printf '%s\n' "WARNING: the plain ports are unencrypted and have no login. Anyone on your network can read every position, chat and file sent through them, and send fake ones. Only switch them on for old TAK apps that cannot use certificates (port 8089 with enrollment is the safe way)."
   if [ "${XX_YES:-}" != 1 ] && ! ui_confirm "Switch on the plain ports 8080 and 8088?"; then

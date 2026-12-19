@@ -10,14 +10,18 @@
 # Secrets go in only with --with-secrets: the password store (secrets.conf, and Pat's
 # copy of the Winlink password, blanked otherwise), the VARA licence keys (VARA.ini,
 # VARAFM.ini), Reticulum's config and identities (private keys and the network
-# passphrase) and QtTermTCP's settings (~/.config/G8BPQ: they can hold host passwords). ~/.gnupg (PGP private keys) needs --with-gpg. Never included at all: SSH
-# private keys, logs. System files (udev rules, time sync) are not backed up: they are
-# journaled changes, and '$XX_PREFIX radio' writes them again from the saved settings.
+# passphrase), QtTermTCP's settings (~/.config/G8BPQ: they can hold host passwords) and
+# OpenTAK Server's ~/ots (its passwords and the CA's private key; not its logs, video
+# recordings or the MediaMTX program). ~/.gnupg (PGP private keys) needs --with-gpg.
+# Never included at all: SSH private keys, logs, a leftover temporary copy of secrets.conf,
+# OpenTAK Server's PostgreSQL database (the user is told to pg_dump it). System files (udev
+# rules, time sync) are not backed up: they are journaled changes, and '$XX_PREFIX radio'
+# writes them again from the saved settings. Also in: the Android phone records
+# ($XX_STATE_DIR/android: what '$XX_PREFIX android' switched off and kept, and each phone's
+# starting state), so '$XX_PREFIX android --restore --all' works after a rebuild.
 #
 # Archives are built in our private cache at mode 600, then copied to the destination
-# (a USB stick formatted FAT32/exFAT cannot keep that mode: the user is told).
-# Also in: the Android phone records ($XX_STATE_DIR/android: what '$XX_PREFIX android' switched
-# off and kept, and each phone's starting state), so --restore --all works after a rebuild. Restore
+# (a USB stick formatted FAT32/exFAT cannot keep that mode: the user is told). Restore
 # accepts only plain files at paths a backup can contain, lists what it will overwrite,
 # asks, keeps a pre-restore safety copy (itself restorable), and merges SSH keys into
 # ~/.ssh/authorized_keys instead of replacing it (key-only SSH must never lock anyone out).
@@ -56,7 +60,8 @@ _bk_items() {
       "$vara/VARA FM/VARAFM.ini" \
       "$HOME/.reticulum/config" \
       "$HOME/.reticulum/storage/*identity*" \
-      "$cfg/G8BPQ"
+      "$cfg/G8BPQ" \
+      "$HOME/ots"
   fi
   [ "${2:-0}" = 0 ] || printf '%s\n' "$HOME/.gnupg"
 }
@@ -68,7 +73,7 @@ _bk_is_secret() {
   local g8rel="${XDG_CONFIG_HOME:-$HOME/.config}/G8BPQ"
   g8rel="${g8rel#"$HOME"/}"
   case "$1" in
-    "$cfgrel/secrets.conf"|"$patrel"|*/VARA.ini|*/VARAFM.ini|.reticulum/*|.gnupg/*|"$g8rel"/*) return 0 ;;
+    "$cfgrel"/secrets.conf*|"$patrel"|*/VARA.ini|*/VARAFM.ini|.reticulum/*|.gnupg/*|"$g8rel"/*|ots/*) return 0 ;;
   esac
   return 1
 }
@@ -94,10 +99,15 @@ _bk_stage_file() {
   case "$rel" in
     /*) log_info "backup: skipped $f (not inside the home folder)"; return 0 ;;
     trace.txt*|*/trace.txt*|*.log) return 0 ;;  # debug traces and logs: large and useless later
+    # OpenTAK Server: its logs, video recordings and the MediaMTX program (installed again
+    # by setup) stay out; its settings and certificates go in (--with-secrets only).
+    ots/logs/*|ots/mediamtx/recordings/*|ots/mediamtx/mediamtx) return 0 ;;
   esac
-  if [ "$secrets" = 0 ] && [ "$f" = "$XX_CONFIG_DIR/secrets.conf" ]; then
-    return 0
-  fi
+  case "$f" in
+    # A leftover temporary copy of the password store (an interrupted save): never.
+    "$XX_CONFIG_DIR"/secrets.conf?*) return 0 ;;
+    "$XX_CONFIG_DIR/secrets.conf") [ "$secrets" = 1 ] || return 0 ;;
+  esac
   dest="$stage/$rel"
   mkdir -p "$(dirname "$dest")" || { log_error "Could not prepare the backup. Check free disk space, then retry."; return 1; }
   if [ "$secrets" = 0 ] && [ "$f" = "${XDG_CONFIG_HOME:-$HOME/.config}/pat/config.json" ]; then
@@ -201,9 +211,12 @@ _bk_create_in() {
   [ "$_BK_PRIVATE" = 0 ] || ui_note "Only you can read this file."
   ui_note "Keep a copy on a USB stick or another computer; restore it with: $XX_PREFIX restore \"$out\""
   if [ "$secrets" = 1 ]; then
-    ui_note "This backup holds secrets: your saved passwords (Winlink), the VARA licence key, Reticulum's identity and network passphrase, and QtTermTCP's host logins. Anyone who gets the file can use them: keep it somewhere safe."
+    ui_note "This backup holds secrets: your saved passwords (Winlink), the VARA licence key, Reticulum's identity and network passphrase, QtTermTCP's host logins, and OpenTAK Server's settings and certificate authority (~/ots, with its passwords and the CA's private key). Anyone who gets the file can use them: keep it somewhere safe."
   else
-    ui_note "Left out: your saved passwords (Winlink), the VARA licence key (VARA.ini/VARAFM.ini), Reticulum's identity and network passphrase (~/.reticulum), and QtTermTCP's settings with its host passwords (~/.config/G8BPQ). To include them: $XX_PREFIX backup --with-secrets"
+    ui_note "Left out: your saved passwords (Winlink), the VARA licence key (VARA.ini/VARAFM.ini), Reticulum's identity and network passphrase (~/.reticulum), QtTermTCP's settings with its host passwords (~/.config/G8BPQ), and OpenTAK Server's settings and certificates (~/ots). To include them: $XX_PREFIX backup --with-secrets"
+  fi
+  if [ -d "$HOME/ots" ]; then
+    ui_note "Left out: OpenTAK Server's database (its users and enrolled devices) is never in this backup. Save it separately with: sudo -u postgres pg_dump ots > ots-database.sql   (its video recordings in ~/ots/mediamtx/recordings are not saved either)."
   fi
   if [ "$gpg" = 1 ]; then
     ui_note "This backup holds your PGP PRIVATE keys (~/.gnupg). Anyone who gets the file can sign and read messages as you: keep it offline and safe."
@@ -443,6 +456,9 @@ backup_restore() {
   if printf '%s\n' "$names" | grep -q '^\.gnupg/'; then
     chmod -R go-rwx "$HOME/.gnupg" || log_warn "Could not make ~/.gnupg private. Run: chmod -R go-rwx ~/.gnupg"
   fi
+  if printf '%s\n' "$names" | grep -q '^ots/'; then
+    chmod -R go-rwx "$HOME/ots" || log_warn "Could not make ~/ots private. Run: chmod -R go-rwx ~/ots"
+  fi
   # Login keys last (after the privacy pass, so a failure here cannot skip it), and only
   # with a person's own yes: --yes never adds them.
   if [ "$nk" -gt 0 ]; then
@@ -464,6 +480,12 @@ backup_restore() {
   if [ -n "$pre" ]; then
     ui_note "Your files from before the restore are saved in $pre (to go back: $XX_PREFIX restore \"$pre\")."
     ui_note "Safety copies are kept in $(dirname "$pre"); delete old ones when you no longer need them."
+  fi
+  if [ "$secrets" = yes ] && [ -s "$XX_STATE_DIR/opentakserver.done" ]; then
+    ui_note "OpenTAK Server: the passwords '$XX_PREFIX opentak password' shows now match the backed-up computer's. The web login's password lives in this computer's database: if the one shown does not work, use the one you had here, or change it on the web page."
+    if printf '%s\n' "$names" | grep -q '^ots/'; then
+      ui_note "OpenTAK Server: its settings and certificates (~/ots) came from the backup too. Run '$XX_PREFIX setup --reinstall --only opentakserver' so its database and RabbitMQ use the restored passwords."
+    fi
   fi
   if [ "$secrets" != yes ]; then
     if ! { declare -F secret_get >/dev/null && secret_get winlink >/dev/null 2>&1; }; then

@@ -169,21 +169,26 @@ _runner_bad_dep() {
   return 1
 }
 
-# _runner_finish <id> <job rc>: record the outcome of a finished job.
+# _runner_finish <id> <job rc>: record the outcome of a finished job. The summary shows the
+# method's own message (method_fail's first line in $XX_FAIL_FILE.msg: what happened and the
+# fix), else the class's sentence; a timed-out sudo password wins over both.
 _runner_finish() {
-  local id="$1" rc="$2" class
+  local id="$1" rc="$2" class msg=""
   if [ "$rc" -eq 0 ]; then
     _runner_record "$id" installed
     return 0
   fi
   class="$(_runner_read_class)"
+  if [ -s "$XX_FAIL_FILE.msg" ]; then
+    msg="$(head -n 1 "$XX_FAIL_FILE.msg")" || msg=""
+  fi
   if [ -n "$_RUNNER_DIR" ] && [ -e "$_RUNNER_DIR/sudo-expired" ]; then
     rm -f "$_RUNNER_DIR/sudo-expired"
     _runner_record "$id" failed "$class" "your administrator password (sudo) timed out — run 'sudo -v' in a terminal, then retry"
   elif [ "$class" = user_skipped ]; then
     _runner_record "$id" skipped user_skipped
   else
-    _runner_record "$id" failed "$class"
+    _runner_record "$id" failed "$class" "$msg"
   fi
 }
 
@@ -224,7 +229,8 @@ _runner_one() {
   _RUNNER_CUR="$id"
   log_info "==== $id begin ===="
   : > "$XX_FAIL_FILE"
-  rm -f "$_RUNNER_DIR/job.pid" "$_RUNNER_DIR/job.rc"
+  # A message left by the previous app must never show as this one's reason.
+  rm -f "$XX_FAIL_FILE.msg" "$_RUNNER_DIR/job.pid" "$_RUNNER_DIR/job.rc"
   ui_spin "[$n/$total] Installing $name…" _runner_job "$id" || rc=$?
   _runner_finish "$id" "$rc"
 }

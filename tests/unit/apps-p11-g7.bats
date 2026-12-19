@@ -6,13 +6,15 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   setup_sandbox
-  for l in brand core ui state journal download catalog methods identity template; do
+  for l in brand core ui state journal download catalog methods identity template harden; do
     source "$REPO_ROOT/lib/$l.sh"
   done
   export XX_REPO_DIR="$REPO_ROOT"
   xx_paths_init
   log_init
   export USER=tester XX_UI=plain
+  # ufw counts as installed (dpkg) for the firewall checks in lib/harden.sh.
+  export DPKG_STUB_INSTALLED="ufw"
   export XX_FAIL_FILE="$BATS_TEST_TMPDIR/fail-class"
   export XX_NOTES_FILE="$BATS_TEST_TMPDIR/notes"
   APPS="$REPO_ROOT/apps.sh"
@@ -826,4 +828,73 @@ rmq_pw() { sed -n 's/^OTS_RABBITMQ_PASSWORD: //p' "$HOME/ots/config.yml"; }
     [ "$want" -ge 1 ]
     [ "$(grep -c 'location \^~ /api/rabbitmq { deny all; }' "$n")" = "$want" ]
   done
+}
+
+# ---- final whole-branch review, slice B ----
+
+@test "final B-I2: 'opentak plain on' refuses unless the firewall is on and denies incoming by default" {
+  ots_env
+  method_install opentakserver
+  XX_YES=1 UFW_STUB_STATUS=inactive run ots_cmd plain on
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"every network"* ]]
+  [[ "$output" == *"$XX_PREFIX harden"* ]]
+  [ ! -e "$XX_SYSTEMD_DIR/eud_handler.service" ]
+  [ ! -e "$XX_NGINX_DIR/sites-enabled/ots_plain" ]
+  [ ! -s "$XX_STATE_DIR/opentakserver-plain.journal" ]
+  XX_YES=1 UFW_STUB_STATUS=active UFW_STUB_DEFAULTS="allow (incoming), allow (outgoing), disabled (routed)" run ots_cmd plain on
+  [ "$status" -ne 0 ]
+  [ ! -e "$XX_SYSTEMD_DIR/eud_handler.service" ]
+  hide_ufw
+  XX_YES=1 run ots_cmd plain on
+  [ "$status" -ne 0 ]
+  [ ! -e "$XX_SYSTEMD_DIR/eud_handler.service" ]
+}
+
+@test "final B-m1: a firewall that is on but lets every incoming connection in opens no rules and warns" {
+  ots_env
+  UFW_STUB_STATUS=active UFW_STUB_DEFAULTS="allow (incoming), allow (outgoing), disabled (routed)" run method_install opentakserver
+  [ "$status" -eq 0 ]
+  run -1 grep -q '^ufw allow' "$STUB_LOG"
+  notes | grep -q '^WARNING: .*lets every incoming connection in'
+  notes | grep -q -- "$XX_PREFIX harden"
+  run -1 grep -q 'open to your local network only' "$XX_NOTES_FILE"
+}
+
+@test "final B-m1: doctor flags a firewall whose default lets every incoming connection in" {
+  ots_env
+  UFW_STUB_STATUS=active method_install opentakserver
+  printf 'ENABLED=yes\n' > "$XX_UFW_CONF"
+  printf 'IPV6=yes\nDEFAULT_INPUT_POLICY="ACCEPT"\n' > "$XX_UFW_DEFAULTS"
+  run opentakserver::doctor
+  [[ "$output" == "bad"*"lets every incoming connection in"* ]]
+  printf 'IPV6=yes\nDEFAULT_INPUT_POLICY="DROP"\n' > "$XX_UFW_DEFAULTS"
+  run opentakserver::doctor
+  [[ "$output" == "ok"*"local network"* ]]
+}
+
+@test "final B-m6: OpenTAK Server's services log to journald, never to append: files in a user folder" {
+  local f
+  for f in "$REPO_ROOT"/config/templates/opentakserver/*.service; do
+    run -1 grep -q '=append:' "$f"
+  done
+  ots_env
+  method_install opentakserver
+  run -1 grep -q '=append:' "$XX_SYSTEMD_DIR/opentakserver.service"
+  notes | grep -q 'journalctl -u opentakserver'
+}
+
+@test "final B-m7: the database password statement runs after log_min_error_statement = panic, in the same session" {
+  ots_env
+  method_install opentakserver
+  [ "$(grep -n 'SET log_min_error_statement = panic;' "$STUB_LOG.psql-stdin" | head -n1 | cut -d: -f1)" -eq \
+    "$(( $(grep -n 'ROLE ots WITH LOGIN PASSWORD' "$STUB_LOG.psql-stdin" | head -n1 | cut -d: -f1) - 1 ))" ]
+}
+
+@test "final B-m3: the install note says what 'amrron backup --with-secrets' keeps of ~/ots and how to save the database" {
+  ots_env
+  method_install opentakserver
+  notes | grep -q -- "$XX_PREFIX backup --with-secrets"
+  notes | grep -q 'pg_dump ots'
+  run -1 grep -q 'Back that folder up' "$XX_NOTES_FILE"
 }

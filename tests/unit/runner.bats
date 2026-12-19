@@ -28,7 +28,8 @@ b::install() {
   echo "install b" >> "$CALLS"
   case "${B_MODE:-network}" in
     ok) : > "$MARK/b" ;;
-    network) method_fail network "boom" ;;
+    network) method_fail network "Could not download Hamlib. Check your internet connection, then retry." ;;
+    svc) method_fail dependency "OpenTAK Server did not start. Run 'sudo systemctl status opentakserver' to see why, then retry." ;;
     skip) method_fail user_skipped "user said no" ;;
     bare) return 1 ;;
     int) sleep 30 & kill -INT $$; wait ;;
@@ -67,8 +68,7 @@ _load_libs() {
   [ "$status" -eq 3 ]
   [[ "$output" == *"✓ Alpha"* ]]
   [[ "$output" == *"✓ Delta"* ]]
-  [[ "$output" == *"✗ Hamlib"* ]]
-  [[ "$output" == *"${RUNNER_REASON[network]}"* ]]
+  [[ "$output" == *"✗ Hamlib — Could not download Hamlib. Check your internet connection, then retry."* ]]
   [[ "$output" == *"✗ Carrot"* ]]
   [[ "$output" == *"needs Hamlib, which failed"* ]]
   [[ "$output" == *"2 installed · 2 failed · 0 already current"* ]]
@@ -268,7 +268,7 @@ DRV
   [ "$(state_get a status)" = ok ]
   [ "$(state_get b status)" = failed:network ]
   [ "$(state_get c status)" = failed:dependency ]
-  [[ "$output" == *"${RUNNER_REASON[network]}"* ]]
+  [[ "$output" == *"Could not download Hamlib. Check your internet connection"* ]]
 }
 
 @test "SIGINT during the already-current check: exit 130, summary on screen, no unbound variable" {
@@ -420,4 +420,22 @@ CAT
   sleep 1
   run /usr/bin/pgrep -f 'sleep 32'
   [ "$status" -ne 0 ]
+}
+
+# ---- final whole-branch review (slice B I1) ----
+
+@test "final B-I1: the summary shows the method's own message and fix, not the class's generic sentence" {
+  B_MODE=svc run run_install b
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"✗ Hamlib — OpenTAK Server did not start. Run 'sudo systemctl status opentakserver' to see why, then retry."* ]]
+  [[ "$output" != *"apt-get install -f"* ]]
+}
+
+@test "final B-I1: a failure with no message of its own still gets the class's sentence; no stale message leaks" {
+  printf 'STALE message from an earlier app\n' > "$XX_FAIL_FILE.msg"
+  _runner_dir_for_test="$BATS_TEST_TMPDIR"
+  B_MODE=bare run run_install b
+  [ "$status" -eq 3 ]
+  [[ "$output" != *"STALE"* ]]
+  [[ "$output" == *"✗ Hamlib"* ]]
 }

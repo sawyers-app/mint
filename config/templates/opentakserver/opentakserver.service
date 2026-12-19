@@ -1,6 +1,8 @@
 # Adapted from OpenTAK Server's installer (github.com/brian7704/OpenTAKServer-Installer,
 # GPL-3.0, commit 0381aac). Written by amrron setup --only opentakserver. Runs as you
 # ({{USER}}), never as root. Removing OpenTAK Server switches it off and deletes this file.
+# Its output goes to the journal (journalctl -u opentakserver), not to an append: file in your home
+# folder: systemd opens those as root, so a link planted there could append to a root file.
 # (Upstream's Requires= line lacks ".service", so systemd ignores it; fixed here. The plain,
 # unencrypted handler on 8088, eud_handler.service, is left out: it only runs after
 # `amrron opentak plain on`.)
@@ -16,8 +18,6 @@ WorkingDirectory={{HOME}}/ots
 ExecStart={{VENV}}/bin/opentakserver
 Restart=always
 RestartSec=5s
-StandardOutput=append:{{HOME}}/ots/logs/opentakserver.log
-StandardError=append:{{HOME}}/ots/logs/opentakserver.log
 
 [Install]
 WantedBy=multi-user.target

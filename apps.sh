@@ -2446,6 +2446,12 @@ _OTS_SDIST=flask-apscheduler,flask-principal,simplekml,unishox2-py3
 # 8000/8001, WebRTC 8189, RTSP 8554, SRT 8890. Plain MQTT 1883, AMQP 5672, Erlang 4369/25672
 # and the MediaMTX API 9997 listen on this computer only and stay closed. The plain ports
 # 8080/8088 open only while `amrron opentak plain on` is in effect.
+# The video ports need a login: the pinned mediamtx.yml sets "authMethod: http" with
+# authHTTPAddress http://127.0.0.1:8081/api/external_auth and excludes only api/metrics/pprof,
+# and OpenTAK Server 1.8.4 answers 401 there unless the user name and password (or its own
+# token, or a JWT) are right; only 127.0.0.1 is let in without one (OTS_IP_WHITELIST). So they
+# stay LAN-only rather than opt-in; their plain forms (RTMP 1935, RTSP 8554, HLS 8888) carry
+# that login unencrypted, so prefer the TLS ones (RTMPS 1936, RTSPS 8322).
 _OTS_LAN=(192.168.0.0/16 10.0.0.0/8 172.16.0.0/12)
 _OTS_TCP=80,443,8089,8443,8446,8883,1935,1936,8322,8554,8888,8889
 _OTS_UDP=8000,8001,8189,8554,8890
@@ -2720,7 +2726,9 @@ _ots_database() {
   role="$(_ots_q "SELECT 1 FROM pg_roles WHERE rolname='ots'")" \
     || { method_fail dependency "Could not ask PostgreSQL about the 'ots' user. $fix"; return 1; }
   if [ "$role" = 1 ]; then role=ALTER; else role=CREATE; fi
-  printf "%s ROLE ots WITH LOGIN PASSWORD '%s';\n" "$role" "$_OTS_PW" | _ots_psql -d postgres \
+  # Same session: a failing statement is then never written to PostgreSQL's server log
+  # (log_min_error_statement would otherwise log it in full, password included).
+  printf "SET log_min_error_statement = panic;\n%s ROLE ots WITH LOGIN PASSWORD '%s';\n" "$role" "$_OTS_PW" | _ots_psql -d postgres \
     || { method_fail dependency "Could not set up the database user 'ots'. $fix"; return 1; }
   db="$(_ots_q "SELECT 1 FROM pg_database WHERE datname='ots'")" \
     || { method_fail dependency "Could not ask PostgreSQL about the 'ots' database. $fix"; return 1; }
@@ -2912,7 +2920,7 @@ _ots_start() {
     _ots_cmd "sudo systemctl enable $u" "sudo systemctl disable --now $u" "Could not switch on the service $u." || return 1
   done
   run_logged sudo systemctl restart mediamtx opentakserver \
-    || { method_fail dependency "OpenTAK Server did not start. Run 'sudo systemctl status opentakserver' and read ~/ots/logs/opentakserver.log to see why, then retry."; return 1; }
+    || { method_fail dependency "OpenTAK Server did not start. Run 'journalctl -u opentakserver -e' (or read ~/ots/logs/opentakserver.log) to see why, then retry."; return 1; }
 }
 
 # _ots_up: wait (up to XX_OTS_WAIT tries, 2 s apart) until OpenTAK Server answers on this computer.
@@ -2934,7 +2942,7 @@ _ots_admin() {
   local pw app
   if [ -z "${_OTS_NEWDB:-}" ] && secret_get opentakserver_admin >/dev/null 2>&1; then return 0; fi
   if ! _ots_up; then
-    method_fail dependency "OpenTAK Server did not answer on this computer (127.0.0.1:8081) within 2 minutes. Read ~/ots/logs/opentakserver.log and run 'sudo systemctl status opentakserver' to see why, then retry."
+    method_fail dependency "OpenTAK Server did not answer on this computer (127.0.0.1:8081) within 2 minutes. Run 'journalctl -u opentakserver -e' (or read ~/ots/logs/opentakserver.log) to see why, then retry."
     return 1
   fi
   pw="$(_ots_newpw)" || { method_fail unknown "Could not make a random password. Retry."; return 1; }
@@ -2977,19 +2985,18 @@ _ots_ports() {
 
 _ots_fw_fix() { printf "run '%s harden' and switch the firewall on, then run '%s opentak firewall'" "$XX_PREFIX" "$XX_PREFIX"; }
 
-# _ots_firewall: with ufw on, open OpenTAK Server's ports to private addresses only (your local
-# network). With ufw off or missing, a loud warning. _OTS_FW says which: open, off or none.
+# _ots_firewall: with ufw on and refusing incoming connections by default
+# (harden_fw_default_deny), open OpenTAK Server's ports to private addresses only (your local
+# network). Otherwise a loud warning. _OTS_FW says which: open, off or none.
 _ots_firewall() {
-  local st net msg
+  local net msg
   _OTS_FW=none
   if command -v ufw >/dev/null 2>&1; then
-    st="$(sudo env LC_ALL=C ufw status 2>>"${XX_LOG_FILE:-/dev/null}")" \
-      || { method_fail dependency "Could not read the firewall status. Run 'sudo ufw status' to check ufw works, then retry."; return 1; }
     _OTS_FW=off
-    case "$st" in *"Status: active"*) _OTS_FW=open ;; esac
+    if harden_fw_default_deny; then _OTS_FW=open; fi
   fi
   if [ "$_OTS_FW" != open ]; then
-    if [ "$_OTS_FW" = none ]; then msg="No firewall (ufw) is installed"; else msg="Your firewall (ufw) is off"; fi
+    if [ "$_OTS_FW" = none ]; then msg="No firewall (ufw) is installed"; else msg="Your firewall (ufw) is off, or lets every incoming connection in"; fi
     msg="$msg, so OpenTAK Server's ports ($(_ots_ports)) are open to every network this computer joins, not just your own: a café or hotel Wi-Fi too. Fix: $(_ots_fw_fix)."
     log_warn "$msg"
     ui_note "WARNING: $msg"
@@ -3031,7 +3038,7 @@ _ots_plain_on() {
     rm -f "$_OTS_PLAIN_REC"
     return 1
   fi
-  if command -v ufw >/dev/null 2>&1 && sudo env LC_ALL=C ufw status 2>>"${XX_LOG_FILE:-/dev/null}" | grep -q 'Status: active'; then
+  if command -v ufw >/dev/null 2>&1 && harden_fw_default_deny; then
     for net in "${_OTS_LAN[@]}"; do
       _ots_ufw_rule allow from "$net" to any port "$_OTS_PLAIN_TCP" proto tcp || { _OTS_ALSO=""; return 1; }
     done
@@ -3091,7 +3098,8 @@ opentakserver::install() {
   ui_note "OpenTAK Server is running. Its web page: https://localhost on this computer, or https://<this computer's address> from another device on your network ('hostname -I' shows the address). Your browser warns about the certificate the first time: that is expected, it was made on this computer."
   ui_note "OpenTAK Server: the web page login is 'administrator', with a random password made for you. See it with: $XX_PREFIX opentak password. Then add one user per person on the web page."
   ui_note "OpenTAK Server: phones and tablets (ATAK on Android, iTAK on iPhone/iPad) must be on the same network. In ATAK: Settings > Network Preferences > TAK Servers > Add; address = this computer's address, port 8089, SSL, tick 'Enroll for Client Certificate' and use that person's user name and password. iTAK: Settings > Network > Servers > Add, the same address, port 8089, and sign in. Old TAK apps that cannot use certificates need the plain ports 8080/8088, which are off because they are unencrypted and have no login; see: $XX_PREFIX opentak plain on"
-  ui_note "OpenTAK Server keeps its settings, certificates and recordings in $_OTS_HOME. Back that folder up. Logs: $_OTS_HOME/logs/opentakserver.log."
+  ui_note "OpenTAK Server keeps its settings, certificates and recordings in $_OTS_HOME. '$XX_PREFIX backup --with-secrets' saves its settings and certificates (not the recordings). Its database (users and enrolled devices) needs its own copy: sudo -u postgres pg_dump ots > ots-database.sql"
+  ui_note "OpenTAK Server's logs: journalctl -u opentakserver (and $_OTS_HOME/logs/opentakserver.log, which OpenTAK Server writes itself)."
 }
 
 opentakserver::check() {
@@ -3123,6 +3131,10 @@ _ots_doctor_fw() {
   fi
   if ! grep -qx 'ENABLED=yes' "${XX_UFW_CONF:-/etc/ufw/ufw.conf}" 2>/dev/null; then
     printf 'bad\tOpenTAK Server is open to every network: the firewall (ufw) is off.\t%s\n' "$fix"
+    return 0
+  fi
+  if grep -Eq '^DEFAULT_INPUT_POLICY="?ACCEPT' "${XX_UFW_DEFAULTS:-/etc/default/ufw}" 2>/dev/null; then
+    printf 'bad\tOpenTAK Server is open to every network: the firewall (ufw) is on but lets every incoming connection in (DEFAULT_INPUT_POLICY="ACCEPT" in /etc/default/ufw).\t%s\n' "$fix"
     return 0
   fi
   if grep -qi '^IPV6=no' "${XX_UFW_DEFAULTS:-/etc/default/ufw}" 2>/dev/null; then

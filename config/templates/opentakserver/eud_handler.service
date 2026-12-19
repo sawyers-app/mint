@@ -1,6 +1,8 @@
 # Adapted from OpenTAK Server's installer (github.com/brian7704/OpenTAKServer-Installer,
 # GPL-3.0, commit 0381aac). Written by amrron setup --only opentakserver. Runs as you
 # ({{USER}}), never as root. Installed only by `amrron opentak plain on` (plain TCP 8088 is
+# Its output goes to the journal (journalctl -u eud_handler), not to an append: file in your home
+# folder: systemd opens those as root, so a link planted there could append to a root file.
 # unencrypted and has no login); `amrron opentak plain off` or removing OpenTAK Server deletes it.
 [Unit]
 Description=OpenTAK Server plain TAK connections (unencrypted TCP 8088)
@@ -14,8 +16,6 @@ WorkingDirectory={{HOME}}/ots
 ExecStart={{VENV}}/bin/eud_handler
 Restart=always
 RestartSec=5s
-StandardOutput=append:{{HOME}}/ots/logs/opentakserver.log
-StandardError=append:{{HOME}}/ots/logs/opentakserver.log
 
 [Install]
 WantedBy=multi-user.target
