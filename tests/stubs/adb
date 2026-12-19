@@ -14,6 +14,7 @@
 #              "no owners" unless it contains "Device Owner"
 #   home       package that resolves as the home screen; browser: package that opens https links
 #   homes      every package that answers HOME (default: home)
+#   wallpapers every package that answers SET_WALLPAPER (default: none)
 #   imes       enabled keyboards, "pkg/class" lines for `ime list -s` (default: the default keyboard)
 #   dialer     the DIALER role holder and system dialer
 #   sms        the SMS role holder (default: none)
@@ -126,8 +127,25 @@ one() {  # one shell command, as a word list
     "settings put "*) ;;
     "ime list -s")
       if [ -f "$P/imes" ]; then cat "$P/imes"; else p="$(setting secure default_input_method)"; [ -z "$p" ] || printf '%s\n' "$p"; fi ;;
-    "cmd package query-activities"*HOME*)
-      if [ -f "$P/homes" ]; then sed 's|$|/.Launcher|' "$P/homes"; elif [ -f "$P/home" ]; then printf '%s/.Launcher\n' "$(cat "$P/home")"; else echo "No activities found"; fi ;;
+    "cmd package query-activities"*)
+      # The layout of AOSP PackageManagerShellCommand.runQueryIntentActivities:
+      # --brief alone: "N activities found:", "  Activity #i:", then the resolve-info line and
+      # the component, each indented 4 spaces. With --components: flat "pkg/cls" lines
+      # (ADB_STUB_QA_INDENT=1 indents those too, to prove the reader strips whitespace).
+      local -a qa=()
+      case "$a" in
+        *SET_WALLPAPER*) [ ! -f "$P/wallpapers" ] || mapfile -t qa < "$P/wallpapers" ;;
+        *HOME*) if [ -f "$P/homes" ]; then mapfile -t qa < "$P/homes"; elif [ -f "$P/home" ]; then qa=("$(cat "$P/home")"); fi ;;
+      esac
+      if [ "${#qa[@]}" -eq 0 ]; then echo "No activities found"
+      elif [[ "$a" == *--components* ]]; then
+        for p in "${qa[@]}"; do printf '%s%s/.Main\n' "${ADB_STUB_QA_INDENT:+    }" "$p"; done
+      else
+        printf '%s activities found:\n' "${#qa[@]}"
+        for p in "${!qa[@]}"; do
+          printf '  Activity #%s:\n    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n    %s/.Main\n' "$p" "${qa[$p]}"
+        done
+      fi ;;
     "cmd package resolve-activity"*)
       case "$a" in
         *HOME*) [ -f "$P/home" ] && printf 'priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true\n%s/.Launcher\n' "$(cat "$P/home")" ;;

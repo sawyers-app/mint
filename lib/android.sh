@@ -55,8 +55,14 @@ AND_PLUGINS_TSV=${XX_ANDROID_PLUGINS:-}
 AND_TEL_GUARD='ims|telephony|carrierconfig|emergency|iwlan|qualifiednetworks|\.stk|simapp|simtoolkit|cellbroadcast|dialer|incallui|\.phone($|\.)|\.server\.telecom|euicc'
 # Google-named parts of Android itself (module APKs, their overlays and resources): kept.
 AND_GOOGLE_SYSTEM='^com\.google\.(mainline\.|RilConfigService$|android\.(overlay\.|carrierlocation$|.*\.module$|.*\.resources$|.*\.rro|.*\.overlay$|.*modulemetadata$|ext\.|.*networkstack|.*captiveportallogin$|.*tethering|.*permissioncontroller$|.*packageinstaller$|.*documentsui$|.*adservices|.*sdksandbox|.*ondevicepersonalization|.*federatedcompute|.*rkpdapp$|.*healthconnect|.*safetycenter|.*appsearch|.*configinfrastructure|.*uwb|.*bluetooth$|.*media\.swcodec|.*providers\.media|.*mediaprovider|.*os\.statsd|.*sdkext|.*wifi\.|.*hotspot2|.*virtualmachine|.*art$|.*apex))'
-# Wallpaper, live wallpaper and theme pickers (kept unless they are Google's).
-AND_WALLPAPER_GUARD='wallpaper|livepicker|themepicker|wallpapercropper'
+# UAD-NG descriptions that mark a package as part of calling or emergency help (IMS,
+# VoLTE/VoWiFi, emergency, 911, SOS; matched as whole words, any case). See and_build_plan.
+AND_TEL_DESC='\b(ims|volte|vo-?wi-?fi|e?911|sos)\b|emergency'
+# Wallpaper, live wallpaper and theme pickers (kept unless they are Google's). dressroom is
+# Samsung Wallpapers (without it no wallpaper can be set, not even from the Gallery);
+# personalize is Motorola's wallpaper and style app; themecenter and launcherconfig hold the
+# built-in wallpaper images on some phones. Every live SET_WALLPAPER app is kept too.
+AND_WALLPAPER_GUARD='wallpaper|livepicker|themepicker|wallpapercropper|dressroom|personaliz|themecenter|launcherconfig'
 AND_BATCH=25
 
 AND_SERIAL=""
@@ -252,14 +258,31 @@ and_module_pkgs() {
   printf '%s\n' "$out" | sed -n 's|^package:/apex/.*=\([A-Za-z0-9_.]*\)$|\1|p'
 }
 
+# _and_query_pkgs <intent args>: the package of every activity that answers the intent.
+# --components asks for flat "pkg/cls" lines (plain --brief indents them under "Activity #n:"
+# headers); leading spaces are stripped either way. rc 1 when the phone could not be asked.
+_and_query_pkgs() {
+  local out
+  out="$(and_sh "cmd package query-activities --brief --components --user 0 $1")" || return 1
+  printf '%s\n' "$out" | awk -F/ '{ sub(/^[[:space:]]+/, "") } NF >= 2 && $1 ~ /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/ { print $1 }'
+}
+
 # and_home_pkgs: the default home screen and every app that can be the home screen.
 and_home_pkgs() {
-  local out pkgs
+  local pkgs
   _and_resolved_pkg "-a android.intent.action.MAIN -c android.intent.category.HOME" || return 1
-  out="$(and_sh "cmd package query-activities --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME")" || return 1
-  pkgs="$(printf '%s\n' "$out" | awk -F/ 'NF >= 2 && $1 !~ /[[:space:]=]/ { print $1 }')"
+  pkgs="$(_and_query_pkgs "-a android.intent.action.MAIN -c android.intent.category.HOME")" || return 1
   [ -n "$pkgs" ] || return 1   # every phone has a home screen: none found means a bad read
   printf '%s\n' "$pkgs"
+}
+
+# and_wallpaper_pkgs: every app that is not Google's and answers SET_WALLPAPER (the wallpaper
+# and theme pickers: the maintainer's rule is to keep them unless they are Google's). A phone
+# may have none left, so an empty answer is fine; rc 1 only when the phone could not be asked.
+and_wallpaper_pkgs() {
+  local pkgs
+  pkgs="$(_and_query_pkgs "-a android.intent.action.SET_WALLPAPER")" || return 1
+  printf '%s\n' "$pkgs" | grep -v -e '^com\.google\.' -e '^$' || [ $? -eq 1 ]
 }
 
 # and_dialer_pkgs: the phone app (DIALER role holder) and the system dialer. Telecom uses
@@ -370,15 +393,15 @@ and_uad_fetch() {
   printf '%s\n' "$f"
 }
 
-# and_uad_levels <file>: "package<TAB>removal level<TAB>neededBy (comma-separated)" for
-# every package in the UAD-NG list.
+# and_uad_levels <file>: "package<TAB>removal level<TAB>neededBy (comma-separated)<TAB>
+# description (tabs and line breaks made spaces)" for every package in the UAD-NG list.
 and_uad_levels() {
   command -v jq >/dev/null 2>&1 || {
     and_fail "jq is needed to read UAD-NG's package list and was not found." "Run: sudo apt install jq   then try again."
     return 1
   }
   jq -r 'to_entries[] | select(.value | type == "object")
-    | "\(.key)\t\(.value.removal // "")\t\((.value.neededBy // []) | map(tostring) | join(","))"' "$1" || {
+    | "\(.key)\t\(.value.removal // "")\t\((.value.neededBy // []) | map(tostring) | join(","))\t\((.value.description // "") | tostring | gsub("[\t\r\n]"; " "))"' "$1" || {
     and_fail "UAD-NG's package list could not be read." "Run the command again; if it repeats, report it."
     return 1
   }
@@ -388,7 +411,7 @@ and_uad_levels() {
 # telling the user) if any of it could not be read. Nothing is removed on a bad read.
 _and_live_protect() {
   local out="$1" what fn
-  for fn in and_ime_pkgs:keyboard and_home_pkgs:"home screen" and_dialer_pkgs:"phone (dialer) app" and_sms_pkgs:"text messaging app" and_webview_pkg:"WebView" and_module_pkgs:"system modules" and_overlay_pkgs:"overlay packages"; do
+  for fn in and_ime_pkgs:keyboard and_home_pkgs:"home screen" and_dialer_pkgs:"phone (dialer) app" and_sms_pkgs:"text messaging app" and_webview_pkg:"WebView" and_module_pkgs:"system modules" and_overlay_pkgs:"overlay packages" and_wallpaper_pkgs:"wallpaper and theme pickers"; do
     what="${fn#*:}"; fn="${fn%%:*}"
     if ! "$fn" >> "$out"; then
       and_fail "Could not read which $what the phone uses, so nothing was switched off (switching it off could break the phone)." \
@@ -449,6 +472,10 @@ and_build_plan() {
   # Google's own, which go with everything Google.
   cut -f1 "$tmp/candidates" | grep -E "$AND_WALLPAPER_GUARD" | grep -v '^com\.google\.' >> "$tmp/protected" || [ $? -eq 1 ]
   cut -f1 "$tmp/candidates" | grep -E "$AND_TEL_GUARD" | grep -vxFf <(_and_list_file "$conf/telephony-allow.list" | awk '{ print $1 }') >> "$tmp/protected" || [ $? -eq 1 ]
+  # Description guard (same allow-list): UAD-NG's own words say the package is part of
+  # calling or emergency help (IMS, VoLTE/VoWiFi, emergency, 911, SOS), whatever its name.
+  cut -f1,4 "$levels" | grep -iE $'\t'".*($AND_TEL_DESC)" | cut -f1 \
+    | grep -vxFf <(_and_list_file "$conf/telephony-allow.list" | awk '{ print $1 }') >> "$tmp/protected" || [ $? -eq 1 ]
   # Choose, then drop (until nothing changes) every candidate UAD-NG says is needed by a
   # package that stays on the phone.
   # Packages that are already switched off need nothing (and must not be turned back on
@@ -513,17 +540,26 @@ _and_tsv_drop() {
 and_apply_plan() {
   local plan="$AND_DIR/plan.tsv" removed="$AND_DIR/removed.tsv" inflight="$AND_DIR/inflight.tsv"
   local -a batch=() reasons=()
-  local pkg reason total ok=0 failed=0 row off_now
+  local pkg reason total ok=0 failed=0 row off_now inst_now method
   total="$(grep -c . "$plan" || [ $? -eq 1 ])"
   touch "$removed" || { log_error "Could not write $removed. Check free disk space."; return 1; }
   # A run that lost the phone left its batch in inflight.tsv: record what of it is really
   # off before the next batch overwrites the file, so --restore --all still covers it.
+  # A "disable" row counts when the package is off; an older "uninstall" (or 4-column) row
+  # counts when the package is gone.
   if [ -s "$inflight" ]; then
-    off_now="$(and_pkgs -d)" || { log_error "Could not read the phone's app list to settle the interrupted batch."; return 1; }
+    if ! off_now="$(and_pkgs -d)" || ! inst_now="$(and_pkgs)"; then
+      log_error "Could not read the phone's app list to settle the interrupted batch."; return 1
+    fi
     while IFS= read -r row; do
       pkg="${row%%$'\t'*}"
       and_valid_pkg "$pkg" || continue
-      printf '%s\n' "$off_now" | grep -qxF -- "$pkg" || continue
+      IFS=$'\t' read -r _ _ _ _ method <<< "$row"
+      if [ "$method" = disable ]; then
+        printf '%s\n' "$off_now" | grep -qxF -- "$pkg" || continue
+      else
+        ! printf '%s\n' "$inst_now" | grep -qxF -- "$pkg" || continue
+      fi
       printf '%s\n' "$row" >> "$removed" || return 1
     done < "$inflight"
     rm -f "$inflight" || return 1
@@ -580,6 +616,14 @@ and_apply_plan() {
   and_pkgs -d > "$AND_DIR/packages-after.txt" || log_warn "Could not save the list of switched-off apps."
 }
 
+# _and_keep <package>: list an app brought back by name in keep.txt, so later debloat runs
+# leave it alone (also when it was already on: the user asked to keep it).
+_and_keep() {
+  grep -qxF -- "$1" "$AND_DIR/keep.txt" 2>/dev/null && return 0
+  printf '%s\n' "$1" >> "$AND_DIR/keep.txt" || { log_error "Could not write $AND_DIR/keep.txt. Check free disk space."; return 1; }
+  ui_note "$1 will be left alone when the debloat step runs again (the list is $AND_DIR/keep.txt)."
+}
+
 # and_restore <--all | package...>: undo each row by its method: "disable" -> pm enable;
 # "uninstall" or none (older records) -> install-existing, then put back a disabled state the
 # package had before. Rows that came back leave removed.tsv.
@@ -606,7 +650,7 @@ and_restore() {
     done
   fi
   if [ "${#rows[@]}" -eq 0 ]; then
-    ui_ok "Nothing to restore: ${XX_PREFIX} android has not removed any apps from phone $AND_SERIAL."
+    ui_ok "Nothing to restore: ${XX_PREFIX} android has not switched off any apps on phone $AND_SERIAL."
     return 0
   fi
   if [ -f "$AND_DIR/build.txt" ] && [ "$(and_getprop ro.build.fingerprint)" != "$(cat "$AND_DIR/build.txt")" ]; then
@@ -624,6 +668,7 @@ and_restore() {
       if [ -n "$now" ] && printf '%s\n' "$now" | grep -qxF -- "$p" && ! printf '%s\n' "$off" | grep -qxF -- "$p"; then
         _and_tsv_drop "$removed" "$p" || return 1
         log_info "$p is already on; nothing to restore."
+        [ "$1" = --all ] || _and_keep "$p" || return 1
         continue
       fi
       out="$(and_sh "pm enable --user 0 $p")" || true  # allow-fail: judged by the output below
@@ -633,6 +678,7 @@ and_restore() {
       if [ -n "$now" ] && printf '%s\n' "$now" | grep -qxF -- "$p"; then
         _and_tsv_drop "$removed" "$p" || return 1
         log_info "$p is already on the phone; nothing to restore."
+        [ "$1" = --all ] || _and_keep "$p" || return 1
         continue
       fi
       out="$(and_sh "cmd package install-existing --user 0 $p")" || true  # allow-fail: judged by the output below
@@ -644,10 +690,7 @@ and_restore() {
       fi
       _and_tsv_drop "$removed" "$p" || return 1
       ui_ok "Restored $p"
-      if [ "$1" != --all ] && ! grep -qxF -- "$p" "$AND_DIR/keep.txt" 2>/dev/null; then
-        printf '%s\n' "$p" >> "$AND_DIR/keep.txt" || { log_error "Could not write $AND_DIR/keep.txt. Check free disk space."; return 1; }
-        ui_note "$p will be left alone when the debloat step runs again (the list is $AND_DIR/keep.txt)."
-      fi
+      [ "$1" = --all ] || _and_keep "$p" || return 1
     else
       ui_fail "Could not restore $p: ${out:-no answer from the phone}"
       rc=1

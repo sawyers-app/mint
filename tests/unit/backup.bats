@@ -491,3 +491,21 @@ _evil() {  # _evil <name> <tar args...>: build an archive with our manifest plus
   [ "$(trap -p TERM)" = "$before_term" ]
   trap - INT
 }
+
+# ---- final whole-branch review ----
+
+@test "final A-M2: the Android phone records (switched-off list, keep list, starting state) are in a default backup" {
+  local d="$XX_STATE_DIR/android/0123abcd"
+  mkdir -p "$d"
+  printf 'com.huub.tiger\tAmRRON list\t0\t1\tdisable\n' > "$d/removed.tsv"
+  printf 'com.huub.tiger\n' > "$d/keep.txt"
+  printf 'com.huub.tiger\n' > "$d/packages-before.txt"
+  run -0 backup_create "$OUT" 0 0
+  local rel="${XX_STATE_DIR#"$HOME"/}/android/0123abcd"
+  members "$OUT" | grep -qx "$rel/removed.tsv"
+  members "$OUT" | grep -qx "$rel/keep.txt"
+  members "$OUT" | grep -qx "$rel/packages-before.txt"
+  rm -rf "$XX_STATE_DIR/android"
+  run -0 backup_restore "$OUT" 1
+  [ -f "$d/removed.tsv" ]
+}

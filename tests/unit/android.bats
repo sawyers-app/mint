@@ -9,7 +9,7 @@ setup() {
   export XX_UI=plain
   export XX_REPO_DIR="$REPO_ROOT"
   export XX_ANDROID_WAIT=0
-  export XX_ANDROID_UAD_SHA256=63dc6e434ded91f040ec4ab77e6d77e5a923dfac9f166c6233c906e460cbf76f
+  export XX_ANDROID_UAD_SHA256=186a49a28bed81655390bc3b47c58faa463c753dc5114a6964c88c53be87b926
   export XX_ANDROID_OBTAINIUM_SHA256=391de658663d796bd91429207f95d38b4f2e997d847e85df89de346173d1b937
   export DPKG_STUB_INSTALLED="adb android-sdk-platform-tools-common qrencode"
   P="$BATS_TEST_TMPDIR/phone"
@@ -1215,4 +1215,138 @@ local_plugin() {
   run -1 inplan com.android.wallpaper.livepicker
   run -1 inplan com.sec.android.wallpapercropper2
   inplan com.google.android.apps.wallpaper
+}
+
+# --- final whole-branch review, slice A ----------------------------------------------------
+
+@test "final I1: the home screen is read with --components, as flat or indented lines" {
+  moto_phone
+  printf '%s\n' com.custom.launcher com.other.home > "$P/homes"
+  ready
+  run -0 android --step debloat --dry-run
+  grep -q 'query-activities --brief --components --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME' "$STUB_LOG"
+  run -1 inplan com.other.home
+  export ADB_STUB_QA_INDENT=1
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.other.home
+}
+
+@test "final I2: Samsung's and Motorola's wallpaper apps and every live non-Google wallpaper picker stay" {
+  moto_phone
+  printf '%s\n' com.samsung.android.app.dressroom com.motorola.personalize com.vendor.gallery \
+    com.google.android.apps.wallpaper >> "$P/packages"
+  printf '%s\n' com.vendor.gallery com.google.android.apps.wallpaper > "$P/wallpapers"
+  ready
+  run -0 android --step debloat --dry-run
+  grep -q 'query-activities --brief --components --user 0 -a android.intent.action.SET_WALLPAPER' "$STUB_LOG"
+  run -1 inplan com.samsung.android.app.dressroom
+  run -1 inplan com.motorola.personalize
+  run -1 inplan com.vendor.gallery
+  inplan com.google.android.apps.wallpaper
+}
+
+@test "final I2: the wallpaper pickers cannot be read -> debloat stops, nothing switched off" {
+  moto_phone
+  ready
+  export ADB_STUB_FAIL_CMD='*SET_WALLPAPER*'
+  run -1 android --step debloat < <(printf 'y\n')
+  [[ "$output" == *"wallpaper"* ]]
+  run -1 grep -q 'pm disable-user' "$STUB_LOG"
+}
+
+@test "final I3: a package UAD-NG describes as IMS, VoLTE/VoWiFi, emergency, 911 or SOS stays (allow-list honoured)" {
+  moto_phone
+  printf '%s\n' com.motorola.rcsConfigService com.vendor.sos.helper com.vendor.lte.helper \
+    com.vendor.alerts.helper com.sec.imslogger com.vendor.rewards.app >> "$P/packages"
+  ready
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.motorola.rcsConfigService
+  run -1 inplan com.vendor.sos.helper
+  run -1 inplan com.vendor.lte.helper
+  run -1 inplan com.vendor.alerts.helper
+  inplan com.sec.imslogger          # in telephony-allow.list
+  inplan com.vendor.rewards.app     # "Claims ... aims": not the word IMS
+}
+
+@test "final I3: the five IMS and emergency packages the review named are on the protected list" {
+  for p in com.motorola.rcsConfigService com.sec.android.app.safetyassurance com.android.sdm.plugins.dcmo \
+      com.sec.internal.vsim.VSimServiceApp com.qualcomm.qti.xrcb; do
+    grep -q "^$p[[:space:]]" "$REPO_ROOT/config/android/protected.list"
+  done
+}
+
+@test "final M1: --restore <pkg> of an app that is already on still keeps it out of later runs" {
+  moto_phone
+  ready
+  run -0 android --step debloat < <(printf 'y\n')
+  run -0 android --restore --all
+  run -0 android --restore com.huub.tiger
+  grep -qx com.huub.tiger "$ST/keep.txt"
+  run -0 android --step debloat --dry-run
+  run -1 inplan com.huub.tiger
+}
+
+@test "final M3: a leftover uninstall row in inflight.tsv stays restorable when the package is gone" {
+  moto_phone
+  ready
+  grep -vx com.huub.tiger "$P/packages" > "$P/p2"; mv "$P/p2" "$P/packages"
+  printf 'com.huub.tiger\tAmRRON list\t0\t1\tuninstall\n' > "$ST/inflight.tsv"
+  run -0 android --step debloat < <(printf 'y\n')
+  grep -q $'^com.huub.tiger\t' "$ST/removed.tsv"
+}
+
+@test "final M4: the disable-only steps never say 'remove' about the phone's apps" {
+  run -1 grep -nE 'Remove the bloat|removing the (originals|original apps)|has not removed any|record of removed apps' \
+    "$REPO_ROOT/cmd/android.sh" "$REPO_ROOT/lib/android.sh"
+  moto_phone
+  ready
+  run -0 android --step debloat --dry-run
+  [[ "$output" == *"Switch off the bloat"* ]]
+}
+
+@test "final M5: --help says --model only picks the walkthrough; debloat detects the phone" {
+  run -0 android --help
+  [[ "$output" == *"debloat detects the phone itself"* ]]
+}
+
+@test "final M6: the keyboard and browser fixes use Samsung's menus on a Samsung" {
+  samsung_phone
+  snapshot
+  run android --step defaults --model samsung-a16-5g < /dev/null
+  [[ "$output" == *"General management > Keyboard list and default"* ]]
+  [[ "$output" == *"Choose default apps"* ]]
+  printf 'ro.product.manufacturer=samsung\n' >> "$P/props"
+  run android --step defaults < /dev/null
+  [[ "$output" == *"General management > Keyboard list and default"* ]]
+  moto_phone
+  run android --step defaults < /dev/null
+  [[ "$output" == *"System > Keyboard"* ]]
+  [[ "$output" != *"General management"* ]]
+}
+
+@test "final M7: the QR step keeps the steps on screen, says to maximise first, and repeats the next steps under the code" {
+  run -0 android --step qr < /dev/null
+  [[ "$output" != *$'\033[2J'* ]]
+  grep -q '^qrencode -t ANSIUTF8 -m 1 ' "$STUB_LOG"
+  [[ "$output" == *"aximi"* ]]
+  local after="${output#*\[QR CODE\]}"
+  [[ "$after" == *"Wi-Fi"* ]]
+  [[ "$after" == *"work only"* ]]
+  [[ "$after" == *"sign-in"* ]]
+}
+
+@test "final M8: switching off Play services says Google Messages and Phone may stop, with a replacement" {
+  moto_phone
+  ready
+  run -0 android --step debloat --dry-run
+  [[ "$output" == *"Google Messages"* ]]
+  [[ "$output" == *"Fossify"* ]]
+}
+
+@test "final M9: ATAK fixes point to AmRRON's APK or Aurora Store, never to tak.gov" {
+  run -1 grep -n 'tak\.gov' "$REPO_ROOT/cmd/android.sh"
+  moto_phone
+  run -1 android --step atak --files "$FILES" < /dev/null
+  [[ "$output" == *"Aurora Store"* ]]
+  [[ "$output" == *"AmRRON"* ]]
 }

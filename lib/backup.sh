@@ -15,7 +15,9 @@
 # journaled changes, and '$XX_PREFIX radio' writes them again from the saved settings.
 #
 # Archives are built in our private cache at mode 600, then copied to the destination
-# (a USB stick formatted FAT32/exFAT cannot keep that mode: the user is told). Restore
+# (a USB stick formatted FAT32/exFAT cannot keep that mode: the user is told).
+# Also in: the Android phone records ($XX_STATE_DIR/android: what '$XX_PREFIX android' switched
+# off and kept, and each phone's starting state), so --restore --all works after a rebuild. Restore
 # accepts only plain files at paths a backup can contain, lists what it will overwrite,
 # asks, keeps a pre-restore safety copy (itself restorable), and merges SSH keys into
 # ~/.ssh/authorized_keys instead of replacing it (key-only SSH must never lock anyone out).
@@ -46,7 +48,8 @@ _bk_items() {
     "$HOME/garim" \
     "$HOME/varim" \
     "$HOME/.ssh/authorized_keys" \
-    "$HOME/.ssh/config"
+    "$HOME/.ssh/config" \
+    "$XX_STATE_DIR/android"
   if [ "${1:-0}" = 1 ]; then
     printf '%s\n' \
       "$vara/VARA/VARA.ini" \

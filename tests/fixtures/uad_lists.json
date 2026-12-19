@@ -490,5 +490,77 @@
     "neededBy": [],
     "labels": [],
     "removal": "Advanced"
+  },
+  "com.samsung.android.app.dressroom": {
+    "list": "Oem",
+    "description": "Samsung Wallpapers. Needed to pick up a wallpaper on Android 10+. WARNING: Removing this app will prevent you to set a new wallpaper (even from the Gallery)",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.motorola.personalize": {
+    "list": "Oem",
+    "description": "Needed for theme edit",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.vendor.gallery": {
+    "list": "Oem",
+    "description": "Gallery app",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.motorola.rcsConfigService": {
+    "list": "Oem",
+    "description": "Needed for IMS, RCS. WiFi Calling.",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.vendor.sos.helper": {
+    "list": "Oem",
+    "description": "Samsung\nemergency sos (press the side key 5 times to send an SOS)",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.vendor.lte.helper": {
+    "list": "Oem",
+    "description": "needed for VoLTE and VoWifi. Uses IMS service.",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.vendor.alerts.helper": {
+    "list": "Oem",
+    "description": "Weather and 911 alerts",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
+  },
+  "com.sec.imslogger": {
+    "list": "Oem",
+    "description": "IMS debug logger",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Advanced"
+  },
+  "com.vendor.rewards.app": {
+    "list": "Oem",
+    "description": "Claims rewards; aims to sell you things",
+    "dependencies": [],
+    "neededBy": [],
+    "labels": [],
+    "removal": "Recommended"
   }
 }

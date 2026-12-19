@@ -23,8 +23,9 @@ Usage: ${XX_PREFIX} android [options]
   (no options)             guided setup; continues where this phone left off
   --step <name>            run one step again: ${AND_STEPS// /, }
   --serial <serial>        which phone, when more than one is plugged in
-  --model <key>            a tested phone profile: $(and_model_rows | cut -f1 | tr '\n' ' ')
-                           (any other Android phone works too, with the generic profile)
+  --model <key>            which walkthrough to show (reset and USB debugging steps) for a
+                           tested phone: $(and_model_rows | cut -f1 | tr '\n' ' ')
+                           (debloat detects the phone itself; any Android phone works)
   --files <folder>         folder with the ATAK-CIV APK, "ATAK Plugins", KML, "Map Sources",
                            "ATAK Forms" and obtainium-presets.json (default: $(_android_default_files))
   --presets <file>         the Obtainium preset list to import (an Obtainium export)
@@ -50,6 +51,18 @@ _android_pause() {
 
 _android_brand() {
   if [ -n "${AND_MODEL:-}" ]; then and_model_field "$AND_MODEL" brand; else printf '%s\n' "${AND_BRAND:-unknown}"; fi
+}
+
+# _android_phone_brand: the brand from --model or the picker, else from the connected phone's
+# maker (ro.product.manufacturer), else unknown.
+_android_phone_brand() {
+  local b m
+  b="$(_android_brand)" || b=unknown
+  if [ "$b" = unknown ] && [ -n "${AND_SERIAL:-}" ]; then
+    m="$(and_getprop ro.product.manufacturer)" || m=""
+    case "${m,,}" in samsung) b=samsung ;; motorola) b=moto ;; google) b=pixel ;; esac
+  fi
+  printf '%s\n' "$b"
 }
 
 # _android_pick_model: ask which phone (for the walkthrough text); sets AND_MODEL or leaves it empty.
@@ -159,14 +172,21 @@ _step_qr() {
     "     diagnostics). Skip the Google sign-in." \
     "  6. At the home screen, turn Wi-Fi off for now."
   ui_note "Only ever scan this QR code. A code from anywhere else can put your phone under a stranger's control."
-  ui_note "The code is cut off? Make this window full screen (F11) and zoom out (Ctrl and minus)."
+  # The code is 67 columns wide and 33 lines tall (checked with Ubuntu 24.04's qrencode: Test DPC's 355-byte payload is a version-12 code).
+  ui_note "First maximise this window (double-click its title bar, or F11 for full screen): the code is 33 lines tall. Still cut off? Zoom out with Ctrl and minus."
+  local tall=""
+  if [ -t 1 ]; then tall="$(tput lines 2>/dev/null)" || tall=""; fi
+  if [[ "$tall" =~ ^[0-9]+$ ]] && [ "$tall" -lt 38 ]; then
+    ui_note "This window is only $tall lines tall, so the code will not fit yet: maximise it before you press Enter."
+  fi
   _android_pause "Press Enter to show the QR code."
-  [ ! -t 1 ] || printf '\033[2J\033[H'
-  if ! qrencode -t ANSIUTF8 -m 2 "$AND_TESTDPC_QR"; then
+  if ! qrencode -t ANSIUTF8 -m 1 "$AND_TESTDPC_QR"; then
     and_fail "The QR code could not be drawn." "Run: sudo apt install qrencode   then: ${XX_PREFIX} android --step qr"
     return 1
   fi
-  printf '%s\n' "Google's official Test DPC setup code (github.com/googlesamples/android-testdpc)."
+  printf '%s\n' "Google's official Test DPC setup code (github.com/googlesamples/android-testdpc)." \
+    "Next on the phone: 3. connect to Wi-Fi (it downloads Test DPC)  4. 'Use for work only', then Finish" \
+    "  5. say no to the extras and skip the Google sign-in  6. at the home screen, turn Wi-Fi off"
   _android_pause "Scan it with the phone. Press Enter when the phone shows its home screen."
 }
 
@@ -358,18 +378,24 @@ _step_obtainium() {
 _step_defaults() {
   ui_header "Step 8 of 12: Replacement keyboard, files and browser"
   local ime browser before="$AND_DIR/packages-before.txt" bad
+  local kbd="Settings > System > Keyboard > On-screen keyboard: turn HeliBoard on, make it the default"
+  local web="Settings > Apps > Default apps > Browser app: pick it"
   [ -s "$before" ] || { and_fail "The starting state has not been saved yet." "Run: ${XX_PREFIX} android --step snapshot"; return 1; }
+  if [ "$(_android_phone_brand)" = samsung ]; then
+    kbd="Settings > General management > Keyboard list and default: turn HeliBoard on and pick it as the default keyboard"
+    web="Settings > Apps > Choose default apps > Browser app: pick it"
+  fi
   while :; do
     bad=0
     ime="$(and_ime_pkg)" || ime=""; browser="$(and_browser_pkg)" || browser=""
     if [ -z "$ime" ] || grep -qxF -- "$ime" "$before"; then
-      ui_fail "Keyboard: the phone still types with ${ime:-its original keyboard}. Install HeliBoard with Obtainium, then Settings > System > Keyboard > On-screen keyboard: turn HeliBoard on, make it the default, and type a few words to test."
+      ui_fail "Keyboard: the phone still types with ${ime:-its original keyboard}. Install HeliBoard with Obtainium, then $kbd, and type a few words to test."
       bad=1
     else
       ui_ok "Keyboard: $ime"
     fi
     if [ -z "$browser" ] || grep -qxF -- "$browser" "$before"; then
-      ui_fail "Browser: no new default browser yet. Install Fennec or Privacy Browser, then Settings > Apps > Default apps > Browser app: pick it. Open a web page to test."
+      ui_fail "Browser: no new default browser yet. Install Fennec or Privacy Browser, then $web. Open a web page to test."
       bad=1
     else
       ui_ok "Browser: $browser"
@@ -386,7 +412,7 @@ _step_defaults() {
       return 0
     fi
     ui_confirm "Fix those on the phone, then check again?" --default-yes || {
-      and_fail "The replacement apps are not set up yet, so removing the original apps would leave you without them." \
+      and_fail "The replacement apps are not set up yet, so switching off the original apps would leave you without them." \
         "Set them up as shown above, then run: ${XX_PREFIX} android --step defaults"
       return 1
     }
@@ -394,14 +420,14 @@ _step_defaults() {
 }
 
 _step_debloat() {
-  ui_header "Step 9 of 12: Remove the bloat"
+  ui_header "Step 9 of 12: Switch off the bloat"
   local model="" name prov setup users n reason pkg last="" st=0 untested=0
   [ -s "$AND_DIR/packages-before.txt" ] || {
     and_fail "The starting state has not been saved yet, so there would be no record to undo from." "Run: ${XX_PREFIX} android --step snapshot"
     return 1
   }
   if [ "${AND_DRY_RUN:-0}" != 1 ] && ! and_step_done defaults; then
-    and_fail "The replacement keyboard, browser and files app have not been checked yet; removing the originals first could leave the phone with no keyboard or browser." \
+    and_fail "The replacement keyboard, browser and files app have not been checked yet; switching off the originals first could leave the phone with no keyboard or browser." \
       "Run: ${XX_PREFIX} android --step defaults   then: ${XX_PREFIX} android --step debloat   (--dry-run shows the list at any time)"
     return 1
   fi
@@ -410,8 +436,8 @@ _step_debloat() {
   local mrc=0 sdk
   sdk="$(and_getprop ro.build.version.sdk)" || sdk=""
   if [[ "$sdk" =~ ^[0-9]+$ ]] && [ "$sdk" -lt 29 ]; then
-    and_fail "This phone runs Android 9 or older (API $sdk). Removing apps needs Android 10 or newer, where the phone can say which apps handle calls and texts." \
-      "Every other step still works. Remove apps by hand with UAD-NG (${XX_PREFIX} setup --only uad-ng) if you need to."
+    and_fail "This phone runs Android 9 or older (API $sdk). Switching apps off needs Android 10 or newer, where the phone can say which apps handle calls and texts." \
+      "Every other step still works. Switch apps off by hand with UAD-NG (${XX_PREFIX} setup --only uad-ng) if you need to."
     return 1
   fi
   model="$(and_model_detect)" || mrc=$?
@@ -429,7 +455,7 @@ _step_debloat() {
   prov="$(and_setting global device_provisioned)" || prov=""
   setup="$(and_setting secure user_setup_complete)" || setup=""
   if [ "$prov" != 1 ] || [ "$setup" != 1 ]; then
-    and_fail "Android setup is not finished on this phone, so removing apps now could leave it with no home screen." \
+    and_fail "Android setup is not finished on this phone, so switching apps off now could leave it with no home screen." \
       "Finish the phone's setup (steps 2 and 3), then run: ${XX_PREFIX} android --step debloat"
     return 1
   fi
@@ -468,6 +494,7 @@ _step_debloat() {
   [ "${AND_PLAN_OFF:-0}" -eq 0 ] || printf 'Already switched off on the phone (left as they are): %s\n' "$AND_PLAN_OFF"
   if cut -f1 "$AND_DIR/plan.tsv" | grep -qx 'com\.google\.android\.gms'; then
     ui_note "Disabling Google Play services: no Google account, no Play Store, no push notifications for apps that rely on Google; 911 still connects but won't send your GPS location (Emergency Location Service). Aurora Store, F-Droid and ATAK keep working."
+    ui_note "Google Messages and Google Phone (kept as your text and phone apps) may stop working without Play services. If texting matters, install a non-Google text app such as Fossify Messages (Obtainium or F-Droid) and make it the default."
   elif cut -f1 "$AND_DIR/plan.tsv" | grep -qx 'com\.android\.vending'; then
     ui_note "Disabling the Google Play Store: Aurora Store, F-Droid and Obtainium replace it."
   fi
@@ -568,12 +595,12 @@ _android_atak_signature() {
   _android_need_apksigner "the ATAK APK" || return 1
   if ! _android_apk_cert "$apk" "$AND_DIR/atak-cert.txt"; then
     and_fail "${apk##*/} failed its signature check, so it was not installed. It may be damaged or altered." \
-      "Download ATAK-CIV again from tak.gov or Google Play, put it in $AND_FILES, then run: ${XX_PREFIX} android --step atak"
+      "Get ATAK-CIV again from AmRRON's download (the same APK AmRRON distributes) or from Google Play through Aurora Store, put it in $AND_FILES, then run: ${XX_PREFIX} android --step atak"
     return 1
   fi
   if [ -n "$want" ] && [ "${AND_CERT,,}" != "$want" ]; then
     and_fail "${apk##*/} is signed with certificate $AND_CERT, which does not match the pinned ATAK-CIV certificate ($want, ATAK Development Group, the Google Play key). It was not installed." \
-      "Download ATAK-CIV again from tak.gov, put it in $AND_FILES, then run: ${XX_PREFIX} android --step atak"
+      "Get ATAK-CIV from AmRRON's download (the same APK AmRRON distributes) or from Google Play through Aurora Store: those carry this certificate (other builds may be signed with another key). Put it in $AND_FILES, then run: ${XX_PREFIX} android --step atak"
     return 1
   fi
   ui_ok "Signature checked. Signing certificate SHA-256: $AND_CERT"
@@ -664,7 +691,7 @@ _step_atak() {
     [ -n "$apk" ] || apk="$(find "$AND_FILES" -maxdepth 1 -type f -iname '*atak*.apk' 2>/dev/null | sort -V | tail -n 1)" || apk=""
     if [ -z "$apk" ]; then
       log_error "No ATAK-CIV APK was found in $AND_FILES, so ATAK was not installed."
-      printf '%s\n' "Fix: ATAK-CIV is free, but you get it yourself: from tak.gov (free account; 'ATAK-CIV' download) on this computer," \
+      printf '%s\n' "Fix: ATAK-CIV is free, but you get it yourself: the APK AmRRON distributes (the Google Play build) on this computer," \
         "     or from Google Play through Aurora Store on the phone. Save the APK (its name contains 'ATAK') in" \
         "     $AND_FILES   then run: ${XX_PREFIX} android --step atak --files \"$AND_FILES\"" >&2
       return 3
@@ -790,7 +817,7 @@ _step_finish() {
     "  [ ] Keep apps updated through Obtainium. ATAK-CIV updates through Aurora Store (same signing key as Google Play)." \
     "      The ATAK plugins are built for ATAK 5.6.0: an update to 5.7 breaks them until new plugin builds exist." \
     "      Consider turning off auto-update for ATAK in Aurora Store (open ATAK there > menu > exclude from updates)." \
-    "  [ ] The record of removed apps is $AND_DIR/removed.tsv" \
+    "  [ ] The record of switched-off apps is $AND_DIR/removed.tsv" \
     "      (undo: ${XX_PREFIX} android --restore --all)." \
     "  [ ] Turn USB debugging off when you no longer need this computer to manage the phone."
   and_mark_done finish

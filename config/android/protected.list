@@ -14,6 +14,10 @@
 #   - Google packages UAD-NG rates Expert (except gms, gsf and the Play Store),
 #   - Gboard while it is the default keyboard (it goes once another keyboard is the default),
 #   - the WebView the phone uses right now (some builds use Chrome),
+#   - every wallpaper and theme picker that is not Google's: by name (AND_WALLPAPER_GUARD:
+#     dressroom, personalize, themecenter, ...) and every app that answers SET_WALLPAPER,
+#   - anything UAD-NG's own description calls IMS, VoLTE/VoWiFi, emergency, 911 or SOS
+#     (AND_TEL_DESC; telephony-allow.list is honoured as for the name guard),
 #   - anything UAD-NG says a package that stays on the phone needs,
 #   - every app installed after the starting state was saved (Obtainium, HeliBoard, ATAK...),
 #   - everything UAD-NG marks Unsafe.
@@ -78,6 +82,11 @@ com.sec.ims.android                        # Samsung IMS
 com.sec.imsservice                         # Samsung IMS service
 com.samsung.commonimsservice               # Samsung common IMS service
 com.motorola.carrierconfig                 # Moto Carrier Services: "Needed for IMS, WiFi Calling" (UAD-NG: Advanced)
+com.motorola.rcsConfigService              # Moto: "Needed for IMS, RCS. WiFi Calling." (UAD-NG: Advanced)
+com.sec.internal.vsim.VSimServiceApp       # Samsung: needed for VoLTE and VoWiFi, uses the IMS service (UAD-NG: Advanced)
+com.android.sdm.plugins.dcmo               # carrier OMA-DM plugin that VoLTE also needs (UAD-NG: Advanced)
+com.sec.android.app.safetyassurance        # Samsung Emergency SOS (press the side key 5 times) (UAD-NG: Advanced)
+com.qualcomm.qti.xrcb                      # Qualcomm emergency and weather alerts (UAD-NG: Recommended)
 com.samsung.advp.imssettings               # Samsung VoLTE settings (UAD-NG: "Needed for VoLTE")
 com.samsung.ims.smk                        # Samsung SimMobilityKit: VoLTE calling, IMS
 com.shannon.qualifiednetworksservice       # Exynos/Shannon: "Needed for RCS, IMS" (US A16 5G)
