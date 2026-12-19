@@ -156,7 +156,8 @@ EOF
 @test "with the OpenTAK add-on, 'amrron' lists the same commands in the same order as before the move" {
   run -0 "$REPO_ROOT/bin/dispatch"
   [[ "$output" == *"amrron mode "*$'\n'"  amrron opentak  "*$'\n'"  amrron pat "* ]]
-  [[ "$output" == *"amrron opentak  OpenTAK Server: show its login, open its firewall ports, plain ports on/off"* ]]
+  # The summary column is as wide as the longest command name (meshcore), so match any gap.
+  [[ "$output" =~ "amrron opentak "\ +"OpenTAK Server: show its login, open its firewall ports, plain ports on/off" ]]
   run -0 "$REPO_ROOT/bin/dispatch" help opentak
   [[ "$output" == "Usage: amrron opentak <password | firewall | plain on | plain off>"* ]]
   cat_load "$REPO_ROOT/apps.sh"
