@@ -157,17 +157,18 @@ harden_fw_ports_closed() {
   out="$(_harden_fw_verbose)" || return 1
   printf '%s\n' "$out" | XX_H_PORTS="$*" awk '
     BEGIN { n = split(ENVIRON["XX_H_PORTS"], want, " ") }
+    open { next }   # decided: read the rest without stopping (no SIGPIPE for the writer)
     /^--/ { rules = 1; next }
     !rules || NF < 2 { next }
     {
       a = 0
       for (k = 1; k <= NF; k++) if ($k ~ /^(ALLOW|LIMIT|DENY|REJECT)$/) { a = k; break }
-      if (a == 0) { open = 1; exit }
+      if (a == 0) { open = 1; next }
       if ($a != "ALLOW" && $a != "LIMIT") next
-      if ($1 == "Anywhere") { open = 1; exit }
+      if ($1 == "Anywhere") { open = 1; next }
       spec = ""
       for (k = 1; k < a; k++) if ($k ~ /^[0-9][0-9,:]*(\/(tcp|udp))?$/) { spec = $k; break }
-      if (spec == "") { open = 1; exit }
+      if (spec == "") { open = 1; next }
       proto = ""
       if (index(spec, "/")) { proto = substr(spec, index(spec, "/") + 1); spec = substr(spec, 1, index(spec, "/") - 1) }
       if (proto == "udp") next
@@ -175,8 +176,8 @@ harden_fw_ports_closed() {
       for (i = 1; i <= m; i++) {
         lo = part[i]; hi = part[i]
         if (index(lo, ":")) { hi = substr(lo, index(lo, ":") + 1); lo = substr(lo, 1, index(lo, ":") - 1) }
-        if (lo !~ /^[0-9]+$/ || hi !~ /^[0-9]+$/) { open = 1; exit }
-        for (j = 1; j <= n; j++) if (want[j] + 0 >= lo + 0 && want[j] + 0 <= hi + 0) { open = 1; exit }
+        if (lo !~ /^[0-9]+$/ || hi !~ /^[0-9]+$/) { open = 1; next }
+        for (j = 1; j <= n; j++) if (want[j] + 0 >= lo + 0 && want[j] + 0 <= hi + 0) { open = 1; next }
       }
     }
     END { exit open ? 1 : 0 }'

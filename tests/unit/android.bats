@@ -1401,3 +1401,72 @@ pad_phone() {
   grep -qP '^com\.google\.android\.gms\t' "$ST/removed.tsv"
   grep -qx debloat "$ST/steps"
 }
+
+# no_bigfiles <cmd...>: run with every file capped at 100 KB (SIGXFSZ ignored, so a bigger
+# write fails with EFBIG). A here-string over the pipe size then cannot get its temp file.
+# (An unwritable TMPDIR alone does not do it: bash falls back to /tmp.)
+no_bigfiles() { bash -c 'trap "" XFSZ; ulimit -f 100; exec "$@"' no_bigfiles "$@"; }
+
+@test "big phone, no room for temp files: installed apps are still found (defaults)" {
+  moto_phone
+  snapshot
+  printf '%s\n' helium314.keyboard me.zhanghai.android.files org.mozilla.fennec_fdroid >> "$P/packages"
+  sed -i 's|^secure default_input_method=.*|secure default_input_method=helium314.keyboard/.latin.LatinIME|' "$P/settings"
+  printf 'org.mozilla.fennec_fdroid\n' > "$P/browser"
+  pad_phone zz.pad.filler.app
+  run -0 no_bigfiles "$REPO_ROOT/bin/dispatch" android --step defaults < /dev/null
+  grep -qx defaults "$ST/steps"
+}
+
+@test "big phone, no room for temp files: restore by name finds the app in the list" {
+  moto_phone
+  pad_phone zz.pad.filler.app
+  run -0 no_bigfiles "$REPO_ROOT/bin/dispatch" android --restore com.google.android.apps.maps
+  grep -q 'pm enable --user 0 com.google.android.apps.maps' "$STUB_LOG"
+  run -1 grep -qx com.google.android.apps.maps "$P/disabled"
+}
+
+@test "batch confirm, no room for temp files: an app that is off is recorded, not 'kept by the phone'" {
+  seq -f 'zz.pad.filler.app%05g' 1 6000 > "$BATS_TEST_TMPDIR/pad"
+  run -0 no_bigfiles bash -c '
+    set -Eeuo pipefail
+    T="$2"
+    for l in brand core ui state journal download catalog methods preflight runner upgrade identity \
+             template radio modes harden menu keys updatecheck android; do source "$1/lib/$l.sh"; done
+    xx_paths_init; log_init
+    AND_DIR="$T/and"; mkdir -p "$AND_DIR"; AND_BATCH=10
+    printf "com.bloat.one\tAmRRON list\n" > "$AND_DIR/plan.tsv"
+    and_sh() { printf "ok\n"; }
+    and_pkgs() { [ "${1:-}" = -d ] || return 0; printf "com.bloat.one\n"; cat "$T/pad"; }
+    and_apply_plan
+    printf "applied=%s failed=%s\n" "$AND_APPLY_OK" "$AND_APPLY_FAILED"' _ "$REPO_ROOT" "$BATS_TEST_TMPDIR"
+  [[ "$output" == *"applied=1 failed=0"* ]]
+  grep -q '^com\.bloat\.one'$'\t' "$BATS_TEST_TMPDIR/and/removed.tsv"
+}
+
+@test "restore: the switched-off list cannot be read -> stops, nothing restored, no record dropped" {
+  moto_phone
+  ready
+  run -0 android --step debloat < <(printf 'y\n')
+  cp "$ST/removed.tsv" "$BATS_TEST_TMPDIR/removed.before"
+  [ -s "$BATS_TEST_TMPDIR/removed.before" ]
+  : > "$STUB_LOG"
+  export ADB_STUB_FAIL_CMD='*packages -d*'
+  run -1 android --restore --all
+  [[ "$output" == *"Fix:"* ]]
+  cmp "$ST/removed.tsv" "$BATS_TEST_TMPDIR/removed.before"
+  run -1 grep -q 'pm enable' "$STUB_LOG"
+  run -1 android --restore com.motorola.bloat.rec
+  cmp "$ST/removed.tsv" "$BATS_TEST_TMPDIR/removed.before"
+}
+
+@test "debloat: the switched-off list cannot be re-read after a good batch -> stops (lost), inflight kept" {
+  moto_phone
+  ready
+  export ADB_STUB_FAIL_AFTER_DISABLE='*packages -d*'
+  run -1 android --step debloat < <(printf 'y\n')
+  [[ "$output" == *"Disabling stopped part way"* ]]
+  [[ "$output" != *"Kept by the phone"* ]]
+  [ -s "$ST/inflight.tsv" ]
+  run -1 grep -qx debloat "$ST/steps"
+}

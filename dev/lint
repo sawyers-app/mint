@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lint: ShellCheck on shell files, then forbid "|| true" without "# allow-fail:" and pipes into
-# readers that stop early (grep -q/-m, head, awk exit) without "# allow-pipe:".
+# readers that stop early (grep -q/-m/-l, head, sed q, read, awk exit) without "# allow-pipe:".
 # Usage: dev/lint [file...]   (no args: lib/ apps.sh bin/ cmd/ dev/ config/ install.sh; tests/ exempt)
 set -Eeuo pipefail
 
@@ -44,25 +44,79 @@ if [[ -n $bad ]]; then
 fi
 
 # allow-pipe marker rule: everything runs under pipefail, so a reader that stops early
-# (grep -q/-m, head, awk with exit) can kill the writer with SIGPIPE and fail the whole
-# pipeline (141) even when it matched. Use a here-string (grep -q ... <<< "$x"), grep the
-# file, sed -n 1p, or an awk that reads all input. "# allow-pipe: <reason>" marks a
-# checked exception (for example a command string that runs later in bash -c).
-bad="$(awk '
-  /# allow-pipe:/ || /^[[:space:]]*#/ { next }
-  {
-    l = $0
-    early = 0
-    if (l ~ /(^|[^|])\|[[:space:]]*(LC_ALL=[^[:space:]]+[[:space:]]+)?grep([[:space:]]+-[^[:space:]]*)*[[:space:]]+(-[A-Za-z]*[qm]|--quiet|--silent|--max-count)/) early = 1
-    if (l ~ /(^|[^|])\|[[:space:]]*head([[:space:]]|$)/) early = 1
-    if (l ~ /(^|[^|])\|[[:space:]]*awk[[:space:]]/) {
-      gsub(/END[[:space:]]*\{[^}]*\}/, "", l)
-      if (l ~ /(^|[^[:alnum:]_])exit([^[:alnum:]_]|$)/) early = 1
+# (grep -q/-m/-l, head, sed q, read, awk with exit) can kill the writer with SIGPIPE and
+# fail the whole pipeline (141) even when it matched. Use has_line/has_line_prefix
+# (lib/core.sh), grep the file, sed -n 1p, or an awk that reads all input. "# allow-pipe:
+# <reason>" marks a checked exception (for example a command string run later by bash -c).
+# A statement is checked whole: lines ending in "\", "|" or "&&" are joined with the next,
+# and a piped awk program is read up to its closing quote.
+bad="$(awk -v q="'" '
+  function nq(s,   t) { return split(s, t, q) - 1 }
+  # strip_end: s without its END { ... } blocks (braces counted, so nested ones are fine)
+  function strip_end(s,   out, j, d, c) {
+    out = ""
+    while (match(s, /END[[:space:]]*[{]/)) {
+      out = out substr(s, 1, RSTART - 1)
+      j = RSTART + RLENGTH; d = 1
+      while (j <= length(s) && d > 0) {
+        c = substr(s, j, 1)
+        if (c == "{") d++
+        else if (c == "}") d--
+        j++
+      }
+      s = substr(s, j)
     }
-    if (early) print FILENAME ":" FNR ":" $0
-  }' "${files[@]}")"
+    return out s
+  }
+  function early(s,   seg, i, opts, prog, rest) {
+    if (s ~ (P PRE "[efz]?grep([[:space:]][^|;&)]*)?[[:space:]](-[A-Za-z]*[qmlL]|--quiet|--silent|--max-count|--files-with)")) return 1
+    if (s ~ (P PRE "sed[[:space:]][^|;&)]*[;{[:space:]" q "0-9][qQ]([^[:alnum:]_]|$)")) return 1
+    if (s ~ (P "(builtin[[:space:]]+)?read([[:space:]]|$)")) return 1
+    if (match(s, P PRE "head([[:space:]]|$)")) {
+      seg = substr(s, RSTART); seg = substr(seg, index(seg, "head"))
+      # head -n -N / -c -N (all but the last N) reads everything
+      if (seg !~ /^head[[:space:]]+(-n[[:space:]]*-[0-9]|-c[[:space:]]*-[0-9]|--lines=-|--bytes=-)/) return 1
+    }
+    rest = s
+    while (match(rest, P PRE "[gm]?awk[[:space:]]")) {
+      seg = substr(rest, RSTART + RLENGTH)
+      i = index(seg, q)
+      opts = i ? substr(seg, 1, i - 1) : seg
+      if (opts ~ /(^|[[:space:]])-f([[:space:]]|$)/) return 1   # program in a file: cannot be checked
+      if (i) {
+        prog = substr(seg, i + 1)
+        if (index(prog, q)) prog = substr(prog, 1, index(prog, q) - 1)
+        if (strip_end(prog) ~ /(^|[^[:alnum:]_])exit([^[:alnum:]_]|$)/) return 1
+      }
+      rest = seg
+    }
+    return 0
+  }
+  function flush() {
+    if (buf != "" && buf !~ /# allow-pipe:/ && early(buf)) print file ":" start ":" first
+    buf = ""; n = 0
+  }
+  BEGIN {
+    P = "(^|[^|])[|]&?[[:space:]]*"
+    PRE = "(sudo[[:space:]]+|command[[:space:]]+|env[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*"
+  }
+  FNR == 1 { flush() }
+  {
+    if (buf == "") {
+      if ($0 ~ /^[[:space:]]*#/) next
+      file = FILENAME; start = FNR; first = $0
+    }
+    buf = buf (buf == "" ? "" : "\n") $0
+    n++
+    if (n < 300) {
+      if ($0 ~ /(\\|[|]|&&)[[:space:]]*$/) next
+      if (buf ~ (P PRE "[gm]?awk[[:space:]]") && nq(buf) % 2 == 1) next
+    }
+    flush()
+  }
+  END { flush() }' "${files[@]}")"
 if [[ -n $bad ]]; then
-  echo "lint: a pipe into a reader that can stop early (grep -q/-m, head, awk exit) fails under pipefail when the writer gets SIGPIPE; use a here-string or read all input, or add '# allow-pipe: <reason>':" >&2
+  echo "lint: a pipe into a reader that can stop early (grep -q/-m/-l, head, sed q, read, awk exit) fails under pipefail when the writer gets SIGPIPE; use has_line/has_line_prefix or read all input, or add '# allow-pipe: <reason>':" >&2
   echo "$bad" >&2
   rc=1
 fi

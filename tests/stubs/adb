@@ -32,6 +32,8 @@
 #      ADB_STUB_DPC_STUCK=1: clear-device-owner leaves the policy file as it is.
 #      ADB_STUB_INSTALL_FAIL=1: adb install prints a failure and exits 1.
 #      ADB_STUB_USERS: text for `pm list users` (default: one user 0).
+#      ADB_STUB_FAIL_AFTER_DISABLE=<glob>: like ADB_STUB_FAIL_CMD, but only once a
+#        `pm disable-user` has taken effect (the batch went through, the re-read fails).
 printf 'adb %s\n' "$*" >> "${STUB_LOG:-/dev/null}"
 P="${ADB_STUB_PHONE:-${BATS_TEST_TMPDIR:-/tmp}/phone}"
 mkdir -p "$P"
@@ -115,6 +117,7 @@ one() {  # one shell command, as a word list
       case " ${ADB_STUB_FAIL_PKGS:-} " in *" $p "*) echo "Error: java.lang.IllegalArgumentException: Cannot disable a protected package: $p"; return 1 ;; esac
       has packages "$p" || { echo "Error: java.lang.IllegalArgumentException: Unknown package: $p"; return 1; }
       add disabled "$p"
+      touch "$P/did-disable"
       uninstalls=$((uninstalls + 1))
       if [ -n "${ADB_STUB_BATCH_DIE_AFTER:-}" ] && [ "$uninstalls" -ge "$ADB_STUB_BATCH_DIE_AFTER" ]; then
         [ "${ADB_STUB_GO_OFFLINE:-}" != 1 ] || touch "$P/offline"
@@ -200,6 +203,10 @@ case "$cmd" in
     [ ! -f "$P/offline" ] || { echo "error: device offline" >&2; exit 255; }
     # shellcheck disable=SC2053  # the pattern is a glob on purpose
     if [ -n "${ADB_STUB_FAIL_CMD:-}" ] && [[ "$*" == $ADB_STUB_FAIL_CMD ]]; then
+      echo "error: device offline" >&2; exit 255
+    fi
+    # shellcheck disable=SC2053  # the pattern is a glob on purpose
+    if [ -n "${ADB_STUB_FAIL_AFTER_DISABLE:-}" ] && [ -f "$P/did-disable" ] && [[ "$*" == $ADB_STUB_FAIL_AFTER_DISABLE ]]; then
       echo "error: device offline" >&2; exit 255
     fi
     rc=0

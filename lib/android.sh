@@ -210,7 +210,7 @@ and_pkgs() {
 and_has_pkg() {
   local l
   l="$(and_pkgs)" || return 2
-  grep -qxF -- "$1" <<< "$l"
+  has_line "$1" "$l"
 }
 
 # _and_resolved_pkg <resolve-activity args>: package of the app that answers, or nothing
@@ -254,7 +254,7 @@ and_ime_pkgs() {
 and_module_pkgs() {
   local out
   out="$(and_sh "pm list packages -f --user 0")" || return 1
-  grep -q '^package:' <<< "$out" || return 1
+  has_line_prefix package: "$out" || return 1
   printf '%s\n' "$out" | sed -n 's|^package:/apex/.*=\([A-Za-z0-9_.]*\)$|\1|p'
 }
 
@@ -315,8 +315,8 @@ and_sms_pkgs() {
   fi
   if [ -z "$out" ]; then
     feat="$(and_sh "pm list features")" || return 1
-    grep -q '^feature:' <<< "$feat" || return 1
-    grep -qx 'feature:android.hardware.telephony' <<< "$feat" && return 1
+    has_line_prefix feature: "$feat" || return 1
+    has_line feature:android.hardware.telephony "$feat" && return 1
     return 0
   fi
   printf '%s\n' "$out"
@@ -556,9 +556,9 @@ and_apply_plan() {
       and_valid_pkg "$pkg" || continue
       IFS=$'\t' read -r _ _ _ _ method <<< "$row"
       if [ "$method" = disable ]; then
-        grep -qxF -- "$pkg" <<< "$off_now" || continue
+        has_line "$pkg" "$off_now" || continue
       else
-        ! grep -qxF -- "$pkg" <<< "$inst_now" || continue
+        ! has_line "$pkg" "$inst_now" || continue
       fi
       printf '%s\n' "$row" >> "$removed" || return 1
     done < "$inflight"
@@ -589,7 +589,7 @@ and_apply_plan() {
       return 1   # inflight.tsv stays: --restore --all covers this batch
     fi
     for p in "${batch[@]}"; do
-      if grep -qxF -- "$p" <<< "$now"; then
+      if has_line "$p" "$now"; then
         awk -F'\t' -v p="$p" '$1 == p' "$inflight" >> "$removed" || return 1
         ok=$((ok + 1))
       elif [ "$shrc" -ne 255 ]; then
@@ -657,15 +657,21 @@ and_restore() {
     log_warn "The phone's firmware changed since the starting state was saved. Restoring anyway; an app the update dropped cannot come back."
   fi
   now="$(and_pkgs)" || now=""
-  off="$(and_pkgs -d)" || off=""
+  # Without the list of switched-off apps, an app that is still off would look "already
+  # on" and its record would be dropped: stop and keep every record.
+  if ! off="$(and_pkgs -d)"; then
+    log_error "Could not read which apps are switched off on the phone, so nothing was restored and every record was kept."
+    printf 'Fix: plug the phone in, unlock it, then run: %s android --restore %s\n' "$XX_PREFIX" "$*" >&2
+    return 1
+  fi
   for line in "${rows[@]}"; do
     IFS=$'\t' read -r p reason was _ method <<< "$line"
     and_valid_pkg "$p" || { log_warn "Skipping '$p': not a valid package name."; continue; }
     if [ "$method" = any ]; then
-      if [ -n "$now" ] && grep -qxF -- "$p" <<< "$now"; then method=disable; else method=uninstall; fi
+      if [ -n "$now" ] && has_line "$p" "$now"; then method=disable; else method=uninstall; fi
     fi
     if [ "$method" = disable ]; then
-      if [ -n "$now" ] && grep -qxF -- "$p" <<< "$now" && ! grep -qxF -- "$p" <<< "$off"; then
+      if [ -n "$now" ] && has_line "$p" "$now" && ! has_line "$p" "$off"; then
         _and_tsv_drop "$removed" "$p" || return 1
         log_info "$p is already on; nothing to restore."
         [ "$1" = --all ] || _and_keep "$p" || return 1
@@ -675,7 +681,7 @@ and_restore() {
       good=0; [[ "$out" == *"new state: enabled"* ]] && good=1
       was=0   # a package that was already off was never in the plan
     else
-      if [ -n "$now" ] && grep -qxF -- "$p" <<< "$now"; then
+      if [ -n "$now" ] && has_line "$p" "$now"; then
         _and_tsv_drop "$removed" "$p" || return 1
         log_info "$p is already on the phone; nothing to restore."
         [ "$1" = --all ] || _and_keep "$p" || return 1

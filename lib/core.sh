@@ -6,6 +6,14 @@ _xx_core_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/brand.sh
 [ -n "${XX_NAME:-}" ] || source "$_xx_core_dir/brand.sh"
 
+# has_line <line> <text>: 0 when <line> is one whole line of <text> (like grep -qxF).
+# has_line_prefix <prefix> <text>: 0 when a line of <text> starts with <prefix>.
+# Both match in the shell: no pipe (a reader that stops early gets its writer killed by
+# SIGPIPE under pipefail) and no here-string, whose temp file (over the pipe size) can
+# fail to be written, which would read as "no match".
+has_line() { [[ $'\n'"$2"$'\n' == *$'\n'"$1"$'\n'* ]]; }
+has_line_prefix() { [[ $'\n'"$2" == *$'\n'"$1"* ]]; }
+
 # Export and create the config/state/cache/log/repo paths (XDG-aware).
 # A preset XX_REPO_DIR (dispatcher, tests) is kept.
 xx_paths_init() {
