@@ -1594,7 +1594,7 @@ reticulum::remove() {
 }
 
 # reticulum_set_amrronnet: ask (hidden input) for AmRRONNet's network name and
-# passphrase, store them with secret_set, and rewrite the AmRRONNet block. Enter skips.
+# passphrase, store them with secret_put, and rewrite the AmRRONNet block. Enter skips.
 # Used by 'amrron user --set-amrronnet'.
 reticulum_set_amrronnet() {
   local name pass err rc=0 v re='^[A-Za-z0-9._@+:/!%^&*()=?~ -]+$'
@@ -1615,8 +1615,8 @@ reticulum_set_amrronnet() {
       return 1
     fi
   done
-  err="$(printf '%s\n' "$name" | XX_UI=plain secret_set amrronnet_name 2>&1 >/dev/null)" || rc=$?
-  [ "$rc" -ne 0 ] || err="$(printf '%s\n' "$pass" | XX_UI=plain secret_set amrronnet_pass 2>&1 >/dev/null)" || rc=$?
+  err="$(secret_put amrronnet_name "$name" 2>&1)" || rc=$?
+  [ "$rc" -ne 0 ] || err="$(secret_put amrronnet_pass "$pass" 2>&1)" || rc=$?
   pass=""
   if [ "$rc" -ne 0 ]; then
     ui_fail "Could not save the AmRRONNet details (${err##*Error: }). Fix that, then run: $XX_PREFIX user --set-amrronnet"
@@ -2614,7 +2614,7 @@ _ots_newpw() {
 # _ots_secret <name> <value>: save a password with the installer's secrets (never logged).
 _ots_secret() {
   local err
-  err="$(printf '%s\n' "$2" | XX_UI=plain secret_set "$1" 2>&1 >/dev/null)" && return 0
+  err="$(secret_put "$1" "$2" 2>&1)" && return 0
   method_fail disk_full "Could not save a password for OpenTAK Server (${err##*Error: }). Check free disk space, then retry."
 }
 

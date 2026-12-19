@@ -252,8 +252,8 @@ _setup_have_identity() {
   ( unset XX_CALL XX_GRID XX_NAME_OP; id_load; id_valid_call "$XX_CALL" >/dev/null )
 }
 
-# _setup_winlink_password: optional, hidden; Enter skips. Stored with secret_set (the
-# value goes through a pipe, never a file, the log or the screen).
+# _setup_winlink_password: optional, hidden; Enter skips. Stored with secret_put (the
+# value never goes into the log or onto the screen).
 _setup_winlink_password() {
   local pw="" err rc=0
   if secret_get winlink >/dev/null 2>&1; then return 0; fi
@@ -263,7 +263,7 @@ _setup_winlink_password() {
     ui_note "Skipped. Add it any time with: $XX_PREFIX user --set-winlink-password"
     return 0
   fi
-  err="$(printf '%s\n' "$pw" | XX_UI=plain secret_set winlink 2>&1 >/dev/null)" || rc=$?
+  err="$(secret_put winlink "$pw" 2>&1)" || rc=$?
   pw=""
   if [ "$rc" -ne 0 ]; then
     ui_note "The Winlink password could not be saved (${err##*Error: }). Add it later with: $XX_PREFIX user --set-winlink-password"

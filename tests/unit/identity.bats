@@ -358,3 +358,17 @@ mode_of() { stat -c %a "$1"; }
   [ "$status" -eq 70 ]
   [[ "$output" == *"cmd_main"* ]]
 }
+
+@test "secret_put: stores a value without asking (mode 600, keeps other keys); bad name or empty value is an Error" {
+  secret_put winlink 'one two' < /dev/null
+  secret_put amrronnet_name net1 < /dev/null
+  [ "$(secret_get winlink)" = "one two" ]
+  [ "$(secret_get amrronnet_name)" = net1 ]
+  [ "$(stat -c %a "$XX_CONFIG_DIR/secrets.conf")" = 600 ]
+  run -1 --separate-stderr secret_put 'bad-name' x
+  [ "$stderr" = "Error: secret names may only use letters, digits and underscores." ]
+  run -1 --separate-stderr secret_put winlink ""
+  [[ "$stderr" == "Error: the secret was empty"* ]]
+  [ "$(secret_get winlink)" = "one two" ]
+  run -1 grep -rq 'one two' "$XX_LOG_DIR"
+}

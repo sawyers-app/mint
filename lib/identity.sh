@@ -163,24 +163,31 @@ id_prompt() {
   export XX_CALL XX_GRID XX_NAME_OP
 }
 
-# secret_set <key>: read the value with a hidden prompt and store it in
-# secrets.conf (mode 600). The value never goes through log_* or run_logged.
+# _secret_key_ok <key>: secret names are letters, digits and underscores (else an Error).
+_secret_key_ok() {
+  [[ "${1:-}" =~ ^[A-Za-z0-9_]+$ ]] && return 0
+  printf 'Error: secret names may only use letters, digits and underscores.\n' >&2
+  return 1
+}
+
+# secret_put <key> <value>: store the value in secrets.conf (mode 600), no questions.
+# Failures print "Error: ..." on stderr. The value never goes through log_* or run_logged.
+secret_put() {
+  _secret_key_ok "${1:-}" || return 1
+  [ -n "${2:-}" ] || { printf 'Error: the secret was empty, so nothing was saved. Run the command again and type a value.\n' >&2; return 1; }
+  _kv_write "$XX_CONFIG_DIR/secrets.conf" "$1=$2"
+}
+
+# secret_set <key>: read the value with a hidden prompt, then secret_put it.
 secret_set() {
-  local key="${1:-}" val
-  [[ "$key" =~ ^[A-Za-z0-9_]+$ ]] || {
-    printf 'Error: secret names may only use letters, digits and underscores.\n' >&2
-    return 1
-  }
-  val="$(ui_input "Enter the $key secret" --password)" || return 1
-  [ -n "$val" ] || { printf 'Error: the secret was empty, so nothing was saved. Run the command again and type a value.\n' >&2; return 1; }
-  _kv_write "$XX_CONFIG_DIR/secrets.conf" "$key=$val"
+  local val
+  _secret_key_ok "${1:-}" || return 1
+  val="$(ui_input "Enter the $1 secret" --password)" || return 1
+  secret_put "$1" "$val"
 }
 
 # secret_get <key>: print the stored value on stdout only; return 1 if unset.
 secret_get() {
-  [[ "${1:-}" =~ ^[A-Za-z0-9_]+$ ]] || {
-    printf 'Error: secret names may only use letters, digits and underscores.\n' >&2
-    return 1
-  }
+  _secret_key_ok "${1:-}" || return 1
   _kv_get "$XX_CONFIG_DIR/secrets.conf" "$1"
 }
