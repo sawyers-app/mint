@@ -84,7 +84,7 @@ menu_index() {
 # menu_app_entry <id>: the path of the app's menu entry (after menu_index): <id>.desktop,
 # else the Flatpak app id's, else the one whose program is the catalog's bin. rc 1 if none.
 menu_app_entry() {
-  local id="$1" f="" pkg bin
+  local id="$1" f="" pkg bin n
   f="${_SD_NAME[$id.desktop]:-}"
   if [ -z "$f" ] && [ "$(cat_get "$id" method 2>/dev/null)" = flatpak ]; then
     pkg="$(cat_get "$id" pkg 2>/dev/null)" || pkg=""
@@ -93,6 +93,15 @@ menu_app_entry() {
   if [ -z "$f" ]; then
     bin="$(cat_get "$id" bin 2>/dev/null)" || bin=""
     [ -z "$bin" ] || f="${_SD_BIN[$bin]:-}"
+  fi
+  # A downloaded .deb made by jpackage (PFTE) adds its entry from its install script with
+  # xdg-desktop-menu, as <package>-<name>.desktop, so dpkg's file list does not hold it.
+  if [ -z "$f" ] && [ "$(cat_get "$id" method 2>/dev/null)" = deb ]; then
+    pkg="$(cat_get "$id" pkg 2>/dev/null)" || pkg=""
+    for n in "${!_SD_NAME[@]}"; do
+      if [ -z "$pkg" ] || [[ "$n" != "$pkg"-*.desktop ]]; then continue; fi
+      if [ -z "$f" ] || [[ "$n" < "${f##*/}" ]]; then f="${_SD_NAME[$n]}"; fi
+    done
   fi
   [ -n "$f" ] || return 1
   printf '%s\n' "$f"

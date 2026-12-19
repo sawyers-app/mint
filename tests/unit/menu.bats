@@ -121,6 +121,26 @@ _block() { tr -d '\n' < "$MENU" | grep -o "<Menu>[[:space:]]*<Name>$1</Name>.*" 
   [[ "$b" == *"<Filename>hc-b.desktop</Filename>"* ]]
 }
 
+@test "refresh: a downloaded .deb whose install script adds its entry with xdg-desktop-menu (<pkg>-*.desktop) is listed (PFTE)" {
+  # jpackage .debs (PFTE) ship the entry under /opt and copy it in from postinst, so
+  # dpkg's file list has none; the copy is named <vendor>-<name>.desktop, vendor = pkg.
+  export DPKG_STUB_LIST_DIR="$BATS_TEST_TMPDIR/lists"
+  mkdir -p "$DPKG_STUB_LIST_DIR"
+  state_set hamclock 1.0 deb ok
+  CAT_DATA["hamclock|method"]=deb
+  CAT_DATA["hamclock|pkg"]=hamclock
+  unset 'CAT_DATA[hamclock|bin]'
+  printf '/opt/hamclock/lib/hamclock-Ham_Clock.desktop\n' > "$DPKG_STUB_LIST_DIR/hamclock.list"
+  entry "$SYS/hamclock-Ham_Clock.desktop" '"/opt/hamclock/bin/Ham Clock"'
+  entry "$SYS/hamclockother.desktop" "hamclockother"
+  menu_refresh
+  b="$(_block 'AmRRON Utilities')"
+  [[ "$b" == *"<Filename>hamclock-Ham_Clock.desktop</Filename>"* ]]
+  [[ "$b" != *"hamclockother"* ]]
+  menu_index
+  [ "$(menu_app_entry hamclock)" = "$SYS/hamclock-Ham_Clock.desktop" ]
+}
+
 @test "refresh: apps' own menu entries are never copied or changed (package updates keep working)" {
   installed_with_entries
   before="$(cat "$SYS/wsjtx.desktop")"
