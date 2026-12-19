@@ -302,14 +302,14 @@ _mc_station_usb() {
 # the station's, or cannot be told apart from one: the same vendor:product where either has
 # no serial number, or both have the same one (cheap clones all report 0001).
 _mc_same_station() {
-  local u="$1" id dev sid vp
+  local u="$1" id dev sid
+  # vendor and product are 4 hex digits each; the serial (after byte 10) may hold colons.
   id="$(_mc_usb_id "$u")"
-  vp="${id%:*}"
   while IFS=$'\t' read -r dev sid; do
     if [ -z "$dev" ] || [ "$dev" = "?" ]; then continue; fi
     [ "$dev" != "$u" ] || return 0
-    [ "${sid%:*}" = "$vp" ] || continue
-    if [ -z "${sid##*:}" ] || [ -z "${id##*:}" ] || [ "${sid##*:}" = "${id##*:}" ]; then return 0; fi
+    [ "${sid:0:9}" = "${id:0:9}" ] || continue
+    if [ -z "${sid:10}" ] || [ -z "${id:10}" ] || [ "${sid:10}" = "${id:10}" ]; then return 0; fi
   done <<< "$2"
   return 1
 }
@@ -505,28 +505,38 @@ _mc_all_ports() {
   done
 }
 
-# _mc_port_after_erase <port> <_mc_all_ports from before the erase>: the board's port after an erase.
-# Boards with native USB (ESP32-S3/C3) reset and can come back under another
-# /dev/serial/by-id name. Only the same port coming back (waited for XX_MC_RETURN_WAIT
-# seconds, default 10, before anything else is looked at) or a single port that was NOT
-# there before the erase (by name or device file, busy or free) is accepted: a board that
-# was already plugged in, even one another program was using, is never taken.
+# _mc_on_usb <path> <USB device folder>: rc 0 when <path> exists and is on that USB device.
+_mc_on_usb() {
+  local u
+  [ -e "$1" ] || return 1
+  u="$(_mc_usb_dev "$1")" || return 1
+  [ "$u" = "$2" ]
+}
+
+# _mc_port_after_erase <port> <_mc_all_ports from before the erase> <the board's USB device>:
+# the board's port after an erase. Boards with native USB (ESP32-S3/C3) reset and can come
+# back under another /dev/serial/by-id name, but always on the same physical USB port, so a
+# port is accepted ONLY when it is on that same USB device: the same path (waited for
+# XX_MC_RETURN_WAIT seconds, default 10, before anything else is looked at), or a single
+# port that was not there before the erase (by name or device file, busy or free). Anything
+# else, or a port that cannot be traced, is never accepted (and never opened).
 _mc_port_after_erase() {
-  local port="$1" before="$2" timeout="${XX_MC_UF2_TIMEOUT:-180}" poll="${XX_MC_POLL:-1}"
+  local port="$1" before="$2" own="$3" timeout="${XX_MC_UF2_TIMEOUT:-180}" poll="${XX_MC_POLL:-1}"
   local back="${XX_MC_RETURN_WAIT:-10}" end p list n tries i=0
   tries="$(awk -v b="$back" -v p="$poll" 'BEGIN { t = (p > 0) ? int(b / p + 0.999) : 1; print (t < 1) ? 1 : t }')"
   while [ "$i" -lt "$tries" ]; do
-    if [ -e "$port" ]; then printf '%s\n' "$port"; return 0; fi
+    if _mc_on_usb "$port" "$own"; then printf '%s\n' "$port"; return 0; fi
     i=$((i + 1))
     sleep "$poll"
   done
   end=$((SECONDS + timeout))
   while :; do
-    if [ -e "$port" ]; then printf '%s\n' "$port"; return 0; fi
+    if _mc_on_usb "$port" "$own"; then printf '%s\n' "$port"; return 0; fi
     list=""
     while IFS= read -r p; do
       [ -n "$p" ] || continue
       if has_line "$p" "$before" || has_line "$(readlink -f -- "$p")" "$before"; then continue; fi
+      _mc_on_usb "$p" "$own" || continue
       list="$list$p"$'\n'
     done <<< "$(mc_serial_ports)"
     list="${list%$'\n'}"
@@ -537,7 +547,7 @@ _mc_port_after_erase() {
       return 0
     fi
     if [ "$n" -gt 1 ] || [ "$SECONDS" -ge "$end" ]; then
-      mc_fail "The board was erased, but its port $port is gone and its new port cannot be told apart from the others. Nothing was written." "Unplug the other USB serial devices, then run this again without --erase and pick the board's port (--port <path>; see: ls -l $(_mc_byid_dir))."
+      mc_fail "The board was erased, but it did not come back on its own USB port ($port), and other ports cannot be told apart from it. Nothing was written." "Unplug the other USB serial devices, then run this again without --erase and pick the board's port (--port <path>; see: ls -l $(_mc_byid_dir))."
       return 1
     fi
     sleep "$poll"
@@ -547,7 +557,7 @@ _mc_port_after_erase() {
 # mc_flash_esp32 <port> <file> <sha256> <erase 0|1>: check the chip, then (erase, find the
 # board again and check its chip again, and) write.
 mc_flash_esp32() {
-  local port="$1" file="$2" sha="$3" erase="$4" tool want got before
+  local port="$1" file="$2" sha="$3" erase="$4" tool want got before own
   tool="$(mc_esptool)" || return 1
   if ! want="$(mc_esp_image_chip "$file")"; then
     mc_fail "${file##*/} is not a full ESP32 image, so it was not written." "Run '$XX_PREFIX update'; if it repeats, report it."
@@ -561,12 +571,20 @@ mc_flash_esp32() {
   fi
   if [ "$erase" = 1 ]; then
     mc_verify "$file" "$sha" || return 1
+    if ! own="$(_mc_usb_dev "$port")"; then
+      mc_fail "The USB device of $port cannot be traced, so the board could not be found again safely after an erase. Nothing was changed." "Run this again without --erase (the new firmware replaces the old one)."
+      return 1
+    fi
     before="$(_mc_all_ports "$port")"
     ui_spin "Erasing the whole board (about 30 seconds)" run_logged "$tool" --chip "$want" --port "$port" erase_flash || {
       mc_fail "Erasing the board failed." "Unplug the board, plug it back in, and run this again. The details are in the log ($XX_PREFIX log)."
       return 1
     }
-    port="$(_mc_port_after_erase "$port" "$before")" || return 1
+    port="$(_mc_port_after_erase "$port" "$before" "$own")" || return 1
+    if has_line "$(readlink -f -- "$port")" "$(_mc_station_targets)"; then
+      mc_fail "After the erase, $port belongs to your radio station (radio, interface or GPS), so it was not opened. Nothing was written." "Unplug the station's other USB devices, then run this again without --erase and pick the board's port (--port <path>)."
+      return 1
+    fi
     got="$(mc_esp_detect "$port")" || return 1
     if [ "$got" != "$want" ]; then
       mc_fail "After the erase, the board on $port reports an $(mc_chip_label "$got") chip, not the $(mc_chip_label "$want") it had before, so it may be a different board. Nothing was written." "Unplug the other boards, then run this again without --erase and pick the board's port (--port <path>)."

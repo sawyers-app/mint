@@ -936,3 +936,54 @@ bump_fixture() {
   assert_output --partial "cannot be told apart"
   run -1 grep -q 'write_flash' "$STUB_LOG"
 }
+
+# --- re-review 2 (NEW-3, N-4) -------------------------------------------------------------
+
+# after_erase_esptool: the esptool calls made after erase_flash (none may touch another device).
+after_erase_esptool() { sed -n '/erase_flash/,$p' "$STUB_LOG" | grep '^esptool' | grep -v erase_flash || true; }
+
+@test "NEW-3 ESP32: --port is a raw tty and gpsd's GPS takes that tty during the erase -> it is never probed" {
+  export XX_MC_UF2_TIMEOUT=1
+  : > "$T/dev/ttyACM1"
+  sys_tty ttyACM1 1-3 1546 01a8            # a u-blox GPS that gpsd uses
+  ln -s "$T/dev/ttyACM1" "$T/byid/usb-u-blox_AG_GNSS_receiver-if00"
+  printf 'DEVICES="%s"\n' "$T/byid/usb-u-blox_AG_GNSS_receiver-if00" > "$T/gpsd"
+  # During the erase the board drops off and the GPS comes back as ttyACM0.
+  cat > "$T/on-erase" <<EOS
+rm -f "$LORA" "$T/dev/ttyACM1"
+rm -rf "$T/sys/class/tty/ttyACM1"
+ln -sfn "$T/dev/ttyACM0" "$T/byid/usb-u-blox_AG_GNSS_receiver-if00"
+ln -sfn "$T/sys/bus/usb/devices/1-3/1-3:1.0/ttyACM1" "$T/sys/class/tty/ttyACM0/device"
+EOS
+  export ESPTOOL_STUB_ON_ERASE="$T/on-erase"
+  run mc flash --board "Test S3" --role repeater --port "$T/dev/ttyACM0" --erase
+  [ "$status" -ne 0 ]
+  assert_output --partial "Nothing was written"
+  grep -q 'erase_flash' "$STUB_LOG"
+  [ -z "$(after_erase_esptool)" ]
+}
+
+@test "NEW-3 ESP32: an unrelated device plugged in during the erase -> it is never probed" {
+  export XX_MC_UF2_TIMEOUT=1
+  cat > "$T/on-erase" <<EOS
+rm -f "$LORA"
+: > "$T/dev/ttyUSB5"
+ln -s "$T/dev/ttyUSB5" "$T/byid/usb-1a86_USB_Serial-if00-port0"
+EOS
+  sys_tty ttyUSB5 1-6 1a86 7523
+  export ESPTOOL_STUB_ON_ERASE="$T/on-erase"
+  run mc flash --board "Test S3" --role repeater --port "$LORA" --erase
+  [ "$status" -ne 0 ]
+  assert_output --partial "Nothing was written"
+  [ -z "$(after_erase_esptool)" ]
+}
+
+@test "N-4 ports: a serial number with colons (MAC style) is split right: same vid:pid as a no-serial station device -> kept out" {
+  source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/meshcore.sh"
+  # The radio's cable reports the board's vendor:product and no serial number.
+  printf '303a\n' > "$T/sys/bus/usb/devices/1-1/idVendor"
+  printf '1001\n' > "$T/sys/bus/usb/devices/1-1/idProduct"
+  rm -f "$T/sys/bus/usb/devices/1-1/serial"
+  run mc_serial_ports
+  [ -z "$output" ]
+}

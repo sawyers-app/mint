@@ -565,6 +565,12 @@ Install the tools first: `amrron setup --only meshcore-tools`.
 - [ ] A Heltec or other board with a CH340/CP2102 chip while the radio's cable uses the same
   chip. **Expect:** the board's port is not offered and the fix says to unplug the radio's
   cable while flashing; with the radio's cable unplugged, the board flashes.
+  **Note:** if the radio's /dev/radio-cat rule matches only by vendor:product, udev can give
+  /dev/radio-cat to the board while the radio's cable is unplugged; then the board is still
+  refused (fail-closed). **Record** whether that happened: ______
+- [ ] ESP32 `--erase` with `--port /dev/ttyACM0` (raw tty) while a USB GPS is plugged in.
+  **Expect:** the board is found again only on its own USB port; if it does not come back
+  there, "Nothing was written" and no other device is opened.
 - [ ] A RAK4631 (Board-ID `WisBlock-RAK4631-Board`, not "nRF52"). **Expect:** accepted
   and flashed.
 - [ ] Put an nRF52 board in bootloader mode BEFORE running the command, then run it with
