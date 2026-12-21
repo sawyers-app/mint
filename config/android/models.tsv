@@ -1,4 +1,4 @@
-# Tested phone profiles for `rngr android`. Any other Android phone works too, with the
+# Phone profiles `rngr android` was written for. Any other Android phone works too, with the
 # generic profile (UAD-NG Recommended + Advanced, everything Google, the same protections). Read by lib/android.sh; lines starting with # are ignored.
 # Columns (tab-separated):
 #   key      short id, used with --model

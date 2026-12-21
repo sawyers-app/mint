@@ -6,8 +6,10 @@
 #     other nonzero: bad arguments or local file trouble
 #   dl_class_for_rc <rc>                   maps 10/11/12 to a failure class
 #
-# `float` (SDR++ nightly only): no pinned hash. The computed hash goes to
-# <name>.sha256 beside the file and, when fd 3 is open, onto fd 3.
+# `float`: no pinned hash, for the SDR++ nightly (rebuilt daily) and for small files that
+# something else vouches for (apt signing keys, checked against their pinned fingerprint;
+# see the trust model in CONTRIBUTING.md). The computed hash goes to <name>.sha256 beside
+# the file and, when fd 3 is open, onto fd 3.
 
 # Echo the sha256 of a file.
 _dl_sha256() {

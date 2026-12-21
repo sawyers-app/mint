@@ -316,7 +316,7 @@ setup() {
 }
 
 @test "cmd/harden.sh: summary line, cmd_main runs harden_menu / harden_undo, bad option exits 2" {
-  [ "$(sed -n 2p "$REPO_ROOT/cmd/harden.sh")" = "# summary: Turn on optional security settings (firewall, fail2ban, OpenSnitch)" ]
+  [ "$(sed -n 2p "$REPO_ROOT/cmd/harden.sh")" = "# summary: Turn on optional security settings (firewall, Wi-Fi address privacy, SSH login protection, Lynis, OpenSnitch)" ]
   source "$REPO_ROOT/cmd/harden.sh"
   harden_menu() { echo menu >> "$BATS_TEST_TMPDIR/calls"; }
   harden_undo() { echo undo >> "$BATS_TEST_TMPDIR/calls"; }

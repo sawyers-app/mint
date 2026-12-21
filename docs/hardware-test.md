@@ -527,7 +527,7 @@ Use a machine (or a fresh user) with no saved callsign. Needs the radio apps ins
 ## 16. Android phone (`rngr android`)
 
 Run every step on each phone you have (Moto G Power 2026, Moto G Play 2024, Moto G 2025,
-Samsung A16 5G; any other phone counts as untested).
+Samsung A16 5G; any other phone is a model the steps were not written for).
 
 - [ ] Each step of `rngr android` on a real phone: reset, Test DPC (QR code drawn in the
   terminal), Obtainium, debloat, ATAK with plugins, finish. **Record:** the model strings

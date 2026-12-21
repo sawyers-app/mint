@@ -24,7 +24,7 @@ Usage: ${XX_PREFIX} android [options]
   --step <name>            run one step again: ${AND_STEPS// /, }
   --serial <serial>        which phone, when more than one is plugged in
   --model <key>            which walkthrough to show (reset and USB debugging steps) for a
-                           tested phone: $(and_model_rows | cut -f1 | tr '\n' ' ')
+                           phone the steps were written for: $(and_model_rows | cut -f1 | tr '\n' ' ')
                            (a phone plugged in by USB is found by itself and the question is skipped;
                            debloat detects the phone itself; any Android phone works)
   --files <folder>         folder with the ATAK-CIV APK, "ATAK Plugins", KML, "Map Sources",
@@ -132,7 +132,7 @@ _android_pick_model() {
   local -a keys=() names=()
   local key name pick i
   while IFS=$'\t' read -r key _ _ _ name; do keys+=("$key"); names+=("$name"); done < <(and_model_rows)
-  pick="$(ui_choose "Which phone are you setting up? (the first ones are tested; any Android phone works)" \
+  pick="$(ui_choose "Which phone are you setting up? (the first ones are the models the steps were written for; any Android phone works)" \
     "${names[@]}" "Another Samsung" "Another Motorola" "A Google Pixel" "Another phone")" || return 0
   case "$pick" in
     "Another Samsung") AND_BRAND=samsung ;;
@@ -612,11 +612,11 @@ _step_debloat() {
     return 1
   fi
   if [ "$mrc" -eq 0 ]; then
-    ui_ok "Phone: $(and_model_field "$model" name) (tested)"
+    ui_ok "Phone: $(and_model_field "$model" name) (a model the steps were written for)"
   else
     model=""; untested=1
     name="$(and_getprop ro.product.model)" || name="unknown"
-    ui_note "Phone: ${name:-unknown} (not a tested model: generic profile)"
+    ui_note "Phone: ${name:-unknown} (not one of the models the steps were written for: generic profile)"
   fi
   prov="$(and_setting global device_provisioned)" || prov=""
   setup="$(and_setting secure user_setup_complete)" || setup=""
@@ -666,7 +666,7 @@ _step_debloat() {
     ui_note "Disabling the Google Play Store: Aurora Store, F-Droid and Obtainium replace it."
   fi
   if [ "$untested" = 1 ]; then
-    ui_note "This phone model hasn't been tested with rngr. The same safety checks apply and everything can be restored with '${XX_PREFIX} android --restore --all'."
+    ui_note "This phone model is not one the steps were written for. The same safety checks apply and everything can be restored with '${XX_PREFIX} android --restore --all'."
   fi
   ui_note "The list is saved in $AND_DIR/plan.tsv"
   if [ "${AND_DRY_RUN:-0}" = 1 ]; then
@@ -677,7 +677,7 @@ _step_debloat() {
     ui_skip "Nothing was switched off. Run '${XX_PREFIX} android --step debloat' when you are ready."
     return 0
   fi
-  if [ "$untested" = 1 ] && ! ui_confirm "This model hasn't been tested. Disable them anyway (undo: ${XX_PREFIX} android --restore --all)?"; then
+  if [ "$untested" = 1 ] && ! ui_confirm "This model is not one the steps were written for. Disable them anyway (undo: ${XX_PREFIX} android --restore --all)?"; then
     ui_skip "Nothing was switched off. Run '${XX_PREFIX} android --step debloat' when you are ready."
     return 0
   fi

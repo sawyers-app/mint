@@ -205,7 +205,7 @@ app js8call-improved \
   sha256=3f89bd821f281c59a9384c08a3ad783ea3b9ac6abf319ce6c0d881c2ecc6e6cd \
   icon=network-wireless \
   desc="The newer community fork of JS8Call (version 3), as a single-file app." \
-  note="Use this OR JS8Call, not both: they share the same settings folder and would fight over it. CommStat is tested with the original."
+  note="Use this OR JS8Call, not both: they share the same settings folder and would fight over it. CommStat is written for the original; it has not been checked with this fork."
 
 # source: https://commstat.app/downloads.php
 app commstat \
@@ -253,7 +253,7 @@ app modem73 \
   url="https://github.com/RFnexus/modem73/releases/download/v{ver}/modem73_{ver}_debian-12_amd64.deb" \
   sha256=f9d3dbf4d469b189dc715fbc0d481e85e3bd6332ac3f436dd20790de9a0392f1 \
   desc="Soundcard data modem (OFDM) for HF, VHF and UHF, with a Reticulum interface." \
-  note="Built by the author for Debian 12, not for Linux Mint; it is tested here but not guaranteed."
+  note="Built by the author for Debian 12, not for Linux Mint; it may not work on every system."
 
 # source: https://github.com/arodland/Data2G/releases/tag/v0.6.2
 app data2g \
@@ -1919,7 +1919,7 @@ protonmail::install() {
     return 1
   fi
   if [ "$(printf '%s\n%s\n' "$_PROTON_MIN_VER" "$ver" | sort -V | sed -n 1p)" != "$_PROTON_MIN_VER" ]; then
-    method_fail checksum "Proton's version list offers Proton Mail $ver, which is older than $_PROTON_MIN_VER, the oldest version we tested. It was not installed. Try again later and report this if it repeats."
+    method_fail checksum "Proton's version list offers Proton Mail $ver, which is older than $_PROTON_MIN_VER, the oldest version this installer accepts. It was not installed. Try again later and report this if it repeats."
     return 1
   fi
   fetch_pinned "Proton Mail $ver" "$url" float "protonmail-$ver.deb" 3>/dev/null || return 1

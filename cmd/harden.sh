@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# summary: Turn on optional security settings (firewall, fail2ban, OpenSnitch)
+# summary: Turn on optional security settings (firewall, Wi-Fi address privacy, SSH login protection, Lynis, OpenSnitch)
 # Sourced by bin/dispatch (rngr harden); defines cmd_main.
 
 _harden_usage() {

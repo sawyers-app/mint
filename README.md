@@ -11,7 +11,10 @@ through it. If you already know your way around, every step also has a plain
 command-line form.
 
 > **Status:** early release. Linux Mint 22.x on a 64-bit Intel/AMD computer only
-> (not Raspberry Pi / ARM yet).
+> (not Raspberry Pi / ARM yet). The radio profiles were written from the radios'
+> manuals and Hamlib's data and are still being checked on real hardware (a profile
+> says `TESTED=no` until someone reports that it works, and `rngr radio` tells you). Reports are
+> welcome: use the **Radio test report** form (see Getting help).
 
 ## Install
 
@@ -180,7 +183,7 @@ You only need `rngr setup` to start. Run `rngr help` any time for this list.
 | `rngr backup` | Save your station settings to one file you can restore later |
 | `rngr doctor` | Check that everything is installed and working (changes nothing) |
 | `rngr grid` | Show or set your Maidenhead grid square, or read it from a GPS |
-| `rngr harden` | Turn on optional security settings (firewall, fail2ban, OpenSnitch) |
+| `rngr harden` | Turn on optional security settings (firewall, Wi-Fi address privacy, SSH login protection, Lynis, OpenSnitch) |
 | `rngr keygen` | Make a one-time pad or random encryption keys (no sudo needed) |
 | `rngr keys` | Optional keyboard setting: Caps Lock as a Hyper key (off unless you turn it on) |
 | `rngr log` | Show the log of your last install or update |
@@ -360,8 +363,9 @@ radio phone: the reset, carrier-activation bypass with Google's Test DPC (its QR
 drawn in the terminal), Obtainium with your app list, turning off bloat and Google apps
 (they are disabled, never uninstalled: undo with `rngr android --restore --all`), ATAK
 with plugins, maps, KML and forms, and a copy of your station details. The Moto G Power
-2026, Moto G Play 2024, Moto G 2025 and Samsung A16 5G (Straight Talk) are tested; other
-phones get a general plan, a "not tested" notice and one extra question. The phone app,
+2026, Moto G Play 2024, Moto G 2025 and Samsung A16 5G (Straight Talk) are the models the
+steps were written for; other phones get a general plan, a "not a known model" notice and
+one extra question. The phone app,
 texting and emergency calling are never touched. Put the ATAK-CIV APK, plugins, KML, map
 sources and forms in the `Android/` folder, or pass `--files`.
 With the phone plugged in by USB, the steps that need to know the phone's brand find it themselves and skip the question.
@@ -455,9 +459,13 @@ Removing the tools keeps the saved firmware; delete that folder yourself to free
 
 ## Safety, in short
 
-- Programs are downloaded only over `https`, from their authors' own sites, at a
-  specific version, and checked against a SHA-256 checksum before anything is
-  installed. A file that doesn't match is thrown away.
+- Programs are downloaded only over `https`. Most come from their authors' own sites at
+  a specific version and are checked against a SHA-256 checksum before anything is
+  installed; a file that doesn't match is thrown away. Programs from an apt repository
+  or Flathub are trusted to that repository's own signing (an apt repository's key is
+  pinned by fingerprint), and a few special cases (the SDR++ nightly, Proton Mail,
+  Mercury's Go modules, pipx packages pinned by version) are listed in the trust table
+  in `CONTRIBUTING.md`.
 - Nothing the installer downloads is ever piped straight into a shell, and nothing is run as root except
   single commands that need it (installing packages, rules for your radio's USB).
 - Passwords are kept in a private file only you can read.

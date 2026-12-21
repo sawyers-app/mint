@@ -471,7 +471,7 @@ gstock() {
   unknown_phone
   snapshot
   run -0 android --step debloat --dry-run
-  [[ "$output" == *"This phone model hasn't been tested with rngr. The same safety checks apply and everything can be restored with 'rngr android --restore --all'."* ]]
+  [[ "$output" == *"This phone model is not one the steps were written for. The same safety checks apply and everything can be restored with 'rngr android --restore --all'."* ]]
   inplan com.motorola.bloat.rec
   run -1 inplan com.huub.tiger
 }
@@ -489,7 +489,7 @@ gstock() {
   moto_phone
   ready
   run -0 android --step debloat < <(printf 'y\n')
-  [[ "$output" != *"hasn't been tested"* ]]
+  [[ "$output" != *"is not one the steps were written for"* ]]
   grep -q '^com.huub.tiger'$'\t''AmRRON list' "$ST/removed.tsv"
 }
 

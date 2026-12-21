@@ -26,7 +26,7 @@ name derives from it.
 
 ## Supported desktops
 
-Linux Mint **Cinnamon on X11** is the supported, tested target. MATE and Xfce are best
+Linux Mint **Cinnamon on X11** is the supported target. MATE and Xfce are best
 effort (the Conky panel is written to work on all three). Wayland is not supported:
 preflight warns when the session is Wayland.
 
