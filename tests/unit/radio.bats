@@ -175,7 +175,7 @@ T
   assert_output --partial "USB PnP Sound Device"
   assert_output --partial "ic-705"
   assert_output --partial "tested on hardware: no"
-  refute_output --partial "ft-891 (Yaesu FT-891): tested on hardware: no"
+  assert_output --partial "ft-891 (Yaesu FT-891): tested on hardware: no"
 }
 
 # ---- radio_apply: refusals ----
