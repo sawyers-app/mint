@@ -562,7 +562,14 @@ S
   cat > "$P/wait.sh" <<'S'
 source "$REPO_ROOT/lib/brand.sh"; source "$REPO_ROOT/lib/core.sh"; source "$REPO_ROOT/lib/ui.sh"
 trap 'echo "caller trap ran"; exit 130' INT
-job() { trap 'echo "job got INT" >> "$P/job"' INT; kill -INT 0; sleep 2; echo "job finished on its own" >> "$P/job"; }
+# Ctrl+C is sent again until ui_progress has taken it (the stop marker exists): bash drops a
+# SIGINT that arrives while it waits on a child that then exits normally (here the state
+# reader or the tick's sleep), so one single signal can be lost under load.
+job() {
+  trap 'echo "job got INT" >> "$P/job"' INT
+  until ui_stop_requested; do kill -INT 0; sleep 0.05; done
+  sleep 2; echo "job finished on its own" >> "$P/job"
+}
 quiet() { :; }
 ui_progress --grace wait --stopping "Stopping after the current package… (this can take a minute)" "Updating" quiet "" job
 S
@@ -640,7 +647,9 @@ ln -s "$victim" "${TMPDIR:-/tmp}/${XX_PREFIX:-xx}-stop.$$.$n"
 job() {
   d="$(dirname "$_UI_PROGRESS_STOP")"
   stat -c '%a %u' "$d" > "$P/dir"; echo "$d" >> "$P/dir"
-  kill -INT 0; sleep 0.3
+  trap : INT   # Ctrl+C again until ui_progress has taken it (see the --grace wait test): one signal can be lost under load
+  until ui_stop_requested; do kill -INT 0; sleep 0.05; done
+  sleep 0.3
 }
 quiet() { :; }
 ui_progress "Busy" quiet "" job

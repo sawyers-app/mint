@@ -128,14 +128,16 @@ wait_log() {
     [ "$c" -ge "$1" ] && return 0
     sleep 0.05
   done
-  return 0
+  echo "wait_log: timed out waiting for the bootloader prompt #$1" >&2
+  return 1
 }
 
-# wait_file <path>: wait (at most 20 s) for a file.
+# wait_file <path>: wait (at most 20 s) for a file; fails if it never appears.
 wait_file() {
   local i
   for i in $(seq 400); do [ -f "$1" ] && return 0; sleep 0.05; done
-  return 0
+  echo "wait_file: timed out waiting for $1" >&2
+  return 1
 }
 
 # uf2_later <name> <board-id>: the drive appears once the command waits for it (as when the
