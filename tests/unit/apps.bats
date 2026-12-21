@@ -244,7 +244,7 @@ patch_fixture() {
   [ "$output" = "hello world extra" ]
 }
 
-# --- fix round 1 -----------------------------------------------------------------
+# --- later fixes -----------------------------------------------------------------
 
 @test "Hamlib is private: only bin/ is linked into /usr/local, the library stays in /opt" {
   [ "$(cat_get hamlib stow_only)" = bin ]
@@ -440,7 +440,7 @@ patch_fixture() {
   [ "$(cat "$dst/app.py")" = code ]
 }
 
-# --- part B: comms, security, utilities, desktop (Task 12) ---------------------------
+# --- part B: comms, security, utilities, desktop ---------------------------
 
 PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail blackmail localsend keepassxc veracrypt kleopatra gpa gtkhash pgpony pfte wireshark etcher lynis opensnitch fail2ban ufw libreoffice audio adb uad-ng vicinae conky wine gum jq"
 
@@ -584,7 +584,7 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
   grep -qx 'sudo LC_ALL=C apt-get remove -y wireshark' "$STUB_LOG"
 }
 
-# --- behaviour of the Task 12 overrides (stubs + fixtures) ---------------------------
+# --- behaviour of these overrides (stubs + fixtures) ---------------------------
 
 @test "wireshark preseeds the setuid question, installs, and journals the group" {
   method_install wireshark
@@ -793,7 +793,7 @@ wine_fixture() {
   [[ " $(cat_resolve uad-ng | tr '\n' ' ')" == *" adb uad-ng "* ]]
 }
 
-# generic methods for other Task 12 apps work with fixtures
+# generic methods for other apps work with fixtures
 
 @test "an AppImage app from part B (adamant) installs into ~/Applications" {
   CAT_DATA["adamant|url"]="https://example.test/Demo-1.0.AppImage"
@@ -808,7 +808,7 @@ wine_fixture() {
   grep -q 'HREF="https://black.com"' "$XX_CONFIG_DIR/bookmarks.html"
 }
 
-# --- fix round 1 ---------------------------------------------------------------------
+# --- later fixes ---------------------------------------------------------------------
 
 @test "fail2ban installs the package and then switches the service off (systemd running)" {
   mkdir -p "$BATS_TEST_TMPDIR/sysd"

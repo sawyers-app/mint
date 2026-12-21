@@ -677,7 +677,7 @@ C
   ( _tpl_load_radio; [ "$XX_RIG_HANDSHAKE" = Hardware ] )
 }
 
-# ---- fix round 2: rts radios key through rigctld exactly like CAT radios ----
+# ---- later fixes: rts radios key through rigctld exactly like CAT radios ----
 @test "wsjtx/js8call: rts keying renders like CAT (NET rigctl, PTT_method_CAT, PTTport=CAT)" {
   export XX_RIG_MODEL=1 XX_CAT_DEV=none XX_PTT_METHOD=rts XX_PTT_DEV=/dev/digirig
   for a in WSJT-X:wsjtx JS8Call:js8call; do

@@ -27,7 +27,6 @@ your callsign) for every transmitting step, with the power at the lowest setting
   ```bash
   curl -fsSL https://raw.githubusercontent.com/sawyers-app/ranger/main/install.sh | bash
   ```
-  (use the real project address.)
 - **Expect:** git is installed if it was missing (password asked once); text says
   "Downloading the installer into ~/.local/share/rngr/src" and "Using version vYY.M.D" (the release date)
   (or the main-branch warning if no tag exists); `~/.local/bin` is added to PATH if
@@ -547,7 +546,8 @@ Samsung A16 5G; any other phone counts as untested).
   its import screen (a file:// link to /sdcard). **Record:** per Android version, whether
   OpenKeychain can read the file or shows an error (then the manual steps are the way).
 - [ ] Step 7 with Aurora Store installed: MeshCore and NXP TagWriter each open on their Aurora
-  Store page; Install, then Check again says installed.
+  Store page. The first time, Aurora asks for permissions and a sign-in (choose Anonymous); if
+  the page does not open, **Open the page again** re-sends it. Install, then Check again says installed.
 - [ ] The QR step: maximise the terminal first; the whole code (67 columns, 33 lines) fits
   and the next-steps lines show under it.
 - [ ] After debloat and a reboot, with and without a SIM: the emergency-calling screen opens
@@ -689,4 +689,4 @@ Install the tools first: `rngr setup --only meshcore-tools`.
 | 18 PGP keys + OpenTAK | | |
 | 19 MeshCore flashing | | |
 
-The spec's success test is passed when sections 1, 3, 4, 5, 7.1 and 7.2 pass on the FT-891 + Digirig.
+The release is ready when sections 1, 3, 4, 5, 7.1 and 7.2 pass on the FT-891 + Digirig.

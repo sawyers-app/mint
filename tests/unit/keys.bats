@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Phase 1.2 L1: opt-in Caps Lock -> Hyper (keyd) and Cinnamon keyboard shortcuts.
+# opt-in Caps Lock -> Hyper (keyd) and Cinnamon keyboard shortcuts.
 load '../helpers'
 bats_require_minimum_version 1.5.0
 
@@ -306,7 +306,7 @@ _load_cmd() { source "$REPO_ROOT/cmd/keys.sh"; }
   grep -q '^m_source_remove keyd$' "$STUB_LOG"
 }
 
-# ---- review fixes (Phase 1.2 L1 fix round 1) ---------------------------------------------
+# ---- review fixes ---------------------------------------------
 
 _line() { grep -n -- "$1" "$STUB_LOG" | head -n 1 | cut -d: -f1; }
 

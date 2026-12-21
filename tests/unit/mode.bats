@@ -226,7 +226,7 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   [[ "$output" == *"no GPS fix — go near a window"* ]]
 }
 
-# ---- fix round 1 ----
+# ---- later fixes ----
 
 @test "units: every rendered unit has the start limit and a 5s restart delay" {
   radio_conf cat
@@ -447,7 +447,7 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   [ "$status" -ne 0 ]
 }
 
-# ---- fix round 2: Dire Wolf keys through rigctld; latest.log ----
+# ---- later fixes: Dire Wolf keys through rigctld; latest.log ----
 yaac_stub() { printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/yaac"; chmod +x "$BATS_TEST_TMPDIR/bin/yaac"; }
 @test "mode aprs with cat keying starts rigctld before direwolf, which is bound to it" {
   yaac_stub
@@ -500,7 +500,7 @@ yaac_stub() { printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/yaac"; chmod +x "$BA
   [[ "$output" == *rc=0 ]]
 }
 
-# ---- Phase 1.1 G1: ARDOP keying, Tri-Mode, ARDOP web screen, packet guide ----
+# ---- ARDOP keying, Tri-Mode, ARDOP web screen, packet guide ----
 
 @test "ardop keying: cat radio runs the socat bridge to rigctld; ardopcf starts after it and is restarted with it" {
   radio_conf cat
@@ -849,7 +849,7 @@ fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template re
   [[ "$output" == *"8001"* ]]
 }
 
-# ---- G1 review fixes ----
+# ---- review fixes ----
 
 @test "un-key: ardopcf and the bridge send T 0 through rigctld after any stop or crash (ExecStopPost)" {
   radio_conf cat
@@ -959,7 +959,7 @@ fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template re
   grep -q '<AUDIOIO>2</AUDIOIO>' "$HOME/.fldigi/fldigi_def.xml"
 }
 
-# ---- G1 round 3: the web-screen gate must see -G wherever it is in the real arguments ----
+# ---- later fixes: the web-screen gate must see -G wherever it is in the real arguments ----
 
 # gate_args: the exact arguments the rendered ardop unit passes to rngr-ardop-run.
 gate_args() { sed -n "s|^ExecStart=/bin/sh $XX_DATA_DIR/bin/rngr-ardop-run ||p" "$XX_UNIT_DIR/rngr-ardop.service"; }

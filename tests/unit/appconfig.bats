@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Phase 1.1 G5 item 11: callsign/grid written into flmsg, flamp, ARIM, gARIM and vARIM.
+# callsign/grid written into flmsg, flamp, ARIM, gARIM and vARIM.
 load '../helpers'
 bats_require_minimum_version 1.5.0
 

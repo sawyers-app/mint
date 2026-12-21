@@ -19,9 +19,16 @@ how to change what Easy Install includes, and the rules every change must follow
 | `dev/` | Maintainer tools (below). Not installed for users. |
 | `tests/` | `unit/` (bats), `integration/` (real installs in a container), `stubs/` (fake `sudo`, `apt-get`, `curl`...), `fixtures/`. |
 | `docs/hardware-test.md` | The by-hand checklist for real radio hardware. |
+| `docs/specs/app-sources.md` | Where each app in the catalog comes from: its official source, version and any red flags, checked live when written. |
 
 Brand lives only in `lib/brand.sh` (`XX_NAME`, `XX_PREFIX`); every path and command
 name derives from it.
+
+## Supported desktops
+
+Linux Mint **Cinnamon on X11** is the supported, tested target. MATE and Xfce are best
+effort (the Conky panel is written to work on all three). Wayland is not supported:
+preflight warns when the session is Wayland.
 
 ## The catalog: every field
 

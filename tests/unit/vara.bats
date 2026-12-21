@@ -272,7 +272,7 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   [ -f "$(readlink "$latest")" ]
 }
 
-# --- Phase 1.1 G4: support DLLs (item 7), VarAC + Winlink Express (item 6), kept versions (item 17)
+# --- support DLLs, VarAC + Winlink Express, kept versions
 
 @test "support DLLs come from winetricks verbs (pdh_nt4 comctl32ocx), after win7 and before the install" {
   run vara --hf --zip "$ZIP"

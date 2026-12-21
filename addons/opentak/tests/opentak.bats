@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # OpenTAK Server add-on (addons/opentak): install, check, doctor, remove and 'rngr opentak'
-# (moved from tests/unit/apps-p11-g7.bats, Phase 1.1 group G7), plus existing installs
+# (moved from tests/unit/apps-p11-g7.bats), plus existing installs
 # read the same after the move into the add-on folder.
 load '../../../tests/helpers'
 bats_require_minimum_version 1.5.0
@@ -24,7 +24,7 @@ setup() {
 
 notes() { cat "$XX_NOTES_FILE" 2>/dev/null; }
 
-# --- OpenTAK Server (Sawyer 2026-12-18: "an option for opentak server install") ---------
+# --- OpenTAK Server ("an option for opentak server install") ---------
 
 # ots_env: system folders inside the sandbox, an nginx with its default site, pinned
 # downloads pointed at small fixtures, and a stand-in venv (bin/flask fakes the three

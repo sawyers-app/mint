@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Tests for Phase 1.1 group G3 (AmRRON parity, catalog): CHIRP Flatpak, PFTE deb, Reticulum
+# Tests for AmRRON parity (catalog): CHIRP Flatpak, PFTE deb, Reticulum
 # AmRRONNet config + rnsd unit, AmRRON PGP key, findvara/getvaralist + nightly refresh,
 # packet and small utility rows, Mercury window + config, CommStat One clean database,
 # AmRRON reference bookmarks and the JS8Call note.
@@ -108,9 +108,9 @@ notes() { cat "$XX_NOTES_FILE" 2>/dev/null; }
   done
 }
 
-# AmRRON PGP keys (item 10): see tests/unit/apps-p11-g7.bats (three bundled keys).
+# AmRRON PGP keys: see tests/unit/apps-p11-g7.bats (three bundled keys).
 
-# --- AmRRON reference bookmarks (item 21) ---------------------------------------------
+# --- AmRRON reference bookmarks ---------------------------------------------
 
 @test "21: every reference bookmark is https and none is a PDF copy" {
   local f="$REPO_ROOT/config/bookmarks-amrron.txt" line n=0
@@ -141,7 +141,7 @@ notes() { cat "$XX_NOTES_FILE" 2>/dev/null; }
   [ "$status" -ne 0 ]
 }
 
-# --- findvara / getvaralist (item 12) and the nightly refresh (item 27) ------------------
+# --- findvara / getvaralist and the nightly refresh ------------------
 
 findardop_fixture() {
   CAT_DATA["findardop|url"]="https://example.test/findardop-fixture"
@@ -208,7 +208,7 @@ findardop_fixture() {
   [ ! -e "$XX_UNIT_DIR/rngr-gatewaylist.service" ]
 }
 
-# --- Reticulum: AmRRONNet config and rnsd (item 5) --------------------------------------
+# --- Reticulum: AmRRONNet config and rnsd --------------------------------------
 
 rns_cfg() { printf '%s/.reticulum/config\n' "$HOME"; }
 
@@ -338,7 +338,7 @@ _AMRRONNET_SECRET_SHAS="1fa3c9f51040469efa705aa6f6ab248ba4a3451e48a02651efae9a57
   [ "$status" -ne 0 ]
 }
 
-# --- Mercury window and config (item 18) ---------------------------------------------
+# --- Mercury window and config ---------------------------------------------
 
 @test "18: Mercury also builds its Fyne window and installs mercury-ui" {
   local b
@@ -381,7 +381,7 @@ b="$(cat_get mercury build)"
   notes | grep -q 'mercury.ini'
 }
 
-# --- CommStat One clean database (item 19) -------------------------------------------
+# --- CommStat One clean database -------------------------------------------
 
 commstatone_stubs() {
   _apps_git_pin() { mkdir -p "$3"; echo code > "$3/commstat.py"; echo shipped > "$3/traffic.db3"; }

@@ -497,7 +497,7 @@ start_app() { OFF="$(wc -c < "$XX_LOG_FILE")"; }
   [ "$output" = $'\tworking' ]
 }
 
-# ---------------------------------------------------------------- fix round 1
+# ---------------------------------------------------------------- later fixes
 
 @test "app (M5): after a fresh download the next step shows, not a stale 'downloading'" {
   start_app

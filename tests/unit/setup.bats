@@ -600,7 +600,7 @@ make_fixture_repo() {
   [ ! -s "$CALLS" ]
 }
 
-# ---------------------------------------------------------------- fix round 1
+# ---------------------------------------------------------------- later fixes
 
 no_gps_tools() { # a PATH whose stubs have no gpspipe (the image has no real one)
   mkdir -p "$BATS_TEST_TMPDIR/stubs"
@@ -1272,7 +1272,7 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   run ! grep -q mintupdate-cli "$STUB_LOG"
 }
 
-# ---------------------------------------------------------------- update offer, fix round 1
+# ---------------------------------------------------------------- update offer, later fixes
 
 n_upgrades() { grep -c '^mintupdate-cli upgrade' "$STUB_LOG"; }
 
@@ -1503,7 +1503,7 @@ F
   [[ "$output" == *"No grid square set"*"DM65"* ]]
 }
 
-# ---------------------------------------------------------------- fix round 1
+# ---------------------------------------------------------------- later fixes
 
 @test "upgrade fix (I1): Ctrl+C lets apt finish what it is doing; its output still reaches the log" {
   have_user

@@ -284,7 +284,7 @@ setup() {
   assert_output --partial "v4: pkg '-bad'"
 }
 
-# --- Phase 1.2 L1: menu field (the app's section in the Ranger app-menu folder) ------
+# --- menu field (the app's section in the Ranger app-menu folder) ------
 
 @test "menu: an app may name its Ranger menu section; lint accepts the known sections" {
   cat_load "$MINI"

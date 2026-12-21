@@ -15,7 +15,7 @@ _naming_files() {
     fi
   } | while IFS= read -r f; do
     case "$f" in
-      docs/superpowers/*|docs/specs/2026-12-17-linux-radio-setup-design.md|tests/lib/*|.superpowers/*|tests/unit/naming.bats) continue ;;
+      tests/lib/*|.superpowers/*|tests/unit/naming.bats) continue ;;
     esac
     [ -f "$REPO_ROOT/$f" ] || continue
     grep -Iq . "$REPO_ROOT/$f" 2>/dev/null || continue   # skip binary and empty files
@@ -58,7 +58,7 @@ _NAMING_ALLOW="$_NAMING_ALLOW"'|\.nbems/CUSTOM/AmRRON|ETC/AmRRON'
   while IFS= read -r f; do
     case "$f" in
       config/pgp-keys/amrron-actual-ecc.asc|config/bookmarks-amrron.txt|config/android/amrron-removals.list) ;;
-      docs/superpowers/*|tests/lib/*|.superpowers/*) ;;
+      tests/lib/*|.superpowers/*) ;;
       *) case "$f" in *[Aa][Mm][Rr][Rr][Oo][Nn]*) bad="$bad$f"$'\n' ;; esac ;;
     esac
   done < <(_naming_files)

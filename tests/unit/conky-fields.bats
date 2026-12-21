@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Phase 1.1 G5 items 8 and 22: AmCON level, next net, CPU, memory, temperature, Wi-Fi.
+# AmCON level, next net, CPU, memory, temperature, Wi-Fi.
 load '../helpers'
 bats_require_minimum_version 1.5.0
 

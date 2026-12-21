@@ -983,7 +983,7 @@ raw_level() {
   assert_output --partial "$XX_PREFIX radio"
 }
 
-# ---- fix round 2: latest.log, libraries loaded by dispatch ----
+# ---- later fixes: latest.log, libraries loaded by dispatch ----
 @test "radio: a changing run points latest.log at its log; --list does not" {
   run "$REPO_ROOT/bin/dispatch" radio --list
   assert_success

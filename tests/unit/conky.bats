@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Tests for Task 17: Conky status panel (apps.sh conky::configure, rngr-status.sh).
+# Tests for Conky status panel (apps.sh conky::configure, rngr-status.sh).
 load '../helpers'
 bats_require_minimum_version 1.5.0
 

@@ -225,7 +225,7 @@ EOF
   grep -qx "ufw delete allow from 172.16.0.0/12 to any port 8080 proto tcp" "$STUB_LOG"
 }
 
-# ---- G1 review fixes ----
+# ---- review fixes ----
 
 @test "pat lan on: a firewall that lets all incoming traffic in is refused" {
   export UFW_STUB_DEFAULTS='allow (incoming), allow (outgoing), disabled (routed)'

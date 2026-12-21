@@ -328,7 +328,7 @@ setup() {
   run -2 cmd_main extra
 }
 
-# ---- ssh-keys: key-only SSH login (Phase 1.1 item 24) ----------------------
+# ---- ssh-keys: key-only SSH login ----------------------
 
 _ssh_setup() {
   export DPKG_STUB_INSTALLED="ufw fail2ban opensnitch python3-opensnitch-ui lynis openssh-server"

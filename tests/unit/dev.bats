@@ -340,7 +340,7 @@ new_app_input() { # id name cat platform easy method desc source ver url pkg bin
   run -1 bash -c "grep -E 'uses:' '$wf' | grep -vE '@[0-9a-f]{40}\\s*\$'"
 }
 
-# ---------------------------------------------------------------- fix round 1
+# ---------------------------------------------------------------- later fixes
 
 @test "new-app: unquoted fields are validated strictly (pkg, bin, fingerprint, deps)" {
   cp "$XX_CATALOG" "$BATS_TEST_TMPDIR/before.sh"

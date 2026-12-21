@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Tests for Phase 1.1 group G7: AmRRON's three PGP keys (bundled, pinned by fingerprint,
+# Tests for AmRRON's three PGP keys (bundled, pinned by fingerprint,
 # imported into GnuPG for Kleopatra/GPA and into PGPony). The OpenTAK Server tests are in
 # addons/opentak/tests.
 load '../helpers'
@@ -52,7 +52,7 @@ EOF
   chmod +x "$XX_PGPONY_BIN"
 }
 
-# --- AmRRON PGP keys (Sawyer 2026-12-18: copy the three keys, load them in Kleopatra and PGPony) ---
+# --- AmRRON PGP keys (copy the three keys, load them in Kleopatra and PGPony) ---
 
 @test "keys: the three AmRRON keys ship in config/pgp-keys, each pinned by its full fingerprint" {
   [ "${#_AMRRON_KEYS[@]}" -eq 3 ]

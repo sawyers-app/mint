@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# rngr backup / rngr restore (Phase 1.1 item 26).
+# rngr backup / rngr restore.
 load '../helpers'
 bats_require_minimum_version 1.5.0
 
@@ -399,7 +399,7 @@ _evil() {  # _evil <name> <tar args...>: build an archive with our manifest plus
 }
 
 
-# ---- fix round 3: SSH key merge hardening, QtTermTCP secret, cleanup on Ctrl+C ----
+# ---- later fixes: SSH key merge hardening, QtTermTCP secret, cleanup on Ctrl+C ----
 
 @test "restore: a current last key with no newline and no comment survives byte for byte (N1)" {
   backup_create "$OUT" 0 0

@@ -13,7 +13,7 @@
 # data dir instead of ~/.wine, and an older VARA kept beside it in its own
 # version-named prefix; no sudo and nothing outside $HOME.
 #
-# Hooks for `rngr mode` (Task 16). After a successful run these exist:
+# Hooks for `rngr mode`. After a successful run these exist:
 #   launcher scripts   $XX_DATA_DIR/bin/rngr-vara-hf      (start VARA HF under Wine)
 #                      $XX_DATA_DIR/bin/rngr-vara-fm      (start VARA FM under Wine)
 #   Set RNGR_VARA_HEADLESS=1 to run them inside xvfb-run (no window on your screen).

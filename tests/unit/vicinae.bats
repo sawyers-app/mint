@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Phase 1.2 L1: Vicinae installed the way vicinae.com's installer does it (pinned),
+# Vicinae installed the way vicinae.com's installer does it (pinned),
 # opened with Alt+Space, started at login, with an optional settings template.
 load '../helpers'
 bats_require_minimum_version 1.5.0

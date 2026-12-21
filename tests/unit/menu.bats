@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Phase 1.2 L1: the "Ranger" folder in the Cinnamon app menu (lib/menu.sh).
+# the "Ranger" folder in the Cinnamon app menu (lib/menu.sh).
 load '../helpers'
 bats_require_minimum_version 1.5.0
 
