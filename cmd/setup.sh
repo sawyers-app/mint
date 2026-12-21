@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # summary: Install radio apps: a guided menu, Easy Install, or apps by name
-# Sourced by bin/dispatch (amrron setup); defines cmd_main.
+# Sourced by bin/dispatch (rngr setup); defines cmd_main.
 #
 # Flow: preflight checks → your callsign/grid (first run only) → the offer to bring
 # Linux Mint up to date (first run; --upgrade) → the core apps
@@ -223,7 +223,7 @@ _setup_next() {
   fi
 }
 
-# _setup_sub <cmd> [args]: run another amrron command; a failure is reported, not fatal.
+# _setup_sub <cmd> [args]: run another rngr command; a failure is reported, not fatal.
 _setup_sub() {
   local rc=0
   "$XX_REPO_DIR/bin/dispatch" "$@" || rc=$?
@@ -720,7 +720,7 @@ _setup_desktop_dir() {
   printf '%s\n' "$d"
 }
 
-# The menu-entry index (menu_index, menu_app_entry) lives in lib/menu.sh; the AmRRON
+# The menu-entry index (menu_index, menu_app_entry) lives in lib/menu.sh; the Ranger
 # menu folder uses the same matching.
 
 _setup_desktop_list() { printf '%s/desktop-shortcuts.list\n' "$XX_STATE_DIR"; }

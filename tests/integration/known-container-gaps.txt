@@ -52,7 +52,7 @@ audio | Needs a sound card: only the install and the installed-check are exercis
 opensnitch | Needs systemd and kernel packet-queue support: only the install and 'daemon switched off' step are exercised, not the firewall itself.
 fail2ban | The service is not started in the container (no systemd); only the install and the installed-check are exercised.
 ufw | The firewall is not turned on in the container (no kernel firewall access); only the install and the installed-check are exercised.
-wine | No display: the 32-bit packages and the pinned winetricks are installed, but no Wine prefix is created or started (that is 'amrron vara').
+wine | No display: the 32-bit packages and the pinned winetricks are installed, but no Wine prefix is created or started (that is 'rngr vara').
 pfte | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
 gtkterm | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.
 filezilla | GUI program: the container has no display or sound card, so the smoke check proves the files and libraries are in place, not that the window opens.

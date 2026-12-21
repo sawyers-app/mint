@@ -25,7 +25,7 @@ _TPL_BAUDS="300 600 1200 2400 4800 9600 19200 38400 57600 115200 230400 460800"
 
 # A managed key the template turns off ({{~VAR}} with VAR empty) is kept in an ini file as
 # a comment: this tag plus the original line. A later render with a value replaces it.
-_TPL_OFF='#amrron-off: '
+_TPL_OFF='#rngr-off: '
 
 # _tpl_drop_off: remove the "off" lines from _TPL_OUT.
 _tpl_drop_off() {
@@ -94,7 +94,7 @@ _tpl_expand() {
   done
   out+="$rest"
   if [ -n "$missing" ]; then
-    log_error "A config template needs a value that is not set:$missing. Run '${XX_PREFIX:-amrron} user' (name, callsign, grid) or '${XX_PREFIX:-amrron} radio', then try again."
+    log_error "A config template needs a value that is not set:$missing. Run '${XX_PREFIX:-rngr} user' (name, callsign, grid) or '${XX_PREFIX:-rngr} radio', then try again."
     return 1
   fi
   if [ -n "$badnl" ]; then
@@ -108,7 +108,7 @@ _tpl_expand() {
 
 # _tpl_derive: from XX_RIG_* / XX_PTT_* / XX_CAT_DEV / XX_AUDIO_* build the XX_T_*
 # helper variables the templates use.
-# CAT ownership (station-wide rule): rigctld (the amrron-rigctld unit) is the only program
+# CAT ownership (station-wide rule): rigctld (the rngr-rigctld unit) is the only program
 # that opens the radio's serial port. When the radio has CAT (a real Hamlib model and a CAT
 # device) apps reach it as Hamlib's "NET rigctl" rig (model 2) on 127.0.0.1:4532.
 # Audio: XX_AUDIO_ALSA_* (plughw:CARD=...) for Dire Wolf/ardopcf, XX_AUDIO_PULSE_* (PipeWire/
@@ -127,17 +127,17 @@ _tpl_derive() {
       i=$((i + 1))
     done
     if [ -z "$found" ]; then
-      log_error "XX_RIG_BAUD is '$XX_RIG_BAUD', which is not a standard serial speed. Use one of: $_TPL_BAUDS (edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-amrron} radio' again)."
+      log_error "XX_RIG_BAUD is '$XX_RIG_BAUD', which is not a standard serial speed. Use one of: $_TPL_BAUDS (edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-rngr} radio' again)."
       return 1
     fi
     XX_T_BAUD_IDX="$found"
   fi
   if [ -n "${XX_RIG_MODEL:-}" ] && ! [[ "$XX_RIG_MODEL" =~ ^[1-9][0-9]*$ ]]; then
-    log_error "XX_RIG_MODEL is '$XX_RIG_MODEL', but it must be a Hamlib model number such as 1049. Edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-amrron} radio' again."
+    log_error "XX_RIG_MODEL is '$XX_RIG_MODEL', but it must be a Hamlib model number such as 1049. Edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-rngr} radio' again."
     return 1
   fi
   if [ -n "${XX_FLRIG_RIG:-}" ] && ! [[ "$XX_FLRIG_RIG" =~ ^[A-Za-z0-9][A-Za-z0-9._\ -]*$ ]]; then
-    log_error "XX_FLRIG_RIG is '$XX_FLRIG_RIG', which is not a usable flrig rig name (letters, digits, . _ - and spaces only). Edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-amrron} radio' again."
+    log_error "XX_FLRIG_RIG is '$XX_FLRIG_RIG', which is not a usable flrig rig name (letters, digits, . _ - and spaces only). Edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-rngr} radio' again."
     return 1
   fi
   if [ -n "${XX_PTT_METHOD:-}" ]; then
@@ -150,7 +150,7 @@ _tpl_derive() {
       rts)
         case "${XX_PTT_DEV:-none}" in
           none|'')
-            log_error "XX_PTT_METHOD is rts but XX_PTT_DEV is not set. Set XX_PTT_DEV to the PTT serial device in ${XX_CONFIG_DIR:-~/.config}/radio.conf, or run '${XX_PREFIX:-amrron} radio' again."
+            log_error "XX_PTT_METHOD is rts but XX_PTT_DEV is not set. Set XX_PTT_DEV to the PTT serial device in ${XX_CONFIG_DIR:-~/.config}/radio.conf, or run '${XX_PREFIX:-rngr} radio' again."
             return 1 ;;
         esac
         # rigctld (-P RTS -p dev) is the only process that opens the port. Every app keys
@@ -164,10 +164,10 @@ _tpl_derive() {
       vox)
         XX_T_PTT_CAT=0; XX_T_PTT_RTS=0; XX_T_PTT_ENUM=PTT_method_VOX; XX_T_PTT_PORT=""
         XX_T_PAT_PTT=false; XX_T_PAT_VOX=1; XX_T_ARDOP_PTT=""; XX_T_HAM_PTT=0
-        XX_T_DW_PTT_LINE="#AMRRON-PTT not used with VOX keying"
+        XX_T_DW_PTT_LINE="#RNGR-PTT not used with VOX keying"
         ;;
       *)
-        log_error "XX_PTT_METHOD is '$XX_PTT_METHOD'. Use cat, rts or vox (edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-amrron} radio' again)."
+        log_error "XX_PTT_METHOD is '$XX_PTT_METHOD'. Use cat, rts or vox (edit ${XX_CONFIG_DIR:-~/.config}/radio.conf or run '${XX_PREFIX:-rngr} radio' again)."
         return 1 ;;
     esac
     # ardopcf -c without key strings does no PTT and would grab the port rigctld holds.
@@ -220,7 +220,7 @@ _tpl_line_key() {
       k="${line%%=*}" ;;
     dw)
       line="${line#"${line%%[![:space:]]*}"}"
-      line="${line#\#AMRRON-}"   # the VOX placeholder "#AMRRON-PTT ..." is the PTT line
+      line="${line#\#RNGR-}"   # the VOX placeholder "#RNGR-PTT ..." is the PTT line
       k="${line%%[[:space:]]*}"
       k="${k^^}" ;;
     *) return 1 ;;
@@ -414,7 +414,7 @@ _tpl_json_merge() {
     if [ -n "$new" ]; then
       log_error "The rendered $dest is not valid JSON (${out%%$'\n'*}). Check the values in user.conf and radio.conf."
     else
-      log_error "Could not merge into $dest (is it valid JSON?): ${out%%$'\n'*}. Fix or remove the file (a copy is kept as $dest.amrron-bak once we have touched it) and try again."
+      log_error "Could not merge into $dest (is it valid JSON?): ${out%%$'\n'*}. Fix or remove the file (a copy is kept as $dest.rngr-bak once we have touched it) and try again."
     fi
     return 1
   }
@@ -516,9 +516,9 @@ template_render() {
   fi
   if [ "$secret" = 1 ]; then dmode=600; fi
   chmod "$dmode" "$tmp" || { rm -f "$tmp"; log_error "Could not set permissions on $dest."; return 1; }
-  if [ -f "$dest" ] && [ ! -e "$dest.amrron-bak" ] && ! _tpl_seen_has "$dest"; then
-    cp -p "$dest" "$dest.amrron-bak" || { rm -f "$tmp"; log_error "Could not back up $dest first, so it was left alone. Check free disk space."; return 1; }
-    if [ "$secret" = 1 ]; then chmod 600 "$dest.amrron-bak" || { rm -f "$tmp"; log_error "Could not lock down $dest.amrron-bak."; return 1; }; fi
+  if [ -f "$dest" ] && [ ! -e "$dest.rngr-bak" ] && ! _tpl_seen_has "$dest"; then
+    cp -p "$dest" "$dest.rngr-bak" || { rm -f "$tmp"; log_error "Could not back up $dest first, so it was left alone. Check free disk space."; return 1; }
+    if [ "$secret" = 1 ]; then chmod 600 "$dest.rngr-bak" || { rm -f "$tmp"; log_error "Could not lock down $dest.rngr-bak."; return 1; }; fi
   fi
   mv -fT "$tmp" "$dest" || { rm -f "$tmp"; log_error "Could not replace $dest. Check permissions on its folder."; return 1; }
   _tpl_seen_add "$dest"
@@ -634,7 +634,7 @@ _tpl_nocall_mark() {
   fi
   [ -e "$m" ] || return 0
   if [ "$1" = js8call ] && pgrep -x js8call >/dev/null 2>&1; then
-    ui_note "JS8Call is open: it writes its own settings back when it closes, over the new ones. Close JS8Call, then run: ${XX_PREFIX:-amrron} user --edit (press Enter to keep each answer)."
+    ui_note "JS8Call is open: it writes its own settings back when it closes, over the new ones. Close JS8Call, then run: ${XX_PREFIX:-rngr} user --edit (press Enter to keep each answer)."
     return 0
   fi
   rm -f "$m" && return 0
@@ -647,14 +647,14 @@ _tpl_render_all() {
   id_load
   # A grid is optional (blank until the operator knows it); a callsign may be NOCALL.
   if [ -z "${XX_CALL:-}" ]; then
-    log_info "templates: nothing rendered yet, no callsign saved. Run '${XX_PREFIX:-amrron} user' first."
+    log_info "templates: nothing rendered yet, no callsign saved. Run '${XX_PREFIX:-rngr} user' first."
     return 0
   fi
   if [ "$XX_CALL" = "${XX_NOCALL:-NOCALL}" ]; then nocall=1; fi
   _tpl_load_radio
   _tpl_derive || return 1
   if [ "$XX_PTT_METHOD" = cat ] && { [ "${XX_RIG_MODEL:-1}" = 1 ] || [ "${XX_CAT_DEV:-none}" = none ]; }; then
-    log_warn "radio.conf asks for keying over CAT but has no CAT rig (XX_RIG_MODEL is 1 or XX_CAT_DEV is none), so the radio cannot be keyed. Run '${XX_PREFIX:-amrron} radio' again."
+    log_warn "radio.conf asks for keying over CAT but has no CAT rig (XX_RIG_MODEL is 1 or XX_CAT_DEV is none), so the radio cannot be keyed. Run '${XX_PREFIX:-rngr} radio' again."
   fi
   if XX_WINLINK_PASS="$(secret_get winlink)"; then
     :
@@ -684,7 +684,7 @@ _tpl_render_all() {
   # put it back on the shared desktop sound while Tri-Mode is active.
   if ! mode_fldigi_reapply; then failed=$((failed + 1)); fi
   if [ "$failed" -gt 0 ]; then
-    log_error "$failed app config file(s) could not be updated, $done_n were. Fix the problem named above, then run '${XX_PREFIX:-amrron} user' again."
+    log_error "$failed app config file(s) could not be updated, $done_n were. Fix the problem named above, then run '${XX_PREFIX:-rngr} user' again."
     return 1
   fi
 }

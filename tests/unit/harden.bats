@@ -305,11 +305,11 @@ setup() {
   if journal_list harden | grep -q 'ln -sf'; then false; fi
 }
 
-@test "amrron harden --help works through the dispatcher with no folders created" {
+@test "rngr harden --help works through the dispatcher with no folders created" {
   export XX_REPO_DIR="$REPO_ROOT"
   mkdir -p "$BATS_TEST_TMPDIR/bin"
-  ln -s "$REPO_ROOT/bin/dispatch" "$BATS_TEST_TMPDIR/bin/amrron"
-  run "$BATS_TEST_TMPDIR/bin/amrron" harden --help
+  ln -s "$REPO_ROOT/bin/dispatch" "$BATS_TEST_TMPDIR/bin/rngr"
+  run "$BATS_TEST_TMPDIR/bin/rngr" harden --help
   [ "$status" -eq 0 ]
   [[ "$output" == *"Usage: $XX_PREFIX harden"* ]]
   [[ "$output" == *"--undo"* ]]
@@ -573,16 +573,16 @@ app security name="Security" cat=security platform=none easy=no method=config de
 security::check() { pkg_installed ufw && pkg_installed fail2ban && pkg_installed lynis; }
 security::remove() { harden_undo; }
 CAT
-  mkdir -p "$XDG_CONFIG_HOME/amrron"
-  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87\nXX_NAME_OP=Pat\n' > "$XDG_CONFIG_HOME/amrron/user.conf"
-  mkdir -p "$XDG_STATE_HOME/amrron"; printf 'declined 1\n' > "$XDG_STATE_HOME/amrron/system-update"
+  mkdir -p "$XDG_CONFIG_HOME/rngr"
+  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87\nXX_NAME_OP=Pat\n' > "$XDG_CONFIG_HOME/rngr/user.conf"
+  mkdir -p "$XDG_STATE_HOME/rngr"; printf 'declined 1\n' > "$XDG_STATE_HOME/rngr/system-update"
   export XX_REBOOT_REQUIRED_FILE="$BATS_TEST_TMPDIR/reboot-required"
   run "$REPO_ROOT/bin/dispatch" setup --only security --yes
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Run 'amrron harden' to turn it on."* ]]
+  [[ "$output" == *"Run 'rngr harden' to turn it on."* ]]
   run grep -E '^ufw --force enable$' "$STUB_LOG"
   [ "$status" -eq 1 ]
-  [ "$(awk -F'\t' '$1 == "security" { print $4 }' "$XDG_STATE_HOME/amrron/state.tsv")" = ok ]
+  [ "$(awk -F'\t' '$1 == "security" { print $4 }' "$XDG_STATE_HOME/rngr/state.tsv")" = ok ]
   XX_ASSUME_TTY=1 run "$REPO_ROOT/bin/dispatch" setup --only security --reinstall <<< "y"
   [ "$status" -eq 0 ]
   grep -qE '^ufw --force enable$' "$STUB_LOG"

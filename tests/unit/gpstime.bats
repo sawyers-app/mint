@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# GPS time sync (lib/radio.sh gps_time_*, amrron grid --gps-time) and doctor's clock check.
+# GPS time sync (lib/radio.sh gps_time_*, rngr grid --gps-time) and doctor's clock check.
 load '../helpers'
 bats_require_minimum_version 1.5.0
 
@@ -27,7 +27,7 @@ setup() {
 }
 
 gps() { ln -s ../../ttyACM0 "$XX_SERIAL_BYID_DIR/${1:-$UBLOX}"; }
-drop_in() { printf '%s/amrron-gps.conf\n' "$XX_CHRONY_CONFD"; }
+drop_in() { printf '%s/rngr-gps.conf\n' "$XX_CHRONY_CONFD"; }
 
 # ---- detection ----
 
@@ -215,7 +215,7 @@ drop_in() { printf '%s/amrron-gps.conf\n' "$XX_CHRONY_CONFD"; }
   grep -qx 'USBAUTO="false"' "$XX_GPSD_DEFAULT"
 }
 
-# ---- amrron grid ----
+# ---- rngr grid ----
 
 @test "grid --gps-time sets it up; --gps-time-off takes it back" {
   gps
@@ -265,7 +265,7 @@ n"
   refute_output --partial "clock right"
 }
 
-# ---- amrron radio offers it when a GPS is plugged in ----
+# ---- rngr radio offers it when a GPS is plugged in ----
 
 @test "interactive radio: a GPS is plugged in -> offers GPS time" {
   local n

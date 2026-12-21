@@ -1,4 +1,4 @@
-# MeshCore firmware for the amrron meshcore command. Made by dev/bump-meshcore from MeshCore releases: do not edit by hand.
+# MeshCore firmware for the rngr meshcore command. Made by dev/bump-meshcore from MeshCore releases: do not edit by hand.
 # Columns: board, role, chip family, file, download URL, sha256 (GitHub's digest, or computed for web-flasher erasers).
 # version: 1.19.0
 DFRobot LoRaWAN ESP32S3	companion-ble	esp32	DFRobot_LoRaWAN_ESP32S3_companion_radio_ble-v1.19.0-a292187-merged.bin	https://github.com/meshcore-dev/MeshCore/releases/download/companion-v1.19.0/DFRobot_LoRaWAN_ESP32S3_companion_radio_ble-v1.19.0-a292187-merged.bin	cb227e020750cc9c949a14039c62cb33b5cfc0512050d2585e33136ef3a644c6

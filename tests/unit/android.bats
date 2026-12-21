@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# amrron android: guided Android phone setup over ADB. Every test drives the adb stub
+# rngr android: guided Android phone setup over ADB. Every test drives the adb stub
 # (tests/stubs/adb), a pretend phone kept in files; no real device is ever touched.
 load '../helpers'
 bats_require_minimum_version 1.5.0
@@ -31,7 +31,7 @@ setup() {
 android() { "$REPO_ROOT/bin/dispatch" android "$@"; }
 
 # sdir <serial>: the phone's state folder (named by the serial's sha256, never by the serial).
-sdir() { printf '%s/amrron/android/%s\n' "$XDG_STATE_HOME" "$(printf '%s' "$1" | sha256sum | cut -c1-64)"; }
+sdir() { printf '%s/rngr/android/%s\n' "$XDG_STATE_HOME" "$(printf '%s' "$1" | sha256sum | cut -c1-64)"; }
 
 # A Moto G Power 2026 that finished setup through the bypass and has USB debugging on.
 moto_phone() {
@@ -471,7 +471,7 @@ gstock() {
   unknown_phone
   snapshot
   run -0 android --step debloat --dry-run
-  [[ "$output" == *"This phone model hasn't been tested with amrron. The same safety checks apply and everything can be restored with 'amrron android --restore --all'."* ]]
+  [[ "$output" == *"This phone model hasn't been tested with rngr. The same safety checks apply and everything can be restored with 'rngr android --restore --all'."* ]]
   inplan com.motorola.bloat.rec
   run -1 inplan com.huub.tiger
 }
@@ -677,7 +677,7 @@ gstock() {
   grep -q 'install -r .*ATAK-CIV-5.4.0-civ-release.apk' "$STUB_LOG"
   grep -qx '/sdcard/atak/overlays/Roundabouts (ID).kml' "$P/pushed"
   grep -qx '/sdcard/atak/imagery/mobile/mapsources/esri.xml' "$P/pushed"
-  grep -qx '/sdcard/Download/amrron-atak/States.zip' "$P/pushed"
+  grep -qx '/sdcard/Download/rngr-atak/States.zip' "$P/pushed"
   grep -q 'appops set --uid com.atakmap.app.civ MANAGE_EXTERNAL_STORAGE allow' "$STUB_LOG"
 }
 
@@ -685,22 +685,22 @@ gstock() {
 
 @test "copy: station card + bookmarks + public keys; never the Winlink password by default" {
   moto_phone
-  mkdir -p "$XDG_CONFIG_HOME/amrron"
-  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87\nXX_NAME_OP=Pat\n' > "$XDG_CONFIG_HOME/amrron/user.conf"
-  printf 'winlink=hunter2\n' > "$XDG_CONFIG_HOME/amrron/secrets.conf"
-  printf '<html></html>\n' > "$XDG_CONFIG_HOME/amrron/bookmarks.html"
+  mkdir -p "$XDG_CONFIG_HOME/rngr"
+  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87\nXX_NAME_OP=Pat\n' > "$XDG_CONFIG_HOME/rngr/user.conf"
+  printf 'winlink=hunter2\n' > "$XDG_CONFIG_HOME/rngr/secrets.conf"
+  printf '<html></html>\n' > "$XDG_CONFIG_HOME/rngr/bookmarks.html"
   export XX_ANDROID_KEYS_DIR="$BATS_TEST_TMPDIR/keys"
   mkdir -p "$XX_ANDROID_KEYS_DIR"
   printf '%s\n' '-----BEGIN PGP PUBLIC KEY BLOCK-----' 'x' > "$XX_ANDROID_KEYS_DIR/amrron-actual.asc"
   printf '%s\n' '-----BEGIN PGP PRIVATE KEY BLOCK-----' 'x' > "$XX_ANDROID_KEYS_DIR/secret.asc"
   run -0 android --step copy < <(printf '\n')
-  card="$P/fs/sdcard/Download/amrron/station-card.txt"
+  card="$P/fs/sdcard/Download/rngr/station-card.txt"
   grep -q KD7ABC "$card"
   grep -q CN87 "$card"
   grep -q 'KD7ABC@winlink.org' "$card"
   run -1 grep -q hunter2 "$card"
-  grep -qx '/sdcard/Download/amrron/bookmarks.html' "$P/pushed"
-  grep -qx '/sdcard/Download/amrron/pgp-keys/amrron-actual.asc' "$P/pushed"
+  grep -qx '/sdcard/Download/rngr/bookmarks.html' "$P/pushed"
+  grep -qx '/sdcard/Download/rngr/pgp-keys/amrron-actual.asc' "$P/pushed"
   run -1 grep -q secret.asc "$P/pushed"
   [ -z "$(find "$XDG_CACHE_HOME" -name station-card.txt)" ]
 }
@@ -714,13 +714,13 @@ gstock() {
 
 @test "copy --include-secrets: the Winlink password goes on the card, with a warning, never in the log" {
   moto_phone
-  mkdir -p "$XDG_CONFIG_HOME/amrron"
-  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87\nXX_NAME_OP=Pat\n' > "$XDG_CONFIG_HOME/amrron/user.conf"
-  printf 'winlink=hunter2\n' > "$XDG_CONFIG_HOME/amrron/secrets.conf"
+  mkdir -p "$XDG_CONFIG_HOME/rngr"
+  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87\nXX_NAME_OP=Pat\n' > "$XDG_CONFIG_HOME/rngr/user.conf"
+  printf 'winlink=hunter2\n' > "$XDG_CONFIG_HOME/rngr/secrets.conf"
   run -0 android --step copy --include-secrets < <(printf '\n')
-  grep -q hunter2 "$P/fs/sdcard/Download/amrron/station-card.txt"
+  grep -q hunter2 "$P/fs/sdcard/Download/rngr/station-card.txt"
   [[ "$output" == *"password"* ]]
-  run -1 grep -rq hunter2 "$XDG_STATE_HOME/amrron/logs"
+  run -1 grep -rq hunter2 "$XDG_STATE_HOME/rngr/logs"
 }
 
 # --- finish, status, resume ---------------------------------------------------
@@ -820,7 +820,7 @@ atak_on_phone() {  # <versionName>
   run -1 android --step snapshot
   [[ "$output" == *"Fix:"* ]]
   [ ! -e "$XDG_STATE_HOME/evil" ]
-  [ ! -e "$XDG_STATE_HOME/amrron/evil" ]
+  [ ! -e "$XDG_STATE_HOME/rngr/evil" ]
   run -1 grep -q '^adb -s' "$STUB_LOG"
 }
 
@@ -1554,14 +1554,14 @@ offer_env() {
   export RUN_INSTALL_RC=3
   run -1 _android_offer_install "Install the thing?" "The thing" "Needed: thing" prep "pkg-a pkg-b" id-a < <(printf 'y\n')
   [[ "$output" == *"The thing did not install (see above)."* ]]
-  [[ "$output" == *"Fix: Run: sudo apt install pkg-a pkg-b   then: amrron android --step prep"* ]]
+  [[ "$output" == *"Fix: Run: sudo apt install pkg-a pkg-b   then: rngr android --step prep"* ]]
 }
 
 @test "a8: _android_offer_install declined -> the refusal, the apt fix, nothing installed" {
   offer_env
   run -1 _android_offer_install "Install the thing?" "The thing" "Needed: thing" atak "apksigner" apksigner < <(printf 'n\n')
   [[ "$output" == *"Needed: thing"* ]]
-  [[ "$output" == *"Fix: Run: sudo apt install apksigner   then: amrron android --step atak"* ]]
+  [[ "$output" == *"Fix: Run: sudo apt install apksigner   then: rngr android --step atak"* ]]
   run -1 grep -q '^run_install' "$STUB_LOG"
 }
 
@@ -1572,7 +1572,7 @@ offer_env() {
   run -1 _step_prep < <(printf 'y\n')
   grep -qx 'run_install adb qrencode jq uad-ng' "$STUB_LOG"
   [[ "$output" == *"The Android tools did not install (see above)."* ]]
-  [[ "$output" == *"sudo apt install adb android-sdk-platform-tools-common qrencode jq   then: amrron android --step prep"* ]]
+  [[ "$output" == *"sudo apt install adb android-sdk-platform-tools-common qrencode jq   then: rngr android --step prep"* ]]
 }
 
 @test "prep: UAD-NG missing (everything else there) -> offered, and a yes installs it through the catalog" {
@@ -1598,8 +1598,8 @@ offer_env() {
   run -1 android --step obtainium --files "$FILES" < /dev/null
   [[ "$output" == *"Obtainium did not install on the phone."* ]]
   [[ "$output" != *"did not install: "* ]]
-  grep -q 'install -r .*obtainium-1.7.6-arm64-v8a.apk (exit ' "$XDG_STATE_HOME"/amrron/logs/*.log
-  grep -q 'adb install said: ' "$XDG_STATE_HOME"/amrron/logs/*.log
+  grep -q 'install -r .*obtainium-1.7.6-arm64-v8a.apk (exit ' "$XDG_STATE_HOME"/rngr/logs/*.log
+  grep -q 'adb install said: ' "$XDG_STATE_HOME"/rngr/logs/*.log
 }
 
 @test "a8: restore <pkg> switched off by hand (not recorded) -> pm enable, never install-existing" {
@@ -1755,10 +1755,10 @@ no_bigfiles() { bash -c 'trap "" XFSZ; ulimit -f 100; exec "$@"' no_bigfiles "$@
 
 @test "nocall: the station card says no callsign yet and has no Winlink address" {
   moto_phone
-  mkdir -p "$XDG_CONFIG_HOME/amrron"
-  printf 'XX_CALL=NOCALL\nXX_GRID=\nXX_NAME_OP=Pat\n' > "$XDG_CONFIG_HOME/amrron/user.conf"
+  mkdir -p "$XDG_CONFIG_HOME/rngr"
+  printf 'XX_CALL=NOCALL\nXX_GRID=\nXX_NAME_OP=Pat\n' > "$XDG_CONFIG_HOME/rngr/user.conf"
   run -0 android --step copy < <(printf '\n')
-  card="$P/fs/sdcard/Download/amrron/station-card.txt"
+  card="$P/fs/sdcard/Download/rngr/station-card.txt"
   grep -q 'Callsign: *none yet' "$card"
   grep -q 'Grid square: *not set' "$card"
   run -1 grep -q 'winlink.org' "$card"
@@ -1902,7 +1902,7 @@ usb_setup() {
   [ -z "$AND_DIR" ]
 }
 
-# --- HeliBoard switched on by amrron ---------------------------------------------------
+# --- HeliBoard switched on by rngr ---------------------------------------------------
 
 # heli_phone: HeliBoard was installed after the starting state; the stock keyboard is still the default.
 heli_phone() {
@@ -1969,15 +1969,15 @@ pgp_keys() {
   pgp_keys
   run -0 android --step copy < <(printf '\n')
   [[ "$output" != *") AmRRON public PGP keys"* ]]
-  grep -qx '/sdcard/Download/amrron/pgp-keys/a.asc' "$P/pushed"
-  grep -qx '/sdcard/Download/amrron/pgp-keys/b.asc' "$P/pushed"
+  grep -qx '/sdcard/Download/rngr/pgp-keys/a.asc' "$P/pushed"
+  grep -qx '/sdcard/Download/rngr/pgp-keys/b.asc' "$P/pushed"
 }
 
 @test "copy: keys are pushed even when nothing else is picked" {
   moto_phone
   pgp_keys
   run -0 android --step copy < <(printf '0\n')
-  grep -qx '/sdcard/Download/amrron/pgp-keys/a.asc' "$P/pushed"
+  grep -qx '/sdcard/Download/rngr/pgp-keys/a.asc' "$P/pushed"
 }
 
 @test "copy: OpenKeychain absent -> instructions only, no am start" {
@@ -1994,8 +1994,8 @@ pgp_keys() {
   pgp_keys
   printf 'org.sufficientlysecure.keychain\n' >> "$P/packages"
   run -0 android --step copy < <(printf '\n1\n1\n')
-  grep -qx 'am start -a android.intent.action.VIEW -d file:///sdcard/Download/amrron/pgp-keys/a.asc -p org.sufficientlysecure.keychain' "$P/am-started"
-  grep -qx 'am start -a android.intent.action.VIEW -d file:///sdcard/Download/amrron/pgp-keys/b.asc -p org.sufficientlysecure.keychain' "$P/am-started"
+  grep -qx 'am start -a android.intent.action.VIEW -d file:///sdcard/Download/rngr/pgp-keys/a.asc -p org.sufficientlysecure.keychain' "$P/am-started"
+  grep -qx 'am start -a android.intent.action.VIEW -d file:///sdcard/Download/rngr/pgp-keys/b.asc -p org.sufficientlysecure.keychain' "$P/am-started"
   [[ "$output" != *"the + button"* ]]
   [[ "$output" == *"PGPony"* ]]
 }

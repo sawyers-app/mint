@@ -8,7 +8,7 @@
 # switches the service on, all journaled in scope "hyper", so keys_hyper_off (journal
 # undo) puts everything back exactly. Your own keyd setup is never touched.
 #
-# Shortcuts: config/keys/amrron-cinnamon-shortcut.sh does the gsettings work; each change
+# Shortcuts: config/keys/rngr-cinnamon-shortcut.sh does the gsettings work; each change
 # is journaled (scope "install", with the app) with its undo, so removing the app takes
 # its shortcut back out.
 # Needs lib/core.sh, lib/ui.sh, lib/journal.sh. Test overrides: XX_KEYD_DIR,
@@ -134,11 +134,11 @@ keys_shortcut_recorded() {
   journal_list install | awk -F'\t' -v u="$undo" '$5 == u { f = 1 } END { exit !f }'
 }
 
-# _keys_label <name>: the name without our " (amrron)" tag, for messages.
+# _keys_label <name>: the name without our " (rngr)" tag, for messages.
 _keys_label() { local n="$1"; printf '%s\n' "${n% ("$XX_PREFIX")}"; }
 
 # keys_shortcut_set <name> <keys> <command> [app id] [match]: a Cinnamon custom shortcut.
-# <name> should be ours alone (e.g. "Vicinae (amrron)"): a shortcut with that name that we
+# <name> should be ours alone (e.g. "Vicinae (rngr)"): a shortcut with that name that we
 # did not record is someone else's. When a shortcut whose command contains [match] already
 # exists (the user opens the app their own way), nothing is added. Alt+Space is taken off
 # the window menu first (with a warning). Keys used for anything else are left alone (a note

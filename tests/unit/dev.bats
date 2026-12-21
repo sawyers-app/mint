@@ -321,7 +321,7 @@ new_app_input() { # id name cat platform easy method desc source ver url pkg bin
   local f name
   for f in "$REPO_ROOT"/cmd/*.sh "$REPO_ROOT"/addons/*/cmd/*.sh; do [ -f "$f" ] || continue;
     name="$(basename "$f" .sh)"
-    grep -q "^| \`amrron $name\` | " "$REPO_ROOT/README.md"
+    grep -q "^| \`rngr $name\` | " "$REPO_ROOT/README.md"
   done
 }
 
@@ -404,5 +404,5 @@ new_app_input() { # id name cat platform easy method desc source ver url pkg bin
 }
 
 @test "minor12: install.sh header shows the same curl | bash command as the README" {
-  grep -q '^#   curl -fsSL https://raw.githubusercontent.com/sawyers-app/mint/main/install.sh | bash$' "$REPO_ROOT/install.sh"
+  grep -q '^#   curl -fsSL https://raw.githubusercontent.com/sawyers-app/ranger/main/install.sh | bash$' "$REPO_ROOT/install.sh"
 }

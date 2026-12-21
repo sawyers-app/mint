@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cinnamon keyboard shortcuts for amrron (lib/keys.sh). Run by the undo journal too, so
+# Cinnamon keyboard shortcuts for rngr (lib/keys.sh). Run by the undo journal too, so
 # it is a stand-alone script that needs nothing but gsettings.
 #
 #   add <name> <keys> <command>   a custom shortcut, like Keyboard > Shortcuts > Add custom
@@ -30,7 +30,7 @@ MK=org.cinnamon.desktop.keybindings.media-keys
 SLOT_SCHEMA=org.cinnamon.desktop.keybindings.custom-keybinding
 SLOT_BASE=/org/cinnamon/desktop/keybindings/custom-keybindings
 
-die() { printf 'amrron-cinnamon-shortcut: %s\n' "$*" >&2; exit 1; }
+die() { printf 'rngr-cinnamon-shortcut: %s\n' "$*" >&2; exit 1; }
 
 # strv_items <gvariant string list>: one item per line (items hold no quotes or commas).
 strv_items() { grep -o "'[^']*'" <<< "$1" | sed "s/^'//; s/'\$//" || [ $? -eq 1 ]; }

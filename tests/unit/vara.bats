@@ -7,8 +7,8 @@ setup() {
   export XX_UI=plain
   source "$REPO_ROOT/lib/brand.sh"
   export XX_REPO_DIR="$REPO_ROOT"
-  PREFIX_DIR="$XDG_DATA_HOME/amrron/wine/vara"
-  STATE="$XDG_STATE_HOME/amrron/state.tsv"
+  PREFIX_DIR="$XDG_DATA_HOME/rngr/wine/vara"
+  STATE="$XDG_STATE_HOME/rngr/state.tsv"
   ZIP="$BATS_TEST_TMPDIR/VARA HF v4.9.3 setup.zip"
   cp "$REPO_ROOT/tests/fixtures/vara-fixture.zip" "$ZIP"
   FMZIP="$BATS_TEST_TMPDIR/VARA FM v4.4.3 setup.zip"
@@ -75,7 +75,7 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
 @test "success writes launcher script and desktop entry for the mode task" {
   run vara --hf --zip "$ZIP"
   [ "$status" -eq 0 ]
-  l="$XDG_DATA_HOME/amrron/bin/${XX_PREFIX}-vara-hf"
+  l="$XDG_DATA_HOME/rngr/bin/${XX_PREFIX}-vara-hf"
   [ -x "$l" ]
   grep -q 'WINEARCH=win32' "$l"
   grep -q 'VARA.exe' "$l"
@@ -90,7 +90,7 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   [ "$status" -eq 0 ]
   grep -qF '/DIR=C:\VARA FM' "$STUB_LOG"
   grep -qP '^vara-fm\t.*\tok\t' "$STATE"
-  grep -q 'VARAFM.exe' "$XDG_DATA_HOME/amrron/bin/${XX_PREFIX}-vara-fm"
+  grep -q 'VARAFM.exe' "$XDG_DATA_HOME/rngr/bin/${XX_PREFIX}-vara-fm"
 }
 
 @test "flavor is guessed from the zip name when no flag is given" {
@@ -180,7 +180,7 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   run bash -c "echo y | '$REPO_ROOT/bin/dispatch' vara --undo"
   [ "$status" -eq 0 ]
   [ ! -e "$PREFIX_DIR" ]
-  [ ! -e "$XDG_DATA_HOME/amrron/bin/${XX_PREFIX}-vara-hf" ]
+  [ ! -e "$XDG_DATA_HOME/rngr/bin/${XX_PREFIX}-vara-hf" ]
   [ ! -e "$XDG_DATA_HOME/applications/${XX_PREFIX}-vara-hf.desktop" ]
 }
 
@@ -264,7 +264,7 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
 }
 
 @test "vara: a run that changes things points latest.log at its log" {
-  local latest="$XDG_STATE_HOME/amrron/logs/latest.log"
+  local latest="$XDG_STATE_HOME/rngr/logs/latest.log"
   [ ! -e "$latest" ]
   run bash -c "echo n | '$REPO_ROOT/bin/dispatch' vara --undo"
   [ "$status" -eq 0 ]
@@ -321,12 +321,12 @@ logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
   [ -n "$n" ] && [ -n "$s" ] && [ "$n" -lt "$s" ]
   grep -q "WINEPREFIX=$PREFIX_DIR WINEARCH=win32" "$STUB_LOG"
   grep -q 'WINEDLLOVERRIDES=.*winebrowser.exe=d' "$STUB_LOG"
-  l="$XDG_DATA_HOME/amrron/bin/amrron-varac"
+  l="$XDG_DATA_HOME/rngr/bin/rngr-varac"
   [ -x "$l" ]
   bash -n "$l"
   grep -q 'VarAC.exe' "$l"
   grep -qF "$PREFIX_DIR" "$l"
-  grep -qF "$l" "$XDG_DATA_HOME/applications/amrron-varac.desktop"
+  grep -qF "$l" "$XDG_DATA_HOME/applications/rngr-varac.desktop"
   [[ "$output" == *"Linux Compatible Mode"* ]]
   # VarAC is not a VARA flavour: the VARA state rows are untouched
   [ ! -f "$STATE" ] || run -1 grep -qP '^vara-hf\t' "$STATE"
@@ -364,8 +364,8 @@ ndp_reg() {
   printf 'MZ varac\n' > "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
   run vara --varac "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"amrron vara --varac"* ]]
-  [ ! -e "$XDG_DATA_HOME/amrron/bin/amrron-varac" ]
+  [[ "$output" == *"rngr vara --varac"* ]]
+  [ ! -e "$XDG_DATA_HOME/rngr/bin/rngr-varac" ]
 }
 
 @test "VarAC re-run over an old install succeeds when the installer writes VarAC.exe again" {
@@ -382,18 +382,18 @@ ndp_reg() {
   printf 'MZ varac\n' > "$HOME/VarAC_Installer.exe"
   run vara '--varac=~/VarAC_Installer.exe'
   [ "$status" -eq 0 ]
-  [ -x "$XDG_DATA_HOME/amrron/bin/amrron-varac" ]
+  [ -x "$XDG_DATA_HOME/rngr/bin/rngr-varac" ]
   cp "$REPO_ROOT/tests/fixtures/vara-winlink.zip" "$HOME/Winlink_Express_install.zip"
   run vara '--winlink-express=~/Winlink_Express_install.zip'
   [ "$status" -eq 0 ]
-  [ -x "$XDG_DATA_HOME/amrron/bin/amrron-winlink-express" ]
+  [ -x "$XDG_DATA_HOME/rngr/bin/rngr-winlink-express" ]
 }
 
 @test "a bad zip with --keep-version shows the full retry command" {
   cp "$REPO_ROOT/tests/fixtures/vara-blocked.zip" "$BATS_TEST_TMPDIR/VARA HF v4.9.0.zip"
   run vara --hf --keep-version --zip "$BATS_TEST_TMPDIR/VARA HF v4.9.0.zip"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"amrron vara --hf --keep-version --zip"* ]]
+  [[ "$output" == *"rngr vara --hf --keep-version --zip"* ]]
 }
 
 @test "VarAC: dotnet48 failure stops before the installer, with a fix" {
@@ -402,7 +402,7 @@ ndp_reg() {
   printf 'MZ varac\n' > "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
   PATH="$BATS_TEST_TMPDIR:$PATH" run vara --varac "$BATS_TEST_TMPDIR/VarAC_Installer.exe"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"amrron vara --varac"* ]]
+  [[ "$output" == *"rngr vara --varac"* ]]
   run -1 grep -q 'VarAC_Installer.exe /S' "$STUB_LOG"
 }
 
@@ -411,7 +411,7 @@ ndp_reg() {
   run vara --varac "$BATS_TEST_TMPDIR/VarAC.zip"
   [ "$status" -eq 0 ]
   grep -q 'VarAC_Installer_v12.0.0.exe /S' "$STUB_LOG"
-  [ -x "$XDG_DATA_HOME/amrron/bin/amrron-varac" ]
+  [ -x "$XDG_DATA_HOME/rngr/bin/rngr-varac" ]
 }
 
 @test "VarAC: a saved web page instead of the installer is refused before anything runs" {
@@ -440,7 +440,7 @@ ndp_reg() {
   printf 'MZ varac\n' > "$HOME/Downloads/VarAC_Installer_v12.0.0.exe"
   run bash -c "echo 1 | '$REPO_ROOT/bin/dispatch' vara --varac"
   [ "$status" -eq 0 ]
-  [ -x "$XDG_DATA_HOME/amrron/bin/amrron-varac" ]
+  [ -x "$XDG_DATA_HOME/rngr/bin/rngr-varac" ]
 }
 
 @test "the opening menu offers VarAC and Winlink Express" {
@@ -448,7 +448,7 @@ ndp_reg() {
   run bash -c "printf '3\n%s\n' '$BATS_TEST_TMPDIR/VarAC_Installer.exe' | '$REPO_ROOT/bin/dispatch' vara"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Winlink Express"* ]]
-  [ -x "$XDG_DATA_HOME/amrron/bin/amrron-varac" ]
+  [ -x "$XDG_DATA_HOME/rngr/bin/rngr-varac" ]
 }
 
 @test "Winlink Express from the zip: Inno quiet install with /LOG, success line checked, launcher" {
@@ -456,15 +456,15 @@ ndp_reg() {
   run vara --winlink-express "$BATS_TEST_TMPDIR/Winlink_Express_install_1-7-28-0.zip"
   [ "$status" -eq 0 ]
   n="$(logline 'winetricks -q dotnet48')"
-  s="$(logline 'Winlink_Express_install.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=C:\amrron-winlink-setup.log')"
+  s="$(logline 'Winlink_Express_install.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=C:\rngr-winlink-setup.log')"
   [ -n "$n" ] && [ -n "$s" ] && [ "$n" -lt "$s" ]
   ws="$(grep -n 'wineserver -w' "$STUB_LOG" | tail -n 1 | cut -d: -f1)"
   [ "$s" -lt "$ws" ]
-  l="$XDG_DATA_HOME/amrron/bin/amrron-winlink-express"
+  l="$XDG_DATA_HOME/rngr/bin/rngr-winlink-express"
   [ -x "$l" ]
   bash -n "$l"
   grep -q 'RMS' "$l"
-  grep -qF "$l" "$XDG_DATA_HOME/applications/amrron-winlink-express.desktop"
+  grep -qF "$l" "$XDG_DATA_HOME/applications/rngr-winlink-express.desktop"
   [ "$(grep -c '^wine .*Winlink_Express_install.exe' "$STUB_LOG")" -eq 1 ]
 }
 
@@ -481,8 +481,8 @@ ndp_reg() {
   cp "$REPO_ROOT/tests/fixtures/vara-winlink.zip" "$BATS_TEST_TMPDIR/Winlink_Express_install.zip"
   run vara --winlink-express "$BATS_TEST_TMPDIR/Winlink_Express_install.zip"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"amrron vara --winlink-express"* ]]
-  [ ! -e "$XDG_DATA_HOME/amrron/bin/amrron-winlink-express" ]
+  [[ "$output" == *"rngr vara --winlink-express"* ]]
+  [ ! -e "$XDG_DATA_HOME/rngr/bin/rngr-winlink-express" ]
 }
 
 @test "Winlink Express: a zip with a .. entry is refused" {
@@ -500,16 +500,16 @@ ndp_reg() {
   cp "$REPO_ROOT/tests/fixtures/vara-fixture.zip" "$OLD"
   run vara --hf --keep-version --zip "$OLD"
   [ "$status" -eq 0 ]
-  K="$XDG_DATA_HOME/amrron/wine/vara-hf-4.9.0"
+  K="$XDG_DATA_HOME/rngr/wine/vara-hf-4.9.0"
   [ -f "$K/drive_c/VARA/VARA.exe" ]
   grep -q "WINEPREFIX=$K WINEARCH=win32" "$STUB_LOG"
-  kl="$XDG_DATA_HOME/amrron/bin/amrron-vara-hf-4.9.0"
+  kl="$XDG_DATA_HOME/rngr/bin/rngr-vara-hf-4.9.0"
   [ -x "$kl" ]
   grep -qF "$K" "$kl"
-  grep -q '^Name=VARA HF 4.9.0' "$XDG_DATA_HOME/applications/amrron-vara-hf-4.9.0.desktop"
+  grep -q '^Name=VARA HF 4.9.0' "$XDG_DATA_HOME/applications/rngr-vara-hf-4.9.0.desktop"
   # main install untouched
-  [ -x "$XDG_DATA_HOME/amrron/bin/amrron-vara-hf" ]
-  grep -qF "$PREFIX_DIR" "$XDG_DATA_HOME/amrron/bin/amrron-vara-hf"
+  [ -x "$XDG_DATA_HOME/rngr/bin/rngr-vara-hf" ]
+  grep -qF "$PREFIX_DIR" "$XDG_DATA_HOME/rngr/bin/rngr-vara-hf"
   grep -qP '^vara-hf\t4\.9\.3\t.*\tok\t' "$STATE"
   [[ "$output" == *"2027"* ]]
 }
@@ -519,9 +519,9 @@ ndp_reg() {
   cp "$REPO_ROOT/tests/fixtures/vara-fixture.zip" "$OLD"
   run vara --keep-version --zip "$OLD"
   [ "$status" -eq 0 ]
-  K="$XDG_DATA_HOME/amrron/wine/vara-fm-4.4.0"
+  K="$XDG_DATA_HOME/rngr/wine/vara-fm-4.4.0"
   [ -f "$K/drive_c/VARA FM/VARAFM.exe" ]
-  [ -x "$XDG_DATA_HOME/amrron/bin/amrron-vara-fm-4.4.0" ]
+  [ -x "$XDG_DATA_HOME/rngr/bin/rngr-vara-fm-4.4.0" ]
   [ ! -e "$PREFIX_DIR" ]
   [ ! -f "$STATE" ] || run -1 grep -qP '^vara-fm\t' "$STATE"
   # COM1 mapping and the support-DLL verbs ran in the kept prefix (each stub logs its env next)
@@ -557,10 +557,10 @@ ndp_reg() {
   run bash -c "echo y | '$REPO_ROOT/bin/dispatch' vara --undo"
   [ "$status" -eq 0 ]
   [ ! -e "$PREFIX_DIR" ]
-  [ ! -e "$XDG_DATA_HOME/amrron/wine/vara-hf-4.9.0" ]
+  [ ! -e "$XDG_DATA_HOME/rngr/wine/vara-hf-4.9.0" ]
   for n in vara-hf vara-hf-4.9.0 varac winlink-express; do
-    [ ! -e "$XDG_DATA_HOME/amrron/bin/amrron-$n" ]
-    [ ! -e "$XDG_DATA_HOME/applications/amrron-$n.desktop" ]
+    [ ! -e "$XDG_DATA_HOME/rngr/bin/rngr-$n" ]
+    [ ! -e "$XDG_DATA_HOME/applications/rngr-$n.desktop" ]
   done
 }
 
@@ -571,11 +571,11 @@ ndp_reg() {
   [ "$status" -eq 0 ]
   run bash -c "echo y | '$REPO_ROOT/bin/dispatch' vara --undo"
   [ "$status" -eq 0 ]
-  [ ! -e "$XDG_DATA_HOME/amrron/wine/vara-hf-4.9.0" ]
+  [ ! -e "$XDG_DATA_HOME/rngr/wine/vara-hf-4.9.0" ]
   [[ "$output" != *"Nothing to remove"* ]]
 }
 
-# ---- integration: the AmRRON menu categories and desktop shortcuts follow VARA ----
+# ---- integration: the Ranger menu categories and desktop shortcuts follow VARA ----
 
 vara_desk_env() {
   export XX_DESKTOP_DIR="$BATS_TEST_TMPDIR/Desktop" XX_APPLICATIONS_DIRS="$XDG_DATA_HOME/applications"
@@ -583,7 +583,7 @@ vara_desk_env() {
   MENU="$XDG_CONFIG_HOME/menus/applications-merged/${XX_PREFIX}.menu"
 }
 
-@test "install and --undo: VARA's launcher joins, then leaves, the AmRRON menu categories" {
+@test "install and --undo: VARA's launcher joins, then leaves, the Ranger menu categories" {
   vara_desk_env
   run vara --hf --zip "$ZIP"
   [ "$status" -eq 0 ]
@@ -596,7 +596,7 @@ vara_desk_env() {
 
 @test "install and --undo: with desktop shortcuts on, VARA's shortcut is added, then dropped" {
   vara_desk_env
-  mkdir -p "$XDG_STATE_HOME/amrron"; printf 'yes\n' > "$XDG_STATE_HOME/amrron/desktop-shortcuts"
+  mkdir -p "$XDG_STATE_HOME/rngr"; printf 'yes\n' > "$XDG_STATE_HOME/rngr/desktop-shortcuts"
   run vara --hf --zip "$ZIP"
   [ "$status" -eq 0 ]
   [ -f "$XX_DESKTOP_DIR/${XX_PREFIX}-vara-hf.desktop" ]
@@ -612,9 +612,9 @@ vara_desk_env() {
   [ -z "$(ls -A "$XX_DESKTOP_DIR")" ]
 }
 
-@test "VarAC: its launcher joins the AmRRON menu and, with shortcuts on, the desktop" {
+@test "VarAC: its launcher joins the Ranger menu and, with shortcuts on, the desktop" {
   vara_desk_env
-  mkdir -p "$XDG_STATE_HOME/amrron"; printf 'yes\n' > "$XDG_STATE_HOME/amrron/desktop-shortcuts"
+  mkdir -p "$XDG_STATE_HOME/rngr"; printf 'yes\n' > "$XDG_STATE_HOME/rngr/desktop-shortcuts"
   printf 'MZ varac\n' > "$BATS_TEST_TMPDIR/VarAC_Installer_v12.0.0.exe"
   run vara --varac "$BATS_TEST_TMPDIR/VarAC_Installer_v12.0.0.exe"
   [ "$status" -eq 0 ]
@@ -637,6 +637,6 @@ vara_desk_env() {
 @test "a8: vara_launcher <hf|fm> is the vara-hf / vara-fm tool launcher" {
   source "$REPO_ROOT/cmd/vara.sh"
   XX_DATA_DIR="$BATS_TEST_TMPDIR/data"
-  [ "$(vara_launcher hf)" = "$XX_DATA_DIR/bin/amrron-vara-hf" ]
+  [ "$(vara_launcher hf)" = "$XX_DATA_DIR/bin/rngr-vara-hf" ]
   [ "$(vara_launcher fm)" = "$(_vara_tool_launcher vara-fm)" ]
 }

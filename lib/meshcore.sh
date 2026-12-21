@@ -778,7 +778,7 @@ mc_flash_stm32() {
   }
 }
 
-# ---- amrron doctor ----
+# ---- rngr doctor ----
 
 # mc_doctor_row: one "ok|info|bad<TAB>message<TAB>fix" row: the tools are there, and the
 # firmware saved for offline use is the version the list is for.

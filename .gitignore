@@ -1,6 +1,6 @@
 .DS_Store
 .superpowers/
 # Phase 2 input assets (large KML/zip, ATAK APKs) — not tracked yet.
-# Tracked: the maintainer's Obtainium app list, the default for `amrron android`.
+# Tracked: the maintainer's Obtainium app list, the default for `rngr android`.
 Android/*
 !Android/obtainium-presets.json

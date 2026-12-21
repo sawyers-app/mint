@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# amrron pat: gateway alias finder (connect_aliases) and the opt-in "open Pat to my network".
+# rngr pat: gateway alias finder (connect_aliases) and the opt-in "open Pat to my network".
 load '../helpers'
 bats_require_minimum_version 1.5.0
 
@@ -11,11 +11,11 @@ setup() {
   mkdir -p "$XDG_CONFIG_HOME/pat"
   printf '%s\n' '{"mycall":"KD7ABC","secure_login_password":"pw","locator":"EN34ab","http_addr":"localhost:8080",
     "connect_aliases":{"telnet":"telnet://{mycall}:CMSTelnet@cms.winlink.org:8772/wl2k"},
-    "ardop":{"addr":"localhost:8515","rig":"amrron-radio","ptt_ctrl":false},
+    "ardop":{"addr":"localhost:8515","rig":"rngr-radio","ptt_ctrl":false},
     "varahf":{"addr":"localhost:8300","rig":"","ptt_ctrl":false}}' > "$CFG"
   chmod 600 "$CFG"
-  mkdir -p "$XDG_CONFIG_HOME/amrron"
-  printf 'XX_CALL=KD7ABC\nXX_GRID=EN34ab\nXX_NAME_OP=Pat\n' > "$XDG_CONFIG_HOME/amrron/user.conf"
+  mkdir -p "$XDG_CONFIG_HOME/rngr"
+  printf 'XX_CALL=KD7ABC\nXX_GRID=EN34ab\nXX_NAME_OP=Pat\n' > "$XDG_CONFIG_HOME/rngr/user.conf"
   mkdir -p "$HOME/Documents/ardop-list"
   cp "$REPO_ROOT/tests/fixtures/pat-rmslist-40m.txt" "$HOME/Documents/ardop-list/40mardoplist.txt"
   export XX_UNIT_DIR="$HOME/.config/systemd/user"
@@ -85,7 +85,7 @@ aliases() { jq -r '.connect_aliases | to_entries[] | "\(.key)=\(.value)"' "$CFG"
   rm "$HOME/Documents/ardop-list/40mardoplist.txt"
   run "$D" pat aliases --modem ardop --band 40m --grid EN
   [ "$status" -eq 1 ]
-  [[ "$output" == *"amrron setup --only findardop"* ]]
+  [[ "$output" == *"rngr setup --only findardop"* ]]
 }
 @test "pat aliases: no list yet: offers to download it with getvaralist, then uses it" {
   mkdir -p "$BATS_TEST_TMPDIR/bin"
@@ -123,18 +123,18 @@ EOF
   [[ "$output" == *"7.110.50"* ]]
   [[ "$output" == *telnet* ]]
 }
-@test "pat aliases: no Pat settings yet points at amrron user" {
+@test "pat aliases: no Pat settings yet points at rngr user" {
   rm "$CFG"
   run "$D" pat aliases --modem ardop --band 40m --grid EN
   [ "$status" -eq 1 ]
-  [[ "$output" == *"amrron user"* ]]
+  [[ "$output" == *"rngr user"* ]]
 }
 @test "pat aliases: a running Pat service is restarted to load them" {
-  mkdir -p "$XX_UNIT_DIR"; : > "$XX_UNIT_DIR/amrron-pat.service"
+  mkdir -p "$XX_UNIT_DIR"; : > "$XX_UNIT_DIR/rngr-pat.service"
   export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"
   run "$D" pat aliases --modem ardop --band 40m --grid EN <<< $'1\n'
   [ "$status" -eq 0 ]
-  grep -qx 'systemctl --user try-restart amrron-pat.service' "$STUB_LOG"
+  grep -qx 'systemctl --user try-restart rngr-pat.service' "$STUB_LOG"
 }
 
 # ---- lan ----
@@ -159,7 +159,7 @@ EOF
   for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do
     grep -qx "ufw allow from $net to any port 8080 proto tcp" "$STUB_LOG"
   done
-  [ "$(grep -c 'ufw allow from .* port 8080 proto tcp' "$XDG_STATE_HOME/amrron/journal.tsv")" = 3 ]
+  [ "$(grep -c 'ufw allow from .* port 8080 proto tcp' "$XDG_STATE_HOME/rngr/journal.tsv")" = 3 ]
   [[ "$output" == *":8080"* ]]
   run "$D" pat lan status
   [[ "$output" == *"open to your local network"* ]]
@@ -170,7 +170,7 @@ EOF
   for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do
     grep -qx "ufw delete allow from $net to any port 8080 proto tcp" "$STUB_LOG"
   done
-  run grep -c 'port 8080' "$XDG_STATE_HOME/amrron/journal.tsv"
+  run grep -c 'port 8080' "$XDG_STATE_HOME/rngr/journal.tsv"
   [ "$output" = 0 ]
 }
 @test "pat lan on: keeps a custom port" {
@@ -195,7 +195,7 @@ EOF
   XX_YES=1 run "$D" pat lan on
   [ "$status" -eq 1 ]
   [ "$(jq -r .http_addr "$CFG")" = localhost:8080 ]
-  [[ "$output" == *"Fix:"*"amrron harden"* ]]
+  [[ "$output" == *"Fix:"*"rngr harden"* ]]
   run grep -q '^ufw allow' "$STUB_LOG"
   [ "$status" -ne 0 ]
 }
@@ -204,10 +204,10 @@ EOF
   XX_YES=1 run "$D" pat lan on
   [ "$status" -eq 1 ]
   [ "$(jq -r .http_addr "$CFG")" = localhost:8080 ]
-  [[ "$output" == *"Fix:"*"amrron harden"*"firewall"* ]]
+  [[ "$output" == *"Fix:"*"rngr harden"*"firewall"* ]]
   run grep -q '^ufw allow' "$STUB_LOG"
   [ "$status" -ne 0 ]
-  [ ! -e "$XDG_STATE_HOME/amrron/journal.tsv" ] || ! grep -q 'port 8080' "$XDG_STATE_HOME/amrron/journal.tsv"
+  [ ! -e "$XDG_STATE_HOME/rngr/journal.tsv" ] || ! grep -q 'port 8080' "$XDG_STATE_HOME/rngr/journal.tsv"
 }
 @test "pat lan status: open but the firewall is off warns with the fix" {
   jq '.http_addr = "0.0.0.0:8080"' "$CFG" > "$CFG.t" && mv "$CFG.t" "$CFG"
@@ -215,7 +215,7 @@ EOF
   run "$D" pat lan status
   [ "$status" -eq 0 ]
   [[ "$output" == *"firewall is off"* ]]
-  [[ "$output" == *"$XX_PREFIX pat lan off"* || "$output" == *"amrron pat lan off"* ]]
+  [[ "$output" == *"$XX_PREFIX pat lan off"* || "$output" == *"rngr pat lan off"* ]]
 }
 @test "pat lan: harden undo also removes the Pat rules" {
   XX_YES=1 "$D" pat lan on
@@ -245,9 +245,9 @@ EOF
 }
 @test "pat lan off drops the journaled address row too" {
   XX_YES=1 "$D" pat lan on
-  grep -q 'http_addr' "$XDG_STATE_HOME/amrron/journal.tsv"
+  grep -q 'http_addr' "$XDG_STATE_HOME/rngr/journal.tsv"
   "$D" pat lan off
-  run grep -q 'http_addr' "$XDG_STATE_HOME/amrron/journal.tsv"
+  run grep -q 'http_addr' "$XDG_STATE_HOME/rngr/journal.tsv"
   [ "$status" -ne 0 ]
   [ "$(jq -r .http_addr "$CFG")" = localhost:8080 ]
 }
@@ -282,11 +282,11 @@ EOF
 }
 
 @test "nocall: aliases warns that Pat must not connect until there is a callsign" {
-  printf 'XX_CALL=NOCALL\nXX_GRID=\nXX_NAME_OP=Pat\n' > "$XDG_CONFIG_HOME/amrron/user.conf"
+  printf 'XX_CALL=NOCALL\nXX_GRID=\nXX_NAME_OP=Pat\n' > "$XDG_CONFIG_HOME/rngr/user.conf"
   run "$D" pat aliases --modem ardop --band 40m --grid en <<< $'1\n'
   [ "$status" -eq 0 ]
   [[ "$output" == *"No callsign set"* ]]
-  printf 'XX_CALL=KD7ABC\nXX_GRID=EN34ab\n' > "$XDG_CONFIG_HOME/amrron/user.conf"
+  printf 'XX_CALL=KD7ABC\nXX_GRID=EN34ab\n' > "$XDG_CONFIG_HOME/rngr/user.conf"
   run "$D" pat aliases --modem ardop --band 40m --grid en <<< $'1\n'
   [ "$status" -eq 0 ]
   [[ "$output" != *"No callsign set"* ]]

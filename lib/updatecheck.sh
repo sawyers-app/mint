@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# The weekly update notice. A systemd --user timer (amrron-update-check.timer, weekly)
+# The weekly update notice. A systemd --user timer (rngr-update-check.timer, weekly)
 # runs '<prefix> update --check --notify-only': it downloads only the list of versions,
 # over https, exactly as 'update --check' does, and writes or clears
 # $XX_STATE_DIR/update-available (one line: the newer release). Nothing is checked out,
@@ -9,8 +9,8 @@
 # $XX_CONFIG_DIR/update.conf (default on). Switching on is journaled (scope "update").
 # Requires lib/core.sh, lib/journal.sh, lib/template.sh and lib/identity.sh (_kv_get).
 
-_UC_TIMER=amrron-update-check.timer
-_UC_UNITS=(amrron-update-check.service amrron-update-check.timer)
+_UC_TIMER=rngr-update-check.timer
+_UC_UNITS=(rngr-update-check.service rngr-update-check.timer)
 _UC_TAG_RE='^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$'  # as cmd/update.sh
 
 uc_file() { printf '%s/update-available\n' "$XX_STATE_DIR"; }

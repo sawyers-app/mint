@@ -1,5 +1,5 @@
 # Adapted from OpenTAK Server's installer (github.com/brian7704/OpenTAKServer-Installer,
-# GPL-3.0, commit 0381aac). Written by amrron setup --only opentakserver. Runs as you
+# GPL-3.0, commit 0381aac). Written by rngr setup --only opentakserver. Runs as you
 # ({{USER}}), never as root. Removing OpenTAK Server switches it off and deletes this file.
 [Unit]
 Description=MediaMTX video server for OpenTAK Server

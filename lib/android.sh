@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # the AND_* settings and results here are read by cmd/android.sh
-# Android helpers for `amrron android`: one phone over ADB, its package lists, the
+# Android helpers for `rngr android`: one phone over ADB, its package lists, the
 # debloat plan and its undo. Sourced by cmd/android.sh (after core, ui, download).
 #
 # Per-phone files live in $XX_STATE_DIR/android/<sha256 of serial>/ (AND_DIR):
@@ -641,13 +641,13 @@ and_apply_plan() {
     for i in "${!batch[@]}"; do
       p="${batch[$i]}"
       printf '%s\t%s\t0\t%s\tdisable\n' "$p" "${reasons[$i]}" "$(date +%s)" >> "$inflight" || return 1
-      cmd+="${cmd:+; }echo amrron-pkg:$p; pm disable-user --user 0 $p"
+      cmd+="${cmd:+; }echo rngr-pkg:$p; pm disable-user --user 0 $p"
     done
     out="$(and_sh "$cmd")" || shrc=$?
     cur=""
     while IFS= read -r line; do
       case "$line" in
-        amrron-pkg:*) cur="${line#amrron-pkg:}" ;;
+        rngr-pkg:*) cur="${line#rngr-pkg:}" ;;
         *) [ -z "$cur" ] || [ -z "$line" ] || said[$cur]="$line" ;;
       esac
     done <<< "$out"

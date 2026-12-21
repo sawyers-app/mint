@@ -1,4 +1,4 @@
-# ATAK plugins `amrron android --step atak` installs. Tab-separated:
+# ATAK plugins `rngr android --step atak` installs. Tab-separated:
 # name	file in "ATAK Plugins"	release asset URL (used when the file is missing)	sha256	package	ATAK version it is built for (plugin-api com.atakmap.app@5.6.0.CIV)
 # All are signed with TAK's shared plugin key (AND_PLUGIN_CERT in lib/android.sh). Checked 2026-12-18.
 # TFR, Illum, Blast and HAZ declare no license: they are downloaded from their releases, never re-hosted.

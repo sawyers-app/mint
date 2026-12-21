@@ -1,6 +1,6 @@
 # Adapted from OpenTAK Server's installer (github.com/brian7704/OpenTAKServer-Installer,
-# GPL-3.0, commit 0381aac). Written by amrron setup --only opentakserver; {{HOME}} is your
-# home folder. Installed only by `amrron opentak plain on`; `amrron opentak plain off` or
+# GPL-3.0, commit 0381aac). Written by rngr setup --only opentakserver; {{HOME}} is your
+# home folder. Installed only by `rngr opentak plain on`; `rngr opentak plain off` or
 # removing OpenTAK Server takes it away again. Their own warning follows:
 # This enables insecure, unencrypted HTTP requests to ports 80 and 8080 For enhanced security,
 # this configuration should not be enabled. Due to the way ATAK and WinTAK work, enabling this configuration allows

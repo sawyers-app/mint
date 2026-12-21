@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # summary: Make a one-time pad or random encryption keys (no sudo needed)
-# Sourced by bin/dispatch (amrron keygen); defines cmd_main.
+# Sourced by bin/dispatch (rngr keygen); defines cmd_main.
 #
 # Idea and pad layout from AmRRON's Files/OTP/otp.sh, Files/aes256_key.sh and
 # Files/arc4_keys.sh (https://gitlab.com/amrron/setup-scripts, GPL-3.0); rewritten here.

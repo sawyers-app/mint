@@ -89,14 +89,14 @@ id_is_nocall() {
 
 # id_nocall_note: the one listen-only note shown while there is no callsign.
 id_nocall_note() {
-  ui_note "No callsign set: the radio apps are set up to listen only. Don't transmit until you have a license and have run: ${XX_PREFIX:-amrron} user --edit"
+  ui_note "No callsign set: the radio apps are set up to listen only. Don't transmit until you have a license and have run: ${XX_PREFIX:-rngr} user --edit"
 }
 
 # id_nogrid_note: without a grid, ARIM, gARIM and vARIM still send one. ARIM 2.12
 # (src/ini.c, ini.h DEFAULT_TNC_GRIDSQ) uses "DM65" when arim.ini has no valid gridsq and
 # hands it to the TNC (ardop_cmds.c: GRIDSQUARE) and to its beacon.
 id_nogrid_note() {
-  ui_note "No grid square set: ARIM, gARIM and vARIM send a made-up grid (DM65) when they transmit. Set yours first with: ${XX_PREFIX:-amrron} grid <your grid>"
+  ui_note "No grid square set: ARIM, gARIM and vARIM send a made-up grid (DM65) when they transmit. Set yours first with: ${XX_PREFIX:-rngr} grid <your grid>"
 }
 
 # id_notes <call> <grid>: the listen-only note without a callsign, the grid note without a grid.
@@ -111,7 +111,7 @@ id_winlink_hint() {
   id_is_nocall "${1:-}" || return 0
   ! id_is_nocall "${2:-}" || return 0
   if secret_get winlink >/dev/null 2>&1; then return 0; fi
-  ui_note "Have a Winlink account? Add its password so Pat can use it: ${XX_PREFIX:-amrron} user --set-winlink-password"
+  ui_note "Have a Winlink account? Add its password so Pat can use it: ${XX_PREFIX:-rngr} user --set-winlink-password"
 }
 
 # id_valid_name <s>: print the trimmed name and return 0 (1-64 chars, no control
@@ -228,7 +228,7 @@ id_prompt() {
   local call grid name
   _id_ask "Callsign (leave blank if you don't have one yet)" Callsign id_norm_call \
     "KD7ABC, or leave it blank" "${XX_CALL:-}" call || return 1
-  _id_ask "Grid square (leave blank if you don't know it, or type none to clear it; add it later with: ${XX_PREFIX:-amrron} grid)" "Grid square" id_norm_grid \
+  _id_ask "Grid square (leave blank if you don't know it, or type none to clear it; add it later with: ${XX_PREFIX:-rngr} grid)" "Grid square" id_norm_grid \
     "CN87 or CN87up, or leave it blank" "${XX_GRID:-}" grid || return 1
   _id_ask "Name" Name id_valid_name "Pat Smith" "${XX_NAME_OP:-}" name || return 1
   XX_CALL="$call"; XX_GRID="$grid"; XX_NAME_OP="$name"

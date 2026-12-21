@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # summary: Put MeshCore firmware on a LoRa board (Companion or Repeater), online or offline
 #
-# amrron meshcore: flash MeshCore (https://meshcore.io) onto any board MeshCore publishes
+# rngr meshcore: flash MeshCore (https://meshcore.io) onto any board MeshCore publishes
 # firmware for, as a Companion (Bluetooth or USB) or a Repeater. Room servers are not offered.
 # Sourced by bin/dispatch. The firmware list is config/meshcore/firmware.tsv (pinned by sha256,
 # downloaded only from MeshCore's GitHub releases); the work is in lib/meshcore.sh.

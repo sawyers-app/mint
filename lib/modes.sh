@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # Radio modes: which background services (systemd --user units) and GUI apps each
-# mode needs, plus the Maidenhead grid helpers used by `amrron grid`.
+# mode needs, plus the Maidenhead grid helpers used by `rngr grid`.
 #
-# Units are rendered from config/templates/systemd/amrron-<name>.service.tmpl into
+# Units are rendered from config/templates/systemd/rngr-<name>.service.tmpl into
 # ~/.config/systemd/user (user scope: no sudo) and removed again when the mode stops.
 # Only one mode is active at a time; the name is kept in $XX_STATE_DIR/mode.
 # Tri-Mode (trimode) is one mode that runs ARDOP, fldigi and JS8Call together: all three
@@ -93,7 +93,7 @@ mode_units_for() {
 # _mode_vara_launcher <vara-hf|vara-fm>: the launcher script 'vara' installs.
 _mode_vara_launcher() { printf '%s/bin/%s-%s\n' "$XX_DATA_DIR" "$XX_PREFIX" "$1"; }
 
-_mode_unit_name() { printf 'amrron-%s.service\n' "$1"; }
+_mode_unit_name() { printf 'rngr-%s.service\n' "$1"; }
 
 # _mode_safe <value>: rc 0 if the value is safe to put in a unit's ExecStart line.
 _mode_safe() { [[ "${1:-}" =~ ^[A-Za-z0-9._:,=/+-]+$ ]]; }
@@ -150,7 +150,7 @@ _mode_rigctld_args() {
 }
 
 # The pseudo serial port the ardop-cat unit makes (%t = $XDG_RUNTIME_DIR, expanded by systemd).
-_MODE_ARDOP_PTY='%t/amrron-ardop-cat'
+_MODE_ARDOP_PTY='%t/rngr-ardop-cat'
 # ardopcf's CAT key strings, in hex: rigctld's "T 1\n" (transmit) and "T 0\n" (receive).
 # Adapted from AmRRON's AmRRON-TriMode-Setup.sh (GPL-3.0, gitlab.com/amrron/setup-scripts).
 _MODE_ARDOP_KEY='5420310A'
@@ -184,7 +184,7 @@ _mode_ardop_url() {
   printf 'http://localhost:%s\n' "$(_mode_ardop_gui_port "$port")"
 }
 
-# The user asked for ARDOP's web screen (`amrron mode gui`); `mode gui off` removes it.
+# The user asked for ARDOP's web screen (`rngr mode gui`); `mode gui off` removes it.
 _mode_gui_file() { printf '%s/ardop-gui\n' "$XX_STATE_DIR"; }
 
 # _mode_gui_allowed: rc 0 when the web screen may run: ufw is on, refuses incoming
@@ -196,7 +196,7 @@ _mode_gui_allowed() {
   harden_fw_ports_closed "$(_mode_ardop_gui_port "$port")" "$port" "$((port + 1))"
 }
 
-# _mode_gui_allowed_nosudo: rc 0 when the firewall still looks as it did when amrron checked it
+# _mode_gui_allowed_nosudo: rc 0 when the firewall still looks as it did when rngr checked it
 # for the web screen (the start script's test, readable without root).
 _mode_gui_allowed_nosudo() {
   local run stamp
@@ -221,10 +221,10 @@ _mode_gui_refusal() {
 
 # mode_gui_check: rc 0 (quiet) unless the running ARDOP unit has its web screen on and the
 # firewall no longer allows it; then print the warning with the fix and return 1. Used by
-# `mode status` (and `amrron doctor`). The unit's start script drops -G at its next start anyway.
-# --no-sudo (`amrron doctor`, which never runs sudo): judge by the same world-readable signs the
+# `mode status` (and `rngr doctor`). The unit's start script drops -G at its next start anyway.
+# --no-sudo (`rngr doctor`, which never runs sudo): judge by the same world-readable signs the
 # unit's start script checks (ufw on, incoming refused by default, ufw.service running, rule
-# files unchanged since amrron last checked); a changed rule file counts as a problem.
+# files unchanged since rngr last checked); a changed rule file counts as a problem.
 # shellcheck disable=SC2120  # the optional --no-sudo comes from cmd/doctor.sh
 mode_gui_check() {
   grep -q -- ' -G ' "$(user_unit_dir)/$(_mode_unit_name ardop)" 2>/dev/null || return 0
@@ -278,7 +278,7 @@ _mode_ardop_args() {
       return 1
     fi
   done
-  # -G first (amrron-ardop-run finds it anywhere, this is belt and braces).
+  # -G first (rngr-ardop-run finds it anywhere, this is belt and braces).
   if [ "${_MODE_ARDOP_GUI:-0}" = 1 ]; then out="-G $(_mode_ardop_gui_port "$port") "; fi
   if [ "$keyed" = 1 ]; then out+="-c $_MODE_ARDOP_PTY:38400 -k $_MODE_ARDOP_KEY -u $_MODE_ARDOP_UNKEY "; fi
   printf '%s\n' "$out-l $XX_LOG_DIR $port $cap $play"
@@ -300,7 +300,7 @@ _mode_ardop_pulse() {
 }
 
 # _mode_ardop_run: the script the ardop unit runs (it starts ardopcf; see _mode_write_ardop_run).
-_mode_ardop_run() { printf '%s/bin/amrron-ardop-run\n' "$XX_DATA_DIR"; }
+_mode_ardop_run() { printf '%s/bin/rngr-ardop-run\n' "$XX_DATA_DIR"; }
 
 # _mode_ufw_paths: ufw's world-readable settings and its rule files (the rule files themselves
 # are root-only, but their change times can be read by anyone).
@@ -317,7 +317,7 @@ _mode_ufw_stamp() {
 
 # _mode_write_ardop_run: write the start script for ardopcf. It drops -G (the web screen, which
 # ardopcf shares with every network) at every start or restart unless the firewall still looks
-# as it did when amrron checked it with `ufw status`: ufw switched on (ufw.conf), incoming refused
+# as it did when rngr checked it with `ufw status`: ufw switched on (ufw.conf), incoming refused
 # by default (/etc/default/ufw), ufw.service running, and the rule files not changed since. A user
 # service cannot run `ufw status` (root only), so a changed rule file always means "re-check".
 _mode_write_ardop_run() {
@@ -330,7 +330,7 @@ _mode_write_ardop_run() {
   for v in "$f" "$XX_UFW_CONF_PATH" "$XX_UFW_DEFAULTS_PATH" "$XX_UFW_RULES_PATH" "$XX_RIGCTL_BIN"; do
     _mode_safe "$v" || { log_error "Path '$v' has characters that cannot go in a service file."; return 1; }
   done
-  template_render "$(_tpl_dir)/amrron-ardop-run.sh.tmpl" "$f"
+  template_render "$(_tpl_dir)/rngr-ardop-run.sh.tmpl" "$f"
 }
 
 # _mode_validate <mode> <units…>: in a subshell, check the radio settings every unit will use
@@ -547,7 +547,7 @@ _mode_fldigi_tri_on() {
 }
 
 # mode_fldigi_reapply: while Tri-Mode has fldigi on the shared sound (its flag file exists),
-# put AUDIOIO 2 back after the app templates were rendered again (`amrron radio`/`user`
+# put AUDIOIO 2 back after the app templates were rendered again (`rngr radio`/`user`
 # re-merge AUDIOIO 1 from fldigi_def.xml.tmpl). rc 0 when there is nothing to do.
 mode_fldigi_reapply() {
   [ -e "$(_mode_fldigi_flag)" ] || return 0

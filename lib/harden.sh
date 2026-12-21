@@ -104,7 +104,7 @@ _harden_ufw() {
     _harden_ufw_rule limit "$sshport/tcp" || return 1
   fi
   # Pat's web page (8080) listens on loopback only, so it needs no rule at all (unless the
-  # user opens it with `amrron pat lan on`, which adds its own local-network rules below).
+  # user opens it with `rngr pat lan on`, which adds its own local-network rules below).
   if [ "$active" = 0 ]; then
     journal_cmd harden "sudo ufw --force enable" "sudo ufw disable" || return 1
   fi
@@ -177,7 +177,7 @@ harden_fw_ports_closed() {
     END { exit open ? 1 : 0 }'
 }
 
-# ---- Pat on the local network (amrron pat lan) -------------------------------
+# ---- Pat on the local network (rngr pat lan) -------------------------------
 
 # Private IPv4 ranges: Pat's web page listens on 0.0.0.0 (IPv4) when opened to the network.
 _HARDEN_LAN_NETS="192.168.0.0/16 10.0.0.0/8 172.16.0.0/12"
@@ -217,7 +217,7 @@ _harden_pat_addr_undo() {
   printf -v f '%q' "$1"
   printf -v q '%q' "localhost:$2"
   # shellcheck disable=SC2016  # $f and $a belong to the undo command, expanded when it runs
-  printf 'f=%s; if [ -f "$f" ]; then jq --arg a %s %s "$f" > "$f.amrron-tmp" && chmod 600 "$f.amrron-tmp" && mv -f "$f.amrron-tmp" "$f" || exit 1; systemctl --user try-restart amrron-pat.service 2>/dev/null; fi; :\n' \
+  printf 'f=%s; if [ -f "$f" ]; then jq --arg a %s %s "$f" > "$f.rngr-tmp" && chmod 600 "$f.rngr-tmp" && mv -f "$f.rngr-tmp" "$f" || exit 1; systemctl --user try-restart rngr-pat.service 2>/dev/null; fi; :\n' \
     "$f" "$q" "'.http_addr = \$a'"
 }
 

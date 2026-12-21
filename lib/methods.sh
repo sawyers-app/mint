@@ -1010,7 +1010,7 @@ _m_bm_fields() {
 
 # --- Firefox policy (bookmarks on the toolbar) -----------------------------
 # Firefox on Linux reads /etc/firefox/policies/policies.json (XX_FIREFOX_POLICY overrides,
-# for tests). Our bookmarks are the "Bookmarks" entries whose Folder is "AmRRON"; every
+# for tests). Our bookmarks are the "Bookmarks" entries whose Folder is "Ranger"; every
 # other policy and bookmark in the file is kept. Changes go through the journal (scope
 # install), so undo restores the previous file exactly, or removes it if there was none.
 
@@ -1028,7 +1028,7 @@ _m_ffpol_ok() {
 _m_ffpol_has() {
   local f
   f="$(_m_ffpol_file)"
-  [ -f "$f" ] && jq -e --arg u "$1" 'any((.policies.Bookmarks // [])[]?; .Folder == "AmRRON" and .URL == $u)' "$f" >/dev/null 2>&1
+  [ -f "$f" ] && jq -e --arg u "$1" 'any((.policies.Bookmarks // [])[]?; .Folder == "Ranger" and .URL == $u)' "$f" >/dev/null 2>&1
 }
 
 # _m_ffpol_sync <add|del> <url> [name]: merge our entry into (or out of) the policy file.
@@ -1055,13 +1055,13 @@ _m_ffpol_sync() {
   if [ "$op" = add ]; then
     new="$(printf '%s' "$cur" | jq --arg u "$url" --arg n "$name" '
       .policies.Bookmarks = ((.policies.Bookmarks // []) as $b
-        | if any($b[]; .Folder == "AmRRON" and .URL == $u) then $b
-          else $b + [{Title: $n, URL: $u, Placement: "toolbar", Folder: "AmRRON"}] end)')" \
+        | if any($b[]; .Folder == "Ranger" and .URL == $u) then $b
+          else $b + [{Title: $n, URL: $u, Placement: "toolbar", Folder: "Ranger"}] end)')" \
       || { log_warn "Could not update the Firefox bookmark list. Bookmarks stay in bookmarks.html."; return 0; }
   else
     new="$(printf '%s' "$cur" | jq --arg u "$url" '
       if (.policies.Bookmarks // null) == null then .
-      else .policies.Bookmarks |= map(select((.Folder == "AmRRON" and .URL == $u) | not))
+      else .policies.Bookmarks |= map(select((.Folder == "Ranger" and .URL == $u) | not))
         | if (.policies.Bookmarks | length) == 0 then del(.policies.Bookmarks) else . end end')" \
       || { log_warn "Could not update the Firefox bookmark list. Remove the bookmark by hand."; return 0; }
   fi
@@ -1073,7 +1073,7 @@ _m_ffpol_sync() {
     # We made this file and nothing else is in it now: put things back as they were.
     backup="$(journal_list install | awk -F'\t' -v d="$f" '$3 == "file" && $4 == d && !f { print $5; f = 1 }')" || backup=""
     if [ "$backup" = "-" ]; then
-      journal_file_uninstall install "$f" || log_warn "Could not remove $f. Delete it by hand if Firefox still shows the AmRRON folder."
+      journal_file_uninstall install "$f" || log_warn "Could not remove $f. Delete it by hand if Firefox still shows the Ranger folder."
       return 0
     fi
   fi
@@ -1113,7 +1113,7 @@ _m_bm_add() {
   note="$XX_STATE_DIR/bookmarks-note"
   if [ ! -f "$note" ]; then
     if [ "$_M_FFPOL_OK" = 1 ]; then
-      ui_note "Your bookmarks are in Firefox's toolbar, in the \"AmRRON\" folder. If Firefox is open, restart it to see them. A copy for other browsers is in $f."
+      ui_note "Your bookmarks are in Firefox's toolbar, in the \"Ranger\" folder. If Firefox is open, restart it to see them. A copy for other browsers is in $f."
     else
       ui_note "Bookmarks saved to $f. Firefox could not be set up automatically; import that file from Firefox's Bookmarks > Manage Bookmarks > Import and Backup."
     fi

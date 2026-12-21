@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# amrron meshcore: flash MeshCore firmware (lib/meshcore.sh, cmd/meshcore.sh, dev/bump-meshcore).
+# rngr meshcore: flash MeshCore firmware (lib/meshcore.sh, cmd/meshcore.sh, dev/bump-meshcore).
 # No real device is touched: esptool, st-flash and sync are stubs, serial ports are plain files
 # in a temp folder, the "UF2 drive" is a temp folder, and downloads come from a fake web
 # (tests/fixtures/fake-web-curl) that answers from $FAKE_WEB.
@@ -124,7 +124,7 @@ wait_log() {
   local i c
   for i in $(seq 400); do
     # Only the timestamped logs: latest.log is a link to the same file.
-    c="$(cat "$XDG_STATE_HOME"/amrron/logs/[0-9]*.log 2>/dev/null | grep -c 'Waiting for a new bootloader drive')" || c=0
+    c="$(cat "$XDG_STATE_HOME"/rngr/logs/[0-9]*.log 2>/dev/null | grep -c 'Waiting for a new bootloader drive')" || c=0
     [ "$c" -ge "$1" ] && return 0
     sleep 0.05
   done
@@ -149,8 +149,8 @@ rak_drive() {
 }
 
 logline() { grep -nF -m1 -- "$1" "$STUB_LOG" | cut -d: -f1 || true; }
-runlog() { cat "$XDG_STATE_HOME"/amrron/logs/[0-9]*.log; }
-cache() { printf '%s/amrron/meshcore/%s\n' "$XDG_STATE_HOME" "$1"; }
+runlog() { cat "$XDG_STATE_HOME"/rngr/logs/[0-9]*.log; }
+cache() { printf '%s/rngr/meshcore/%s\n' "$XDG_STATE_HOME" "$1"; }
 
 # --- manifest ---------------------------------------------------------------------------
 
@@ -272,7 +272,7 @@ cache() { printf '%s/amrron/meshcore/%s\n' "$XDG_STATE_HOME" "$1"; }
   run mc flash --board "Test S3" --role companion-ble --port "$LORA"
   [ "$status" -ne 0 ]
   run -1 grep -q 'write_flash' "$STUB_LOG"
-  [ -z "$(find "$XDG_STATE_HOME/amrron/meshcore" "$XDG_CACHE_HOME/amrron/downloads" -type f -name 'Test_S3*' 2>/dev/null)" ]
+  [ -z "$(find "$XDG_STATE_HOME/rngr/meshcore" "$XDG_CACHE_HOME/rngr/downloads" -type f -name 'Test_S3*' 2>/dev/null)" ]
 }
 
 @test "checksum: a saved copy that was changed is deleted and never written" {
@@ -320,7 +320,7 @@ cache() { printf '%s/amrron/meshcore/%s\n' "$XDG_STATE_HOME" "$1"; }
   run mc flash --board "Test S3" --role companion-ble --port "$LORA"
   [ "$status" -ne 0 ]
   assert_output --partial "dialout"
-  assert_output --partial "amrron radio"
+  assert_output --partial "rngr radio"
   run -1 grep -q '^esptool' "$STUB_LOG"
 }
 
@@ -461,7 +461,7 @@ cache() { printf '%s/amrron/meshcore/%s\n' "$XDG_STATE_HOME" "$1"; }
   [ "$status" -eq 0 ]
   [ -f "$(cache 9.9.9)/Test_Wio_E5_repeater-v9.9.9-abc1234.hex" ]
   [ -f "$(cache nRF52-Flash-Format-v1.1)/FLASH_ERASE_nrf52_softdevice_v6.uf2" ]
-  [ -z "$(find "$XDG_STATE_HOME/amrron/meshcore" -name '*room*')" ]
+  [ -z "$(find "$XDG_STATE_HOME/rngr/meshcore" -name '*room*')" ]
   rm -f "$FAKE_WEB"/*
   run mc flash --board "Test S3" --role repeater --port "$LORA"
   [ "$status" -eq 0 ]
@@ -786,14 +786,14 @@ bump_fixture() {
   run mc --help
   assert_output --partial "or the one on its screen"
   refute_output --partial '$HOME'
-  assert_output --partial "$XDG_STATE_HOME/amrron/meshcore/"
+  assert_output --partial "$XDG_STATE_HOME/rngr/meshcore/"
 }
 
 @test "M-9 download --all: the count is of distinct files (shared erasers counted once)" {
   row "Test Card" erase nrf52 FLASH_ERASE_nrf52_softdevice_v6.uf2 v1.1 nRF52-Flash-Format >> "$XX_MC_MANIFEST"
   run mc download --all
   [ "$status" -eq 0 ]
-  n="$(find "$XDG_STATE_HOME/amrron/meshcore" -type f | wc -l)"
+  n="$(find "$XDG_STATE_HOME/rngr/meshcore" -type f | wc -l)"
   assert_output --partial "Saved $n file(s)"
 }
 
@@ -806,7 +806,7 @@ bump_fixture() {
     meshcore-tools::remove'
   [ "$status" -eq 0 ]
   assert_output --partial "apt remove meshcore-tools"
-  assert_output --partial "amrron/meshcore"
+  assert_output --partial "rngr/meshcore"
 }
 
 @test "M-12 ESP32: when the port's name changes after the erase, the new one is used" {
@@ -822,7 +822,7 @@ bump_fixture() {
   run mc flash --board "Test S3" --role companion-ble --port "$LORA"
   [ "$status" -ne 0 ]
   assert_output --partial "Log out and back in"
-  assert_output --partial "amrron meshcore flash"
+  assert_output --partial "rngr meshcore flash"
   run -1 grep -q '^esptool' "$STUB_LOG"
 }
 

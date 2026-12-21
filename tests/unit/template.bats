@@ -65,10 +65,10 @@ prep_all() {
   printf 'original\n' > "$BATS_TEST_TMPDIR/out"
   printf 'v={{XX_CALL}}\n' > "$BATS_TEST_TMPDIR/x.tmpl"
   template_render "$BATS_TEST_TMPDIR/x.tmpl" "$BATS_TEST_TMPDIR/out"
-  [ "$(cat "$BATS_TEST_TMPDIR/out.amrron-bak")" = original ]
+  [ "$(cat "$BATS_TEST_TMPDIR/out.rngr-bak")" = original ]
   export XX_CALL=W1AW
   template_render "$BATS_TEST_TMPDIR/x.tmpl" "$BATS_TEST_TMPDIR/out"
-  [ "$(cat "$BATS_TEST_TMPDIR/out.amrron-bak")" = original ]
+  [ "$(cat "$BATS_TEST_TMPDIR/out.rngr-bak")" = original ]
   [ "$(cat "$BATS_TEST_TMPDIR/out")" = 'v=W1AW' ]
 }
 
@@ -200,7 +200,7 @@ prep_all() {
   [ "$(jq -r '.hamlib_rigs.mine.address' "$f")" = x:1 ]
   [ "$(jq -r '.hamlib_rigs | keys | length' "$f")" = 2 ]
   [ "$(mode_of "$f")" = 600 ]
-  [ "$(mode_of "$f.amrron-bak")" = 600 ]
+  [ "$(mode_of "$f.rngr-bak")" = 600 ]
 }
 
 @test "pat: an empty password never wipes an existing one" {
@@ -225,11 +225,11 @@ prep_all() {
   export XX_PTT_METHOD=rts XX_PTT_DEV=/dev/radio-ptt
   template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
   f="$HOME/.config/pat/config.json"
-  [ "$(jq -r '.ardop.rig' "$f")" = amrron-radio ]
+  [ "$(jq -r '.ardop.rig' "$f")" = rngr-radio ]
   [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = false ]
-  [ "$(jq -r '.varahf.rig' "$f")" = amrron-radio ]
+  [ "$(jq -r '.varahf.rig' "$f")" = rngr-radio ]
   [ "$(jq -r '.varahf.ptt_ctrl' "$f")" = true ]
-  [ "$(jq -r '.varafm.rig' "$f")" = amrron-radio ]
+  [ "$(jq -r '.varafm.rig' "$f")" = rngr-radio ]
   [ "$(jq -r '.varafm.ptt_ctrl' "$f")" = true ]
 }
 
@@ -238,7 +238,7 @@ prep_all() {
   export XX_PTT_METHOD=vox
   template_render "$T/pat.json.tmpl" "$HOME/.config/pat/config.json"
   f="$HOME/.config/pat/config.json"
-  [ "$(jq '.hamlib_rigs | has("amrron-radio")' "$f")" = false ]
+  [ "$(jq '.hamlib_rigs | has("rngr-radio")' "$f")" = false ]
   [ "$(jq -r '.ardop.rig' "$f")" = "" ]
   [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = false ]
   [ "$(jq -r '.varahf.rig' "$f")" = "" ]
@@ -281,11 +281,11 @@ prep_all() {
   XX_WINLINK_PASS=pw1
   f="$HOME/.config/pat/config.json"
   mkdir -p "$HOME/.config/pat"
-  printf '{"ardop":{"rig":"amrron-radio","ptt_ctrl":true}}\n' > "$f"
+  printf '{"ardop":{"rig":"rngr-radio","ptt_ctrl":true}}\n' > "$f"
   export XX_PTT_METHOD=cat
   template_render "$T/pat.json.tmpl" "$f"
   [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = false ]
-  [ "$(jq -r '.ardop.rig' "$f")" = amrron-radio ]
+  [ "$(jq -r '.ardop.rig' "$f")" = rngr-radio ]
   [ "$(jq -r '.varahf.ptt_ctrl' "$f")" = true ]
 }
 
@@ -303,8 +303,8 @@ prep_all() {
   f="$HOME/.config/pat/config.json"
   [ "$(jq -r '.ardop.addr' "$f")" = localhost:8515 ]
   [ "$(jq -r '.ardop.ptt_ctrl' "$f")" = false ]
-  [ "$(jq -r '.ardop.rig' "$f")" = amrron-radio ]
-  [ "$(jq -r '.hamlib_rigs["amrron-radio"].address' "$f")" = localhost:4532 ]
+  [ "$(jq -r '.ardop.rig' "$f")" = rngr-radio ]
+  [ "$(jq -r '.hamlib_rigs["rngr-radio"].address' "$f")" = localhost:4532 ]
 }
 
 @test "pat: a new file gets Pat's defaults, web page on localhost, modem addresses (cat, rts, vox)" {
@@ -338,7 +338,7 @@ prep_all() {
   [ "$(jq -r .varahf.addr "$f")" = 192.168.1.5:8300 ]
   [ "$(jq -r .ardop.addr "$f")" = localhost:9515 ]
   [ "$(jq -r .varafm.addr "$f")" = localhost:8300 ]
-  [ "$(jq -r .varahf.rig "$f")" = amrron-radio ]
+  [ "$(jq -r .varahf.rig "$f")" = rngr-radio ]
   [ "$(jq -c .motd "$f")" = '["mine"]' ]
   # only the addresses are filled in an existing file, not every Pat default
   [ "$(jq 'has("telnet")' "$f")" = false ]
@@ -521,18 +521,18 @@ X
   cmp "$BATS_TEST_TMPDIR/once" "$f"
 }
 
-@test "direwolf: vox marker is #AMRRON-PTT, and it is recognised on re-render" {
+@test "direwolf: vox marker is #RNGR-PTT, and it is recognised on re-render" {
   mkdir -p "$HOME/.config/direwolf"
   f="$HOME/.config/direwolf/direwolf.conf"
-  printf 'MYCALL N0CALL\n#AMRRON-PTT not used with VOX keying\n' > "$f"
+  printf 'MYCALL N0CALL\n#RNGR-PTT not used with VOX keying\n' > "$f"
   template_render "$T/direwolf.conf.tmpl" "$f"
-  grep -qx '#AMRRON-PTT not used with VOX keying' "$f"
+  grep -qx '#RNGR-PTT not used with VOX keying' "$f"
   [ "$(grep -c 'PTT' "$f")" = 1 ]
   export XX_PTT_METHOD=cat
-  printf '#AMRRON-PTT not used with VOX keying\n' > "$f"
+  printf '#RNGR-PTT not used with VOX keying\n' > "$f"
   template_render "$T/direwolf.conf.tmpl" "$f"
   [ "$(grep -c '^PTT ' "$f")" = 1 ]
-  run -1 grep -q 'AMRRON-PTT' "$f"
+  run -1 grep -q 'RNGR-PTT' "$f"
 }
 
 # ---- template_render_all ----
@@ -621,7 +621,7 @@ X
   cp "$HOME/.config/WSJT-X.ini" "$BATS_TEST_TMPDIR/w1"
   template_render_all
   cmp "$BATS_TEST_TMPDIR/w1" "$HOME/.config/WSJT-X.ini"
-  [ ! -e "$HOME/.config/WSJT-X.ini.amrron-bak" ]
+  [ ! -e "$HOME/.config/WSJT-X.ini.rngr-bak" ]
 }
 
 @test "render_all: no identity yet means skip quietly, rc 0" {
@@ -630,7 +630,7 @@ X
   run template_render_all
   [ "$status" -eq 0 ]
   [ ! -e "$HOME/.config/pat/config.json" ]
-  grep -q 'amrron user' "$XX_LOG_FILE"
+  grep -q 'rngr user' "$XX_LOG_FILE"
 }
 
 @test "render: rts keying without a PTT device is refused with a fix" {
@@ -778,7 +778,7 @@ all_dests() { _tpl_derive >/dev/null 2>&1; _tpl_table | cut -d'|' -f3; }
   grep -qx 'AutoreplyOnAtStartup=true' "$HOME/.config/JS8Call.ini"
 }
 
-@test "nocall: amrron user --edit and amrron grid re-render the apps with the new values" {
+@test "nocall: rngr user --edit and rngr grid re-render the apps with the new values" {
   prep_nocall
   template_render_all
   run "$REPO_ROOT/bin/dispatch" user --edit <<< $'kd7abc\n\n\n'

@@ -178,7 +178,7 @@ findardop_fixture() {
 
 @test "27: findardop setup adds a nightly user timer that refreshes both gateway lists" {
   findardop::configure
-  local svc="$XX_UNIT_DIR/amrron-gatewaylist.service" tmr="$XX_UNIT_DIR/amrron-gatewaylist.timer"
+  local svc="$XX_UNIT_DIR/rngr-gatewaylist.service" tmr="$XX_UNIT_DIR/rngr-gatewaylist.timer"
   [ -f "$svc" ] && [ -f "$tmr" ]
   grep -qx "ExecStart=$XX_STOW_TARGET/bin/getardoplist" "$svc"
   grep -qx "ExecStart=$XX_STOW_TARGET/bin/getvaralist" "$svc"
@@ -187,15 +187,15 @@ findardop_fixture() {
   grep -qx 'Persistent=true' "$tmr"
   grep -qx 'WantedBy=timers.target' "$tmr"
   grep -q 'systemctl --user daemon-reload' "$STUB_LOG"
-  grep -q 'systemctl --user enable --now amrron-gatewaylist.timer' "$STUB_LOG"
+  grep -q 'systemctl --user enable --now rngr-gatewaylist.timer' "$STUB_LOG"
 }
 
 @test "27: without a desktop session the timer files are written and the note says how to start it" {
   unset XDG_RUNTIME_DIR
   findardop::configure
-  [ -f "$XX_UNIT_DIR/amrron-gatewaylist.timer" ]
+  [ -f "$XX_UNIT_DIR/rngr-gatewaylist.timer" ]
   run -1 grep -q 'enable --now' "$STUB_LOG"
-  notes | grep -q 'systemctl --user enable --now amrron-gatewaylist.timer'
+  notes | grep -q 'systemctl --user enable --now rngr-gatewaylist.timer'
 }
 
 @test "27: findardop remove stops and deletes the timer" {
@@ -203,9 +203,9 @@ findardop_fixture() {
   method_install findardop
   findardop::configure
   method_remove findardop
-  grep -q 'systemctl --user disable --now amrron-gatewaylist.timer' "$STUB_LOG"
-  [ ! -e "$XX_UNIT_DIR/amrron-gatewaylist.timer" ]
-  [ ! -e "$XX_UNIT_DIR/amrron-gatewaylist.service" ]
+  grep -q 'systemctl --user disable --now rngr-gatewaylist.timer' "$STUB_LOG"
+  [ ! -e "$XX_UNIT_DIR/rngr-gatewaylist.timer" ]
+  [ ! -e "$XX_UNIT_DIR/rngr-gatewaylist.service" ]
 }
 
 # --- Reticulum: AmRRONNet config and rnsd (item 5) --------------------------------------
@@ -252,7 +252,7 @@ _AMRRONNET_SECRET_SHAS="1fa3c9f51040469efa705aa6f6ab248ba4a3451e48a02651efae9a57
   grep -q '\[\[Emerald\]\]' "$c"
   [ "$(grep -c 'interface_enabled = false' "$c")" = 2 ]
   run -1 grep -q 'AmRRONNet' "$c"
-  notes | grep -q "amrron user --set-amrronnet"
+  notes | grep -q "rngr user --set-amrronnet"
 }
 
 @test "5: with the AmRRONNet secrets stored, the hub block uses them" {
@@ -284,19 +284,19 @@ _AMRRONNET_SECRET_SHAS="1fa3c9f51040469efa705aa6f6ab248ba4a3451e48a02651efae9a57
 
 @test "5: rnsd gets a user unit that is enabled and started" {
   reticulum::configure
-  local u="$XX_UNIT_DIR/amrron-rnsd.service"
+  local u="$XX_UNIT_DIR/rngr-rnsd.service"
   [ -f "$u" ]
   grep -qx "ExecStart=$HOME/.local/bin/rnsd --service" "$u"
   grep -qx 'WantedBy=default.target' "$u"
   grep -qx 'Restart=on-failure' "$u"
-  grep -q 'systemctl --user enable --now amrron-rnsd.service' "$STUB_LOG"
+  grep -q 'systemctl --user enable --now rngr-rnsd.service' "$STUB_LOG"
 }
 
 @test "5: an rnsd service set up by AmRRON's own script is left alone" {
   mkdir -p "$XX_UNIT_DIR"
   printf '[Service]\nExecStart=/x/rnsd\n' > "$XX_UNIT_DIR/rnsd.service"
   reticulum::configure
-  [ ! -e "$XX_UNIT_DIR/amrron-rnsd.service" ]
+  [ ! -e "$XX_UNIT_DIR/rngr-rnsd.service" ]
   notes | grep -q 'rnsd.service'
 }
 
@@ -304,12 +304,12 @@ _AMRRONNET_SECRET_SHAS="1fa3c9f51040469efa705aa6f6ab248ba4a3451e48a02651efae9a57
   reticulum::configure
   method_remove reticulum
   grep -q 'pipx uninstall rns' "$STUB_LOG"
-  grep -q 'systemctl --user disable --now amrron-rnsd.service' "$STUB_LOG"
-  [ ! -e "$XX_UNIT_DIR/amrron-rnsd.service" ]
+  grep -q 'systemctl --user disable --now rngr-rnsd.service' "$STUB_LOG"
+  [ ! -e "$XX_UNIT_DIR/rngr-rnsd.service" ]
   [ -f "$(rns_cfg)" ]
 }
 
-@test "R-1.1d: 'amrron user --set-amrronnet' stores both secrets (hidden) and rewrites the AmRRONNet block" {
+@test "R-1.1d: 'rngr user --set-amrronnet' stores both secrets (hidden) and rewrites the AmRRONNet block" {
   reticulum::configure
   printf 'Net One\nfirst-pass\n' | "$REPO_ROOT/bin/dispatch" user --set-amrronnet
   [ "$(secret_get amrronnet_name)" = "Net One" ]
@@ -396,7 +396,7 @@ commstatone_stubs() {
   grep -q 'DELETE FROM StatRep_Data;' "$STUB_LOG"
   grep -q 'DELETE FROM heard_Data;' "$STUB_LOG"
   grep -q 'DELETE FROM Settings_Data;' "$STUB_LOG"
-  grep -q "INSERT INTO marquees_Data (idnum,callsign,groupname,date,color,message) VALUES ('0000','AMRRON','AMRRON'," "$STUB_LOG"
+  grep -q "INSERT INTO marquees_Data (idnum,callsign,groupname,date,color,message) VALUES ('0000','RNGR','RNGR'," "$STUB_LOG"
 }
 
 @test "19: reinstalling CommStat One never touches your database" {
@@ -513,12 +513,12 @@ MK
   mkdir -p "$fb"
   printf '#!/bin/sh\n' > "$fb/rnsd"; chmod +x "$fb/rnsd"
   PATH="$fb:$PATH" reticulum::configure
-  grep -qx "ExecStart=$fb/rnsd --service" "$XX_UNIT_DIR/amrron-rnsd.service"
+  grep -qx "ExecStart=$fb/rnsd --service" "$XX_UNIT_DIR/rngr-rnsd.service"
 }
 
 @test "M3: with no rnsd found, the unit points at ~/.local/bin/rnsd and a note says so" {
   reticulum::configure
-  grep -qx "ExecStart=$HOME/.local/bin/rnsd --service" "$XX_UNIT_DIR/amrron-rnsd.service"
+  grep -qx "ExecStart=$HOME/.local/bin/rnsd --service" "$XX_UNIT_DIR/rngr-rnsd.service"
   notes | grep -q 'rnsd was not found'
 }
 
@@ -546,7 +546,7 @@ MK
   grep -q 'go.sum' "$REPO_ROOT/CONTRIBUTING.md"
 }
 
-@test "final C-M2: ardopcf adds an 'ARDOP screen' menu entry that runs 'amrron mode gui' in a terminal; remove takes it away" {
+@test "final C-M2: ardopcf adds an 'ARDOP screen' menu entry that runs 'rngr mode gui' in a terminal; remove takes it away" {
   CAT_DATA["ardopcf|url"]="https://example.test/ardopcf-fixture"
   patch_fixture ardopcf ardopcf-fixture
   method_install ardopcf

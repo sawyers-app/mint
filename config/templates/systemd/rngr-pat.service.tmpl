@@ -1,0 +1,14 @@
+{{! Pat Winlink client: web interface on http://localhost:8080. Config is ~/.config/pat/config.json (rngr user). }}
+[Unit]
+Description=rngr: Pat Winlink client
+After=rngr-rigctld.service rngr-ardop.service rngr-vara-hf.service rngr-vara-fm.service
+{{?XX_T_USE_RIGCTLD}}Requires=rngr-rigctld.service
+{{?XX_T_USE_RIGCTLD}}PartOf=rngr-rigctld.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env pat http
+Restart=on-failure
+RestartSec=5

@@ -162,7 +162,7 @@ EOF
   [ "$status" -ne 0 ]
   [ "$(cat "$XX_FAIL_FILE")" = dependency ]
   [[ "$output" == *"Close PGPony"* ]]
-  [[ "$output" == *"amrron setup --only amrron-keys"* ]]
+  [[ "$output" == *"rngr setup --only amrron-keys"* ]]
 }
 
 @test "keys: removing explains that PGPony keeps its copy (PGPony has no delete command)" {

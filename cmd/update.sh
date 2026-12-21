@@ -108,7 +108,7 @@ _update_stale_ids() {
   [ -f "$XX_STATE_DIR/state.tsv" ] || return 0
   while IFS=$'\t' read -r id ver method status _; do
     [ "$status" = ok ] || continue
-    # VARA is set up by `amrron vara` from your own zip, not from the catalog.
+    # VARA is set up by `rngr vara` from your own zip, not from the catalog.
     case "$id" in vara-hf|vara-fm) continue ;; esac
     if ! want="$(run_app_ver "$id" 2>/dev/null)"; then
       # An app that left the catalog (an old state row) is skipped without a word.

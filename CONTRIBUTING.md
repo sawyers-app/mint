@@ -1,4 +1,4 @@
-# Maintaining amrron
+# Maintaining rngr
 
 This is the maintainer's guide: how the pieces fit, how to add or update an app,
 how to change what Easy Install includes, and the rules every change must follow.
@@ -10,8 +10,8 @@ how to change what Easy Install includes, and the rules every change must follow
 |---|---|
 | `apps.sh` | **The catalog.** One `app ...` row per program, plus per-app override functions below the `# === Overrides ===` marker. Data, not logic. |
 | `lib/` | The engine (sourced, never run): `catalog.sh` (rows, lint), `methods.sh` (how each install method works), `download.sh` (verified downloads), `runner.sh` (install loop, summary), `journal.sh` (undo), `radio.sh`, `modes.sh`, `template.sh`, `harden.sh`, ... |
-| `cmd/*.sh` | One file per `amrron <command>`. Line 2 is `# summary: ...`, which feeds `amrron help` and the README command table. |
-| `bin/dispatch` | The single launcher (`~/.local/bin/amrron` points here). |
+| `cmd/*.sh` | One file per `rngr <command>`. Line 2 is `# summary: ...`, which feeds `rngr help` and the README command table. |
+| `bin/dispatch` | The single launcher (`~/.local/bin/rngr` points here). |
 | `install.sh` | The one-line bootstrap. |
 | `assets/icons/` | Menu icons for the entries the installer writes itself (AmRRON's images, GPL-3.0), each listed with its SHA-256 in `SOURCE.md`. Named by an app's `icon` field. |
 | `config/`, `radios/` | App config templates, udev rules, systemd units, radio and interface profiles. |
@@ -65,8 +65,8 @@ of `apps.sh`.
 | `core` | `yes` = always installed, never optional (Conky, gum). |
 | `note` | Extra advice shown beside the app. |
 | `key_url`, `key_fpr`, `sources` | `apt-repo` only: the signing key's address, its full 40-character fingerprint, and the `.sources` text (use `\n` for line breaks). |
-| `menu` | Which AmRRON menu category the app goes in, when it should not follow `cat`: `digital winlink packet rig sdr mesh programming propagation maps comms email security utilities`. The app's menu entry is found by `<id>.desktop`, the Flatpak id, the `bin`, the deb's own files, or (jpackage `.deb`s like PFTE) `<pkg>-*.desktop`. |
-| `icon` | Menu icon for an entry the installer writes itself (AppImages, Python/Java apps, Mercury, QtTermTCP...): a PNG in `assets/icons` (square, a standard size such as 64 or 256; installed as `amrron-<id>` in your icon theme) or a stock icon name that Linux Mint's Mint-Y theme has, such as `network-wireless`. Apps whose own package brings a menu entry and icon do not need it. |
+| `menu` | Which Ranger menu category the app goes in, when it should not follow `cat`: `digital winlink packet rig sdr mesh programming propagation maps comms email security utilities`. The app's menu entry is found by `<id>.desktop`, the Flatpak id, the `bin`, the deb's own files, or (jpackage `.deb`s like PFTE) `<pkg>-*.desktop`. |
+| `icon` | Menu icon for an entry the installer writes itself (AppImages, Python/Java apps, Mercury, QtTermTCP...): a PNG in `assets/icons` (square, a standard size such as 64 or 256; installed as `rngr-<id>` in your icon theme) or a stock icon name that Linux Mint's Mint-Y theme has, such as `network-wireless`. Apps whose own package brings a menu entry and icon do not need it. |
 
 Methods: `apt` (Mint's own package list), `deb`, `appimage`, `tarball` (ready-made
 `.tar.gz`), `source` (source `.tar.gz` built here), `pipx` (PyPI, in its own folder),
@@ -135,7 +135,7 @@ web flasher's `config.json` (pinned from meshcore-dev/nRF52-Flash-Format when it
 otherwise from `https://flasher.meshcore.io/firmware/`, MeshCore's own site, downloaded once,
 checked to be an nRF52840 UF2 (magic and family ID) and hashed), and prints the diff. Never edit the list by hand: a row whose URL is
 not a meshcore-dev GitHub release download (or, for an `erase` row only, a `.uf2` under
-`https://flasher.meshcore.io/firmware/`) with a 64-hex sha256 makes `amrron meshcore` refuse
+`https://flasher.meshcore.io/firmware/`) with a 64-hex sha256 makes `rngr meshcore` refuse
 the whole list.
 
 ## Change what Easy Install installs
@@ -151,7 +151,7 @@ tests/run.sh unit               # lint rule: every platform keeps at least one e
 Rules: every `platform` value (all except `none`) must keep at least one `easy=yes`
 app. Easy Install may install the UFW package but never enables or configures it;
 fail2ban and OpenSnitch stay `easy=no` and switched off. Users opt in with
-`amrron harden` (or `amrron setup` -> Harden this system).
+`rngr harden` (or `rngr setup` -> Harden this system).
 Conky is `core`: always installed and autostarted.
 
 ## Keeping links alive
@@ -182,14 +182,14 @@ when something fails. Fix with `dev/bump <id>`, or by hand if the author moved t
 Always: https only (plain http and non-https redirects are refused), never pipe a
 download into a shell, never run a downloaded file before its checksum matches, and
 every system change outside `$HOME` goes through the `journal_*` helpers so
-`amrron` can undo it. Source builds are staged as the normal user, copied to
+`rngr` can undo it. Source builds are staged as the normal user, copied to
 `/opt/<id>-<ver>` and linked into `/usr/local` with `stow`. Python apps use pipx or
-a venv under `~/.local/share/amrron/venvs/<id>`.
+a venv under `~/.local/share/rngr/venvs/<id>`.
 
 ## Never re-host
 
 Do **not** host, mirror, or commit any of these, ever. The installer links to the
-author and has the user download the file themselves (the `amrron vara` prompt):
+author and has the user download the file themselves (the `rngr vara` prompt):
 
 - VARA HF / VARA FM (and the VB6 runtime that goes with it)
 - Winlink Express
@@ -197,7 +197,7 @@ author and has the user download the file themselves (the `amrron vara` prompt):
 - PFTE (Paranoia File and Text Encryption; downloaded from Paranoia Works' own site)
 - AmRRON Forms and CommStat (downloaded from AmRRON's / the author's own site)
 - ETC logos and images (never copied)
-- AmRRONNet's network name and passphrase: asked at run time (`amrron user
+- AmRRONNet's network name and passphrase: asked at run time (`rngr user
   --set-amrronnet`) and kept only in the user's secrets file. A test (apps-p11.bats)
   compares the sha256 of words in the code, config, docs and tests against them, so
   never write them anywhere, not even in a test.
@@ -212,8 +212,8 @@ On a radio with CAT control (or RTS keying), the serial port `/dev/radio-cat` ha
 WSJT-X, JS8Call and fldigi connect as Hamlib "NET rigctl" (model 2) at
 `127.0.0.1:4532`; Pat keys ARDOP and VARA through it; Dire Wolf keys with
 `PTT RIG 2 localhost:4532`; flrig is not used by modes. ardopcf has no network CAT
-option (1.0.4.1.3), so it keys through `amrron-ardop-cat`: socat makes a pseudo serial
-port (`$XDG_RUNTIME_DIR/amrron-ardop-cat`) and forwards ardopcf's `T 1`/`T 0` key
+option (1.0.4.1.3), so it keys through `rngr-ardop-cat`: socat makes a pseudo serial
+port (`$XDG_RUNTIME_DIR/rngr-ardop-cat`) and forwards ardopcf's `T 1`/`T 0` key
 strings to rigctld, discarding the replies; ardopcf's `-c` points at that pseudo port,
 never at the radio, and Pat's `ardop.ptt_ctrl` is always false. Two programs opening
 one serial port breaks keying, so **never write a template or a mode that opens the CAT
@@ -229,7 +229,7 @@ bash on macOS (3.2).
 tests/run.sh lint                # ShellCheck + "no || true without # allow-fail: reason"
 tests/run.sh unit                # bats unit tests with stubbed sudo/apt/curl (native + parallel; --mint for the Mint image): run before every commit
 tests/run.sh smoke <id>...       # REALLY install those apps in the container (network + sudo): after adding/bumping an app
-tests/run.sh integration         # end to end: `amrron setup --easy --yes` for real, twice; then doctor. Slow (hours when emulated): run it in the background
+tests/run.sh integration         # end to end: `rngr setup --easy --yes` for real, twice; then doctor. Slow (hours when emulated): run it in the background
 ```
 
 - `lint` and `unit` default to a fast native-architecture `ubuntu:24.04` image (the same
@@ -242,7 +242,7 @@ tests/run.sh integration         # end to end: `amrron setup --easy --yes` for r
   every failed app is listed in `tests/integration/known-container-gaps.txt`
   (`<id> | <reason>`). Only list an app for a genuine container reason; a real bug
   must be fixed, not listed.
-- If you change `tests/Dockerfile`, run `docker rmi amrron-unit:noble amrron-test:mint22.3` so the images rebuild.
+- If you change `tests/Dockerfile`, run `docker rmi rngr-unit:noble rngr-test:mint22.3` so the images rebuild.
 - Test the maintainer tools with `tests/unit/dev.bats` (a fake web serves the
   GitHub API and downloads from local files, so no real network is used).
 - Hardware (radio, sound card, Wine/VARA, desktop): `docs/hardware-test.md`.
@@ -266,8 +266,8 @@ dpkg_interrupted dependency build disk_full unsupported user_skipped unknown`.
    one (Western Actual expires 2027-06-18), replace the file and its pinned fingerprint.
 6. Tag the release with today's date, year first: vYY.M.D (e.g. v26.12.18); a second
    release the same day adds .2, .3 … (`v26.12.18.2`; `v26.12.18` counts as .1). No
-   leading zeros (`v27.1.3`, not `v27.01.03`). `install.sh` and `amrron update` use the
+   leading zeros (`v27.1.3`, not `v27.01.03`). `install.sh` and `rngr update` use the
    newest such tag (`sort -V`: v26.12.18 < v26.12.18.2 < v27.1.3). Users are told within a
-   week: the weekly check (`amrron-update-check.timer`, `lib/updatecheck.sh`) sees the new
+   week: the weekly check (`rngr-update-check.timer`, `lib/updatecheck.sh`) sees the new
    tag and shows a desktop notice, a Conky row and a line before commands. Other tags
    (`v27.1.3-rc1`, `v26.12`) are never offered.

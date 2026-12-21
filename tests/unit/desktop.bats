@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Phase 1.1 G5 item 9: optional "Put shortcuts on the desktop" in amrron setup.
+# Phase 1.1 G5 item 9: optional "Put shortcuts on the desktop" in rngr setup.
 load '../helpers'
 bats_require_minimum_version 1.5.0
 
@@ -95,9 +95,9 @@ apps_with_entries() {
 
 @test "offer: VARA launchers are included" {
   printf 'yes\n' > "$XX_STATE_DIR/desktop-shortcuts"
-  entry "$APPS/amrron-vara-hf.desktop" "/home/x/.local/share/amrron/bin/vara-hf"
+  entry "$APPS/rngr-vara-hf.desktop" "/home/x/.local/share/rngr/bin/vara-hf"
   run _setup_desktop_offer < /dev/null
-  [ -f "$XX_DESKTOP_DIR/amrron-vara-hf.desktop" ]
+  [ -f "$XX_DESKTOP_DIR/rngr-vara-hf.desktop" ]
 }
 
 @test "offer: gio failing is a note with what to do, not an error" {
@@ -135,14 +135,14 @@ apps_with_entries() {
   apps_with_entries
   _setup_run() { _setup_desktop_offer; }
   _setup_sub() {
-    [ "$1" != vara ] || entry "$APPS/amrron-vara-hf.desktop" "/home/x/.local/share/amrron/bin/vara-hf"
+    [ "$1" != vara ] || entry "$APPS/rngr-vara-hf.desktop" "/home/x/.local/share/rngr/bin/vara-hf"
   }
   _setup_next() { :; }
   # desktop offer: yes; set up VARA: yes; set up radio: no
   run _setup_easy <<< $'y\ny\nn'
   [ "$status" -eq 0 ]
   [ -f "$XX_DESKTOP_DIR/wsjtx.desktop" ]
-  [ -x "$XX_DESKTOP_DIR/amrron-vara-hf.desktop" ]
+  [ -x "$XX_DESKTOP_DIR/rngr-vara-hf.desktop" ]
 }
 
 @test "review: no answer (end of input) is not saved as no; asked again next time" {

@@ -21,9 +21,9 @@ setup() {
   export XX_MODPROBE_DIR="$BATS_TEST_TMPDIR/modprobe"
   export XX_SOUND_SYSFS="$BATS_TEST_TMPDIR/sound"
   export UDEVADM_STUB_DIR="$BATS_TEST_TMPDIR/udevprops"
-  # The systemctl stub reports units active unless listed here: `amrron test` takes the
+  # The systemctl stub reports units active unless listed here: `rngr test` takes the
   # direct serial path unless a test says rigctld is running.
-  export SYSTEMCTL_STUB_INACTIVE=amrron-rigctld.service
+  export SYSTEMCTL_STUB_INACTIVE=rngr-rigctld.service
   # This login session already has the radio groups (tests that need a fresh login unset it).
   export ID_STUB_SESSION_GROUPS="tester users dialout audio plugdev"
   mkdir -p "$XX_SERIAL_BYID_DIR" "$UDEVADM_STUB_DIR"
@@ -238,9 +238,9 @@ T
   run radio_apply ft-891 digirig
   assert_success
   assert_output --partial "Log out"
-  local rr="$XX_UDEV_DIR/60-amrron-radio.rules"
+  local rr="$XX_UDEV_DIR/60-rngr-radio.rules"
   [ -f "$rr" ]
-  [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+  [ ! -e "$XX_UDEV_DIR/60-rngr-digirig.rules" ]
   grep -q 'ENV{ID_MODEL_ID}=="ea70"' "$rr"
   grep -q 'ENV{ID_SERIAL_SHORT}=="01A2B3C4"' "$rr"
   grep -q 'ENV{ID_USB_INTERFACE_NUM}=="00"' "$rr"
@@ -278,7 +278,7 @@ T
   run radio_apply ft-891 digirig
   assert_success
   [ "$(conf XX_PTT_METHOD)" = cat ]
-  [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+  [ ! -e "$XX_UDEV_DIR/60-rngr-digirig.rules" ]
 }
 
 @test "FT-891 + DR-891: radio's USB for CAT through the DR-891, its 'USB Audio Device' sound card" {
@@ -290,8 +290,8 @@ T
   [ "$(conf XX_PTT_METHOD)" = cat ]
   [ "$(conf XX_CAT_DEV)" = /dev/radio-cat ]
   [ "$(conf XX_AUDIO_ALSA_IN)" = "plughw:CARD=Device,DEV=0" ]
-  [ -f "$XX_UDEV_DIR/60-amrron-radio.rules" ]
-  [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+  [ -f "$XX_UDEV_DIR/60-rngr-radio.rules" ]
+  [ ! -e "$XX_UDEV_DIR/60-rngr-digirig.rules" ]
 }
 
 @test "no matching PipeWire/Pulse node: pulse names left empty with a note" {
@@ -331,9 +331,9 @@ T
   [ "$(conf XX_PTT_METHOD)" = rts ]
   [ "$(conf XX_PTT_DEV)" = /dev/digirig ]
   [ "$(conf XX_CAT_DEV)" = none ]
-  grep -q 'ENV{ID_SERIAL_SHORT}=="a1b2c3d4e5f6"' "$XX_UDEV_DIR/60-amrron-digirig.rules"
-  grep -q 'SYMLINK+="digirig"' "$XX_UDEV_DIR/60-amrron-digirig.rules"
-  [ ! -e "$XX_UDEV_DIR/60-amrron-radio.rules" ]
+  grep -q 'ENV{ID_SERIAL_SHORT}=="a1b2c3d4e5f6"' "$XX_UDEV_DIR/60-rngr-digirig.rules"
+  grep -q 'SYMLINK+="digirig"' "$XX_UDEV_DIR/60-rngr-digirig.rules"
+  [ ! -e "$XX_UDEV_DIR/60-rngr-radio.rules" ]
 }
 
 @test "FT-817 + Digirig: CAT through the Digirig's serial port, keyed by its RTS on that same port" {
@@ -349,9 +349,9 @@ T
   # Digirig does not key while rigctld holds the port.
   [ "$(conf XX_PTT_METHOD)" = rts ]
   [ "$(conf XX_PTT_DEV)" = /dev/radio-cat ]
-  grep -q 'ENV{ID_SERIAL_SHORT}=="a1b2c3d4e5f6"' "$XX_UDEV_DIR/60-amrron-radio.rules"
-  grep -q 'SYMLINK+="radio-cat"' "$XX_UDEV_DIR/60-amrron-radio.rules"
-  [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+  grep -q 'ENV{ID_SERIAL_SHORT}=="a1b2c3d4e5f6"' "$XX_UDEV_DIR/60-rngr-radio.rules"
+  grep -q 'SYMLINK+="radio-cat"' "$XX_UDEV_DIR/60-rngr-radio.rules"
+  [ ! -e "$XX_UDEV_DIR/60-rngr-digirig.rules" ]
 }
 
 @test "IC-718 + Digirig (no CI-V keying): CI-V and RTS keying on the Digirig's port; rigctld shares it" {
@@ -392,7 +392,7 @@ T
   [ "$(conf XX_RIG_MODEL)" = 1035 ]
   [ "$(conf XX_PTT_METHOD)" = cat ]
   [ "$(conf XX_FLRIG_RIG)" = FT-991A ]
-  grep -q 'ENV{ID_USB_INTERFACE_NUM}=="00"' "$XX_UDEV_DIR/60-amrron-radio.rules"
+  grep -q 'ENV{ID_USB_INTERFACE_NUM}=="00"' "$XX_UDEV_DIR/60-rngr-radio.rules"
 }
 
 # ---- "Other": any radio Hamlib knows ----
@@ -460,7 +460,7 @@ ft-81
   [ "$(conf XX_CAT_DEV)" = /dev/radio-cat ]
   [ "$(conf XX_PTT_METHOD)" = cat ]
   [ "$(conf XX_FLRIG_RIG)" = NONE ]
-  grep -q 'ENV{ID_SERIAL_SHORT}=="A50285BI"' "$XX_UDEV_DIR/60-amrron-radio.rules"
+  grep -q 'ENV{ID_SERIAL_SHORT}=="A50285BI"' "$XX_UDEV_DIR/60-rngr-radio.rules"
 }
 
 @test "Other radio that Hamlib cannot key, CAT on its own cable: the Digirig's RTS keys it" {
@@ -472,7 +472,7 @@ ft-81
   assert_success
   [ "$(conf XX_PTT_METHOD)" = rts ]
   [ "$(conf XX_PTT_DEV)" = /dev/digirig ]
-  [ -f "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+  [ -f "$XX_UDEV_DIR/60-rngr-digirig.rules" ]
 }
 
 @test "Other radio whose CAT port is the Digirig's own: RTS keying on that port" {
@@ -483,7 +483,7 @@ ft-81
   assert_success
   [ "$(conf XX_PTT_METHOD)" = rts ]
   [ "$(conf XX_PTT_DEV)" = /dev/radio-cat ]
-  [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+  [ ! -e "$XX_UDEV_DIR/60-rngr-digirig.rules" ]
 }
 
 @test "Other radio on an Icom's own CP2102 port plus a Digirig: not mistaken for the Digirig's port" {
@@ -582,7 +582,7 @@ n"
   cards_digirig
   run radio_apply baofeng digirig < /dev/null
   assert_success
-  grep -q 'ENV{ID_SERIAL_SHORT}=="ffff0000eeee"' "$XX_UDEV_DIR/60-amrron-digirig.rules"
+  grep -q 'ENV{ID_SERIAL_SHORT}=="ffff0000eeee"' "$XX_UDEV_DIR/60-rngr-digirig.rules"
 }
 
 @test "two Digirig-like serial ports and no hub match: asks which one" {
@@ -592,7 +592,7 @@ n"
   run radio_apply baofeng digirig <<< "2"
   assert_success
   assert_output --partial "serial port"
-  grep -q 'ENV{ID_SERIAL_SHORT}=="ffff0000eeee"' "$XX_UDEV_DIR/60-amrron-digirig.rules"
+  grep -q 'ENV{ID_SERIAL_SHORT}=="ffff0000eeee"' "$XX_UDEV_DIR/60-rngr-digirig.rules"
 }
 
 @test "a Digirig without a serial number: the rule falls back and the user is told" {
@@ -601,7 +601,7 @@ n"
   run --separate-stderr radio_apply baofeng digirig
   assert_success
   [[ "$output" == *"no serial number"* ]]
-  run ! grep -q 'ID_SERIAL_SHORT' "$XX_UDEV_DIR/60-amrron-digirig.rules"
+  run ! grep -q 'ID_SERIAL_SHORT' "$XX_UDEV_DIR/60-rngr-digirig.rules"
 }
 
 @test "IC-7300 over its own USB: CAT keying, Icom sound card" {
@@ -612,21 +612,21 @@ n"
   [ "$(conf XX_RIG_MODEL)" = 3073 ]
   [ "$(conf XX_PTT_METHOD)" = cat ]
   [ "$(conf XX_AUDIO_IN)" = "plughw:CARD=CODEC,DEV=0" ]
-  [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
-  grep -q 'ENV{ID_SERIAL_SHORT}=="IC-7300_02038316"' "$XX_UDEV_DIR/60-amrron-radio.rules"
+  [ ! -e "$XX_UDEV_DIR/60-rngr-digirig.rules" ]
+  grep -q 'ENV{ID_SERIAL_SHORT}=="IC-7300_02038316"' "$XX_UDEV_DIR/60-rngr-radio.rules"
 }
 
 @test "SignaLink: always VOX; uses the radio's USB for CAT when plugged in; switching removes the Digirig rule" {
   fake_digirig
   cards_digirig
   radio_apply baofeng digirig
-  [ -f "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+  [ -f "$XX_UDEV_DIR/60-rngr-digirig.rules" ]
   fake_ft891
   export ARECORD_STUB_LIST=$'card 1: CODEC [USB Audio CODEC], device 0: USB Audio [USB Audio]'
   run radio_apply ft-891 signalink
   assert_success
-  [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
-  [ -f "$XX_UDEV_DIR/60-amrron-radio.rules" ]
+  [ ! -e "$XX_UDEV_DIR/60-rngr-digirig.rules" ]
+  [ -f "$XX_UDEV_DIR/60-rngr-radio.rules" ]
   [ "$(conf XX_IFACE)" = signalink ]
   [ "$(conf XX_PTT_METHOD)" = vox ]
   [ "$(conf XX_CAT_DEV)" = /dev/radio-cat ]
@@ -641,7 +641,7 @@ n"
   [ "$(conf XX_PTT_METHOD)" = vox ]
   [ "$(conf XX_CAT_DEV)" = none ]
   [ "$(conf XX_RIG_MODEL)" = 1 ]
-  [ ! -e "$XX_UDEV_DIR/60-amrron-radio.rules" ]
+  [ ! -e "$XX_UDEV_DIR/60-rngr-radio.rules" ]
 }
 
 @test "two matching sound cards: asks which one (plain UI reads the number)" {
@@ -679,20 +679,20 @@ n"
   grep -qx 'ADEVICE plughw:CARD=Device,DEV=0 plughw:CARD=Device,DEV=0' "$HOME/.config/direwolf/direwolf.conf"
 }
 
-# ---- amrron radio command ----
+# ---- rngr radio command ----
 
 @test "radio --profile/--iface works non-interactively; --undo restores rules and groups" {
   fake_ft891_digirig
   mkdir -p "$XX_UDEV_DIR"
-  printf 'mine' > "$XX_UDEV_DIR/60-amrron-radio.rules"
+  printf 'mine' > "$XX_UDEV_DIR/60-rngr-radio.rules"
   run "$REPO_ROOT/bin/dispatch" radio --profile ft-891 --iface digirig
   assert_success
-  grep -q 'radio-cat' "$XX_UDEV_DIR/60-amrron-radio.rules"
+  grep -q 'radio-cat' "$XX_UDEV_DIR/60-rngr-radio.rules"
   run "$REPO_ROOT/bin/dispatch" radio --undo
   assert_success
   assert_output --partial "old device names"
   assert_output --partial "$XX_PREFIX radio"
-  [ "$(cat "$XX_UDEV_DIR/60-amrron-radio.rules")" = mine ]
+  [ "$(cat "$XX_UDEV_DIR/60-rngr-radio.rules")" = mine ]
   grep -q '^gpasswd -d tester dialout$' "$STUB_LOG"
   grep -q '^gpasswd -d tester audio$' "$STUB_LOG"
   grep -q '^gpasswd -d tester plugdev$' "$STUB_LOG"
@@ -703,22 +703,22 @@ n"
   fake_ft891_digirig
   state_set sdrpp nightly deb ok
   radio_sdr_apply
-  [ -f "$XX_UDEV_DIR/60-amrron-sdr.rules" ]
+  [ -f "$XX_UDEV_DIR/60-rngr-sdr.rules" ]
   run "$REPO_ROOT/bin/dispatch" radio --undo
   assert_success
   assert_output --partial "SDR++"
-  [ ! -e "$XX_UDEV_DIR/60-amrron-sdr.rules" ]
+  [ ! -e "$XX_UDEV_DIR/60-rngr-sdr.rules" ]
   run "$REPO_ROOT/bin/dispatch" radio --profile ft-891 --iface digirig
   assert_success
-  cmp "$REPO_ROOT/config/udev/60-amrron-sdr.rules" "$XX_UDEV_DIR/60-amrron-sdr.rules"
+  cmp "$REPO_ROOT/config/udev/60-rngr-sdr.rules" "$XX_UDEV_DIR/60-rngr-sdr.rules"
   run "$REPO_ROOT/bin/dispatch" radio --undo
-  [ ! -e "$XX_UDEV_DIR/60-amrron-sdr.rules" ]
+  [ ! -e "$XX_UDEV_DIR/60-rngr-sdr.rules" ]
 }
 @test "radio does not add SDR rules when SDR++ is not installed" {
   fake_ft891_digirig
   run "$REPO_ROOT/bin/dispatch" radio --profile ft-891 --iface digirig
   assert_success
-  [ ! -e "$XX_UDEV_DIR/60-amrron-sdr.rules" ]
+  [ ! -e "$XX_UDEV_DIR/60-rngr-sdr.rules" ]
 }
 
 @test "radio --profile/--iface: groups not active in this session -> log out first, then test" {
@@ -734,9 +734,9 @@ n"
   fake_digirig
   cards_digirig
   "$REPO_ROOT/bin/dispatch" radio --profile baofeng --iface digirig
-  [ -f "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+  [ -f "$XX_UDEV_DIR/60-rngr-digirig.rules" ]
   "$REPO_ROOT/bin/dispatch" radio --undo
-  [ ! -e "$XX_UDEV_DIR/60-amrron-digirig.rules" ]
+  [ ! -e "$XX_UDEV_DIR/60-rngr-digirig.rules" ]
 }
 
 @test "radio shows the Baofeng note (no CAT) and the AnyTone note (qdmr)" {
@@ -811,17 +811,17 @@ n"
 @test "SDR: rules for RTL-SDR, HackRF, Airspy and Airspy HF+ plus plugdev; blacklist only for RTL-SDR" {
   run radio_sdr_apply
   assert_success
-  local r="$XX_UDEV_DIR/60-amrron-sdr.rules"
+  local r="$XX_UDEV_DIR/60-rngr-sdr.rules"
   grep -q '"0bda".*"2832"' "$r"
   grep -q '"0bda".*"2838"' "$r"
   grep -q '"1d50".*"6089"' "$r"
   grep -q '"1d50".*"60a1"' "$r"
   grep -q '"03eb".*"800c"' "$r"
-  [ ! -e "$XX_MODPROBE_DIR/amrron-rtlsdr-blacklist.conf" ]
+  [ ! -e "$XX_MODPROBE_DIR/rngr-rtlsdr-blacklist.conf" ]
   [ "$(groups_journaled)" = 1 ]
   run radio_sdr_apply rtlsdr
   assert_success
-  local b="$XX_MODPROBE_DIR/amrron-rtlsdr-blacklist.conf"
+  local b="$XX_MODPROBE_DIR/rngr-rtlsdr-blacklist.conf"
   grep -qx 'blacklist dvb_usb_rtl28xxu' "$b"
   grep -qx 'blacklist rtl2832' "$b"
   grep -qx 'blacklist rtl2830' "$b"
@@ -833,10 +833,10 @@ n"
 @test "radio --rtlsdr installs the blacklist" {
   run "$REPO_ROOT/bin/dispatch" radio --rtlsdr
   assert_success
-  [ -f "$XX_MODPROBE_DIR/amrron-rtlsdr-blacklist.conf" ]
+  [ -f "$XX_MODPROBE_DIR/rngr-rtlsdr-blacklist.conf" ]
 }
 
-# ---- amrron test ----
+# ---- rngr test ----
 
 # write_conf <ptt> [cat]: a radio.conf pointing at fake device files.
 write_conf() {
@@ -911,7 +911,7 @@ raw_level() {
   grep -qxF "rigctl -m 1 -P RTS -p $BATS_TEST_TMPDIR/digirig T 0" "$STUB_LOG"
 }
 
-@test "test: with amrron-rigctld running, everything goes through it on 127.0.0.1:4532" {
+@test "test: with rngr-rigctld running, everything goes through it on 127.0.0.1:4532" {
   write_conf cat cat
   rm "$BATS_TEST_TMPDIR/cat"
   raw_level '\x00\x10' 200

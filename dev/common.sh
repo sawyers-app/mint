@@ -18,7 +18,7 @@ export DEV_CATALOG
 DEV_GITHUB_API="${XX_GITHUB_API:-https://api.github.com}"
 
 # A throw-away download cache: tools never touch the user's real ~/.cache.
-XX_CACHE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/amrron-dev.XXXXXX")"
+XX_CACHE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rngr-dev.XXXXXX")"
 export XX_CACHE_DIR
 _dev_cleanup() { rm -rf "$XX_CACHE_DIR"; }
 trap _dev_cleanup EXIT

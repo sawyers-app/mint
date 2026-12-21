@@ -1,7 +1,7 @@
-# Installed by the radio setup (amrron radio). Gives the Digirig's serial port a fixed name,
+# Installed by the radio setup (rngr radio). Gives the Digirig's serial port a fixed name,
 # /dev/digirig, that stays the same whatever USB socket it is plugged into.
 # Template: @MATCH@ is filled in with the Digirig's vendor/product id (10c4:ea60, a Silicon Labs
 # CP210x) and, when it reports one, its own serial number, so other CP210x adapters are not grabbed.
-# Remove with: amrron radio --undo
+# Remove with: rngr radio --undo
 SUBSYSTEM=="tty", SUBSYSTEMS=="usb", IMPORT{builtin}="usb_id"
 SUBSYSTEM=="tty", @MATCH@, SYMLINK+="digirig"

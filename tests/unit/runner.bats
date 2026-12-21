@@ -64,9 +64,9 @@ _load_libs() {
   [[ "$output" == *"✗ Carrot"* ]]
   [[ "$output" == *"needs Hamlib, which failed"* ]]
   [[ "$output" == *"2 installed · 2 failed · 0 already current"* ]]
-  [[ "$output" == *"Retry: amrron setup --only b"* ]]
-  [[ "$output" == *"Retry: amrron setup --only c"* ]]
-  [[ "$output" == *"Retry all failed: amrron setup --only b,c"* ]]
+  [[ "$output" == *"Retry: rngr setup --only b"* ]]
+  [[ "$output" == *"Retry: rngr setup --only c"* ]]
+  [[ "$output" == *"Retry all failed: rngr setup --only b,c"* ]]
   [[ "$output" == *"Full log: $XX_LOG_FILE"* ]]
   [ "$(grep -c '^install c$' "$CALLS")" -eq 0 ]
 }
@@ -124,7 +124,7 @@ _load_libs() {
   [ "$status" -eq 3 ]
   [ "$(state_get b status)" = skipped ]
   [[ "$output" == *"↷ Hamlib — skipped — you can run it later"* ]]
-  [[ "$output" == *"Retry: amrron setup --only b"* ]]
+  [[ "$output" == *"Retry: rngr setup --only b"* ]]
   [[ "$output" == *"needs Hamlib, which was skipped"* ]]
   run run_install b
   [ "$status" -eq 0 ]
@@ -241,7 +241,7 @@ DRV
   [ "$(state_get b status)" = failed:unknown ]
   [ "$(grep -c '^install c$' "$CALLS")" -eq 0 ]
   [[ "$output" == *"Not started: Carrot, Delta"* ]]
-  [[ "$output" == *"Retry: amrron setup --only c,d"* ]]
+  [[ "$output" == *"Retry: rngr setup --only c,d"* ]]
   [[ "$output" == *"sudo dpkg --configure -a"* ]]
   run /usr/bin/pgrep -f 'sleep 30'
   [ "$status" -ne 0 ]

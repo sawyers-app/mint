@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # summary: Turn on optional security settings (firewall, fail2ban, OpenSnitch)
-# Sourced by bin/dispatch (amrron harden); defines cmd_main.
+# Sourced by bin/dispatch (rngr harden); defines cmd_main.
 
 _harden_usage() {
   cat <<U

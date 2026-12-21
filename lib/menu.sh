@@ -1,12 +1,12 @@
 # shellcheck shell=bash
-# AmRRON categories in the app menu: every installed app, sorted into sections that each
-# show as their own category ("AmRRON · Digital Modes", "AmRRON · Winlink", …), so they
+# Ranger categories in the app menu: every installed app, sorted into sections that each
+# show as their own category ("Ranger · Digital Modes", "Ranger · Winlink", …), so they
 # are easy to find, sort together, and stay searchable.
 #
-# How (freedesktop menu spec): one merge file, ~/.config/menus/applications-merged/amrron.menu,
+# How (freedesktop menu spec): one merge file, ~/.config/menus/applications-merged/rngr.menu,
 # adds one top-level submenu per section to the system menu (Cinnamon reads that folder
 # through its cinnamon-applications-merged link); each gets its name and icon from
-# ~/.local/share/desktop-directories/amrron-<section>.directory. Apps are listed by the file name of
+# ~/.local/share/desktop-directories/rngr-<section>.directory. Apps are listed by the file name of
 # their OWN menu entry (<Filename>), so no entry is copied or edited: apt and Flatpak
 # updates keep replacing their entries as usual, and each app also stays in its normal
 # menu category. Rewritten from the installed apps after every install and remove; with
@@ -179,7 +179,7 @@ _menu_write() {
       entries=$((entries + 1))
     done < <(menu_app_entries "$id")
   done < <(state_ids ok)
-  # VARA's launchers, VarAC and Winlink Express (amrron vara) are not catalog installs.
+  # VARA's launchers, VarAC and Winlink Express (rngr vara) are not catalog installs.
   for n in "${!_SD_NAME[@]}"; do
     case "$n" in "$XX_PREFIX"-vara-*.desktop|"$XX_PREFIX"-varac.desktop|"$XX_PREFIX"-winlink-express.desktop) ;; *) continue ;; esac
     [ -z "${seen[$n]:-}" ] || continue
@@ -228,7 +228,7 @@ _menu_write() {
   done
 }
 
-# menu_refresh: bring the AmRRON menu categories up to date. Never fails an install: a
+# menu_refresh: bring the Ranger menu categories up to date. Never fails an install: a
 # problem is a note with the fix.
 menu_refresh() {
   if ! _menu_write 2>>"${XX_LOG_FILE:-/dev/null}"; then

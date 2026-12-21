@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Phase 1.2 L1: the "AmRRON" folder in the Cinnamon app menu (lib/menu.sh).
+# Phase 1.2 L1: the "Ranger" folder in the Cinnamon app menu (lib/menu.sh).
 load '../helpers'
 bats_require_minimum_version 1.5.0
 
@@ -17,7 +17,7 @@ setup() {
   FP="$BATS_TEST_TMPDIR/flatpak-exports"
   export XX_APPLICATIONS_DIRS="$APPS:$SYS:$FP"
   mkdir -p "$APPS" "$SYS" "$FP"
-  MENU="$XDG_CONFIG_HOME/menus/applications-merged/amrron.menu"
+  MENU="$XDG_CONFIG_HOME/menus/applications-merged/rngr.menu"
   DIRS="$XDG_DATA_HOME/desktop-directories"
 }
 
@@ -50,31 +50,31 @@ _block() { tr -d '\n' < "$MENU" | grep -o "<Menu>[[:space:]]*<Name>$1</Name>.*" 
   [ "$(menu_section hamclock)" = utilities ]
 }
 
-@test "refresh: each section is its own top-level menu category (AmRRON · <section>), listing each installed app's own entry" {
+@test "refresh: each section is its own top-level menu category (Ranger · <section>), listing each installed app's own entry" {
   installed_with_entries
   CAT_DATA["hamclock|menu"]=maps
   menu_refresh
   [ -f "$MENU" ]
   grep -q '<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"' "$MENU"
-  # Sections sit directly under Applications: no wrapping AmRRON folder (Cinnamon's menu
+  # Sections sit directly under Applications: no wrapping Ranger folder (Cinnamon's menu
   # would flatten that into one category).
   run -1 grep -q '<Name>AmRRON</Name>' "$MENU"
-  run -1 grep -q 'amrron.directory' "$MENU"
-  [[ "$(tr -d '\n ' < "$MENU")" == *"<Name>Applications</Name><Menu><Name>AmRRONDigitalModes</Name>"* ]]
-  b="$(_block 'AmRRON Digital Modes')"
-  [[ "$b" == *"<Directory>amrron-digital.directory</Directory>"* ]]
+  run -1 grep -q 'rngr.directory' "$MENU"
+  [[ "$(tr -d '\n ' < "$MENU")" == *"<Name>Applications</Name><Menu><Name>RangerDigitalModes</Name>"* ]]
+  b="$(_block 'Ranger Digital Modes')"
+  [[ "$b" == *"<Directory>rngr-digital.directory</Directory>"* ]]
   [[ "$b" == *"<Filename>wsjtx.desktop</Filename>"* ]]
   [[ "$b" == *"<Filename>js8call-x.desktop</Filename>"* ]]
   [[ "$b" == *"<Filename>org.example.GridTracker.desktop</Filename>"* ]]
-  b="$(_block 'AmRRON Maps and GPS')"
+  b="$(_block 'Ranger Maps and GPS')"
   [[ "$b" == *"<Filename>hamclock.desktop</Filename>"* ]]
   # Only sections with apps get a category.
-  run -1 grep -q 'AmRRON Winlink' "$MENU"
-  [ ! -e "$DIRS/amrron.directory" ]
-  grep -q '^Type=Directory$' "$DIRS/amrron-digital.directory"
-  grep -q '^Name=AmRRON · Digital Modes$' "$DIRS/amrron-digital.directory"
-  grep -q '^Name=AmRRON · Maps and GPS$' "$DIRS/amrron-maps.directory"
-  [ ! -e "$DIRS/amrron-winlink.directory" ]
+  run -1 grep -q 'Ranger Winlink' "$MENU"
+  [ ! -e "$DIRS/rngr.directory" ]
+  grep -q '^Type=Directory$' "$DIRS/rngr-digital.directory"
+  grep -q '^Name=Ranger · Digital Modes$' "$DIRS/rngr-digital.directory"
+  grep -q '^Name=Ranger · Maps and GPS$' "$DIRS/rngr-maps.directory"
+  [ ! -e "$DIRS/rngr-winlink.directory" ]
 }
 
 @test "refresh: every menu entry an apt/deb app's packages ship is listed (gps: xgps and xgpsspeed)" {
@@ -89,7 +89,7 @@ _block() { tr -d '\n' < "$MENU" | grep -o "<Menu>[[:space:]]*<Name>$1</Name>.*" 
   entry "$SYS/xhc-speed.desktop" "xhcspeed"
   entry "$SYS/xhc-hidden.desktop" "xhc --helper" "NoDisplay=true"
   menu_refresh
-  b="$(_block 'AmRRON Maps and GPS')"
+  b="$(_block 'Ranger Maps and GPS')"
   [[ "$b" == *"<Filename>xhc.desktop</Filename>"* ]]
   [[ "$b" == *"<Filename>xhc-speed.desktop</Filename>"* ]]
   [[ "$b" != *"xhc-hidden"* ]]
@@ -106,7 +106,7 @@ _block() { tr -d '\n' < "$MENU" | grep -o "<Menu>[[:space:]]*<Name>$1</Name>.*" 
   entry "$XX_OPT_DIR/hamclock-1.0/share/applications/hc-b.desktop" "hc-b"
   cp "$XX_OPT_DIR/hamclock-1.0/share/applications/"*.desktop "$SYS/"
   menu_refresh
-  b="$(_block 'AmRRON Utilities')"
+  b="$(_block 'Ranger Utilities')"
   [[ "$b" == *"<Filename>hc-a.desktop</Filename>"* ]]
   [[ "$b" == *"<Filename>hc-b.desktop</Filename>"* ]]
 }
@@ -124,7 +124,7 @@ _block() { tr -d '\n' < "$MENU" | grep -o "<Menu>[[:space:]]*<Name>$1</Name>.*" 
   entry "$SYS/hamclock-Ham_Clock.desktop" '"/opt/hamclock/bin/Ham Clock"'
   entry "$SYS/hamclockother.desktop" "hamclockother"
   menu_refresh
-  b="$(_block 'AmRRON Utilities')"
+  b="$(_block 'Ranger Utilities')"
   [[ "$b" == *"<Filename>hamclock-Ham_Clock.desktop</Filename>"* ]]
   [[ "$b" != *"hamclockother"* ]]
   menu_index
@@ -149,10 +149,10 @@ _block() { tr -d '\n' < "$MENU" | grep -o "<Menu>[[:space:]]*<Name>$1</Name>.*" 
 }
 
 @test "refresh: VARA launchers go in Winlink" {
-  entry "$APPS/amrron-vara-hf.desktop" "wine vara.exe"
+  entry "$APPS/rngr-vara-hf.desktop" "wine vara.exe"
   menu_refresh
-  b="$(_block 'AmRRON Winlink')"
-  [[ "$b" == *"<Filename>amrron-vara-hf.desktop</Filename>"* ]]
+  b="$(_block 'Ranger Winlink')"
+  [[ "$b" == *"<Filename>rngr-vara-hf.desktop</Filename>"* ]]
 }
 
 @test "refresh: a removed app drops out; with nothing left the folder and its files are removed" {
@@ -202,8 +202,8 @@ _block() { tr -d '\n' < "$MENU" | grep -o "<Menu>[[:space:]]*<Name>$1</Name>.*" 
   : > "$XDG_CONFIG_HOME/menus/applications-merged"   # a file where the folder should be
   run menu_refresh
   [ "$status" -eq 0 ]
-  [[ "$output" == *"AmRRON menu categories"* ]]
-  [[ "$output" == *"amrron setup"* ]]
+  [[ "$output" == *"Ranger menu categories"* ]]
+  [[ "$output" == *"rngr setup"* ]]
 }
 
 @test "the real catalog: every app's section is a known one; rig control and GPS have their own" {
@@ -218,7 +218,7 @@ _block() { tr -d '\n' < "$MENU" | grep -o "<Menu>[[:space:]]*<Name>$1</Name>.*" 
   [ "$(menu_section vicinae)" = utilities ]
 }
 
-# --- wiring into amrron setup ----------------------------------------------------------
+# --- wiring into rngr setup ----------------------------------------------------------
 
 _load_setup() {
   source "$REPO_ROOT/cmd/setup.sh"
@@ -229,7 +229,7 @@ _load_setup() {
   _setup_core_pending() { :; }
 }
 
-@test "setup: an install run refreshes the AmRRON menu categories" {
+@test "setup: an install run refreshes the Ranger menu categories" {
   _load_setup
   entry "$SYS/wsjtx.desktop" "wsjtx"
   _setup_run wsjtx

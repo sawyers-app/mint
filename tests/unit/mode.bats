@@ -84,8 +84,8 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   : > "$STUB_LOG"
   run "$D" mode js8
   [ "$status" -eq 0 ]
-  a="$(line_no 'systemctl --user stop amrron-ardop-cat.service amrron-ardop.service amrron-pat.service')"
-  b="$(line_no 'systemctl --user start amrron-rigctld.service')"
+  a="$(line_no 'systemctl --user stop rngr-ardop-cat.service rngr-ardop.service rngr-pat.service')"
+  b="$(line_no 'systemctl --user start rngr-rigctld.service')"
   [ -n "$a" ]; [ -n "$b" ]; [ "$a" -lt "$b" ]
   [ "$(cat "$XX_STATE_DIR/mode")" = js8 ]
 }
@@ -93,41 +93,41 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   radio_conf cat
   run "$D" mode js8
   [ "$status" -eq 0 ]
-  grep -Fq "ExecStart=$XX_RIGCTLD_BIN -m 1049 -r $CAT -s 38400 -C serial_handshake=None -P RIG -T 127.0.0.1 -t 4532" "$XX_UNIT_DIR/amrron-rigctld.service"
+  grep -Fq "ExecStart=$XX_RIGCTLD_BIN -m 1049 -r $CAT -s 38400 -C serial_handshake=None -P RIG -T 127.0.0.1 -t 4532" "$XX_UNIT_DIR/rngr-rigctld.service"
 }
 @test "mode: stopped units' files are removed, shared ones kept" {
   radio_conf cat
   "$D" mode winlink-ardop
-  [ -f "$XX_UNIT_DIR/amrron-ardop.service" ]
+  [ -f "$XX_UNIT_DIR/rngr-ardop.service" ]
   "$D" mode js8
-  [ ! -f "$XX_UNIT_DIR/amrron-ardop.service" ]
-  [ -f "$XX_UNIT_DIR/amrron-rigctld.service" ]
+  [ ! -f "$XX_UNIT_DIR/rngr-ardop.service" ]
+  [ -f "$XX_UNIT_DIR/rngr-rigctld.service" ]
 }
 @test "mode: no rigctld without CAT" {
   radio_conf vox none
   run "$D" mode js8
   [ "$status" -eq 0 ]
-  run grep -q 'amrron-rigctld' "$STUB_LOG"
+  run grep -q 'rngr-rigctld' "$STUB_LOG"
   [ "$status" -ne 0 ]
-  [ ! -f "$XX_UNIT_DIR/amrron-rigctld.service" ]
+  [ ! -f "$XX_UNIT_DIR/rngr-rigctld.service" ]
 }
 @test "mode: ardop unit has audio devices and keys through the rigctld bridge (never the radio's port); no web screen by default" {
   radio_conf cat
   run "$D" mode winlink-ardop
   [ "$status" -eq 0 ]
-  grep -Fq "amrron-ardop-run -c %t/amrron-ardop-cat:38400 -k 5420310A -u 5420300A -l $XX_LOG_DIR 8515 plughw:1,0 plughw:1,0" "$XX_UNIT_DIR/amrron-ardop.service"
-  run grep -q -- ' -G ' "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fq "rngr-ardop-run -c %t/rngr-ardop-cat:38400 -k 5420310A -u 5420300A -l $XX_LOG_DIR 8515 plughw:1,0 plughw:1,0" "$XX_UNIT_DIR/rngr-ardop.service"
+  run grep -q -- ' -G ' "$XX_UNIT_DIR/rngr-ardop.service"
   [ "$status" -ne 0 ]
-  run grep -Fq -- "$CAT" "$XX_UNIT_DIR/amrron-ardop.service"
+  run grep -Fq -- "$CAT" "$XX_UNIT_DIR/rngr-ardop.service"
   [ "$status" -ne 0 ]
-  grep -q 'pat http' "$XX_UNIT_DIR/amrron-pat.service"
+  grep -q 'pat http' "$XX_UNIT_DIR/rngr-pat.service"
 }
 @test "mode: direwolf is started with -c on its rendered config" {
   radio_conf vox none
   mkdir -p "$XDG_CONFIG_HOME/direwolf"; : > "$XDG_CONFIG_HOME/direwolf/direwolf.conf"
   run "$D" mode packet
   [ "$status" -eq 0 ]
-  grep -Fq "direwolf -c $XDG_CONFIG_HOME/direwolf/direwolf.conf" "$XX_UNIT_DIR/amrron-direwolf.service"
+  grep -Fq "direwolf -c $XDG_CONFIG_HOME/direwolf/direwolf.conf" "$XX_UNIT_DIR/rngr-direwolf.service"
 }
 @test "mode: direwolf without a config explains how to make one" {
   radio_conf vox none
@@ -148,8 +148,8 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   mkdir -p "$XX_DATA_DIR/bin"; printf '#!/bin/sh\n' > "$XX_DATA_DIR/bin/$XX_PREFIX-vara-hf"; chmod +x "$XX_DATA_DIR/bin/$XX_PREFIX-vara-hf"
   run "$D" mode winlink-vara
   [ "$status" -eq 0 ]
-  grep -Fq 'systemctl --user start amrron-rigctld.service amrron-vara-hf.service amrron-pat.service' "$STUB_LOG"
-  grep -Fq "ExecStart=$XX_DATA_DIR/bin/$XX_PREFIX-vara-hf" "$XX_UNIT_DIR/amrron-vara-hf.service"
+  grep -Fq 'systemctl --user start rngr-rigctld.service rngr-vara-hf.service rngr-pat.service' "$STUB_LOG"
+  grep -Fq "ExecStart=$XX_DATA_DIR/bin/$XX_PREFIX-vara-hf" "$XX_UNIT_DIR/rngr-vara-hf.service"
   run grep -q 'import-environment' "$STUB_LOG"
   [ "$status" -ne 0 ]
 }
@@ -177,7 +177,7 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   : > "$STUB_LOG"
   run "$D" mode off
   [ "$status" -eq 0 ]
-  grep -Fq 'systemctl --user stop amrron-rigctld.service amrron-ardop-cat.service amrron-ardop.service amrron-pat.service' "$STUB_LOG"
+  grep -Fq 'systemctl --user stop rngr-rigctld.service rngr-ardop-cat.service rngr-ardop.service rngr-pat.service' "$STUB_LOG"
   [ ! -e "$XX_STATE_DIR/mode" ]
   [ -z "$(ls "$XX_UNIT_DIR")" ]
 }
@@ -191,7 +191,7 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   "$D" mode winlink-ardop
   run "$D" mode status
   [ "$status" -eq 0 ]
-  [[ "$output" == *winlink-ardop* ]]; [[ "$output" == *amrron-pat.service* ]]
+  [[ "$output" == *winlink-ardop* ]]; [[ "$output" == *rngr-pat.service* ]]
 }
 
 @test "grid: shows the saved grid" {
@@ -234,20 +234,20 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   for v in hf fm; do printf '#!/bin/sh\n' > "$XX_DATA_DIR/bin/$XX_PREFIX-vara-$v"; chmod +x "$XX_DATA_DIR/bin/$XX_PREFIX-vara-$v"; done
   "$D" mode winlink-ardop; "$D" mode off
   for u in rigctld ardop-cat ardop pat direwolf vara-hf vara-fm; do
-    f="$REPO_ROOT/config/templates/systemd/amrron-$u.service.tmpl"
+    f="$REPO_ROOT/config/templates/systemd/rngr-$u.service.tmpl"
     grep -qx 'StartLimitIntervalSec=60' "$f"
     grep -qx 'StartLimitBurst=3' "$f"
     grep -qx 'RestartSec=5' "$f"
   done
   "$D" mode winlink-ardop
-  grep -qx 'StartLimitBurst=3' "$XX_UNIT_DIR/amrron-pat.service"
+  grep -qx 'StartLimitBurst=3' "$XX_UNIT_DIR/rngr-pat.service"
 }
 @test "mode: a CAT mode refuses to start when the radio's device is missing" {
   radio_conf cat "$BATS_TEST_TMPDIR/no-such-radio"
   run "$D" mode js8
   [ "$status" -eq 1 ]
   [[ "$output" == *"Plug in and power on the radio, then run: $XX_PREFIX mode js8"* ]]
-  [ ! -e "$XX_UNIT_DIR/amrron-rigctld.service" ]
+  [ ! -e "$XX_UNIT_DIR/rngr-rigctld.service" ]
 }
 @test "mode: radio groups not active in this session -> log out first, nothing changes" {
   radio_conf cat
@@ -266,16 +266,16 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
 }
 @test "mode: every started service is checked; one that does not stay up shows its log, mode not recorded" {
   radio_conf cat
-  export SYSTEMCTL_STUB_INACTIVE=amrron-pat.service JOURNALCTL_STUB_OUT="pat: invalid addr format"
+  export SYSTEMCTL_STUB_INACTIVE=rngr-pat.service JOURNALCTL_STUB_OUT="pat: invalid addr format"
   run "$D" mode winlink-ardop
   [ "$status" -eq 1 ]
-  grep -qx 'systemctl --user is-active amrron-rigctld.service' "$STUB_LOG"
-  grep -qx 'systemctl --user is-active amrron-ardop.service' "$STUB_LOG"
-  grep -qx 'journalctl --user -u amrron-pat.service -n 5 --no-pager' "$STUB_LOG"
-  run grep -q 'journalctl --user -u amrron-rigctld.service' "$STUB_LOG"
+  grep -qx 'systemctl --user is-active rngr-rigctld.service' "$STUB_LOG"
+  grep -qx 'systemctl --user is-active rngr-ardop.service' "$STUB_LOG"
+  grep -qx 'journalctl --user -u rngr-pat.service -n 5 --no-pager' "$STUB_LOG"
+  run grep -q 'journalctl --user -u rngr-rigctld.service' "$STUB_LOG"
   [ "$status" -ne 0 ]
   run "$D" mode winlink-ardop
-  [[ "$output" == *"amrron-pat.service"* ]]
+  [[ "$output" == *"rngr-pat.service"* ]]
   [[ "$output" == *"invalid addr format"* ]]
   [[ "$output" == *"Fix"*"$XX_PREFIX mode winlink-ardop"* ]]
   [[ "$output" != *"Mode: winlink-ardop"* ]]
@@ -319,14 +319,14 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   run "$D" mode winlink-ardop
   [ "$status" -ne 0 ]
   no_changes
-  [ ! -e "$XX_UNIT_DIR/amrron-ardop.service" ]
+  [ ! -e "$XX_UNIT_DIR/rngr-ardop.service" ]
 }
 @test "mode: rts keying runs rigctld with -P RTS -p and ardopcf gets no -p" {
   radio_conf rts none "$PTT"
   run "$D" mode winlink-ardop
   [ "$status" -eq 0 ]
-  grep -Fq "ExecStart=$XX_RIGCTLD_BIN -m 1049 -s 38400 -C serial_handshake=None -P RTS -p $PTT -T 127.0.0.1 -t 4532" "$XX_UNIT_DIR/amrron-rigctld.service"
-  run grep -q -- ' -p ' "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fq "ExecStart=$XX_RIGCTLD_BIN -m 1049 -s 38400 -C serial_handshake=None -P RTS -p $PTT -T 127.0.0.1 -t 4532" "$XX_UNIT_DIR/rngr-rigctld.service"
+  run grep -q -- ' -p ' "$XX_UNIT_DIR/rngr-ardop.service"
   [ "$status" -ne 0 ]
 }
 @test "mode: a missing rts PTT device is refused" {
@@ -339,13 +339,13 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   radio_conf cat
   "$D" mode winlink-ardop
   for u in pat ardop; do
-    grep -qx 'Requires=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-$u.service"
-    grep -qx 'PartOf=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-$u.service"
+    grep -qx 'Requires=rngr-rigctld.service' "$XX_UNIT_DIR/rngr-$u.service"
+    grep -qx 'PartOf=rngr-rigctld.service' "$XX_UNIT_DIR/rngr-$u.service"
   done
   "$D" mode off
   radio_conf vox none
   "$D" mode winlink-ardop
-  run grep -Eq 'Requires|PartOf|BindsTo' "$XX_UNIT_DIR/amrron-pat.service"
+  run grep -Eq 'Requires|PartOf|BindsTo' "$XX_UNIT_DIR/rngr-pat.service"
   [ "$status" -ne 0 ]
 }
 @test "units: no unit uses BindsTo (a crashed rigctld would leave the services after it stopped for good)" {
@@ -358,8 +358,8 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   export DISPLAY=:1 XAUTHORITY="$HOME/.Xauthority"
   run "$D" mode winlink-vara
   [ "$status" -eq 0 ]
-  grep -qx 'Environment=DISPLAY=:1' "$XX_UNIT_DIR/amrron-vara-hf.service"
-  grep -qx "Environment=XAUTHORITY=$HOME/.Xauthority" "$XX_UNIT_DIR/amrron-vara-hf.service"
+  grep -qx 'Environment=DISPLAY=:1' "$XX_UNIT_DIR/rngr-vara-hf.service"
+  grep -qx "Environment=XAUTHORITY=$HOME/.Xauthority" "$XX_UNIT_DIR/rngr-vara-hf.service"
   run grep -q 'import-environment' "$STUB_LOG"
   [ "$status" -ne 0 ]
   run "$D" mode status
@@ -395,7 +395,7 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   sed -i 's/^XX_RIG_BAUD=.*/XX_RIG_BAUD=19200/' "$XX_CONFIG_DIR/radio.conf"
   run "$D" mode winlink-ardop
   [ "$status" -eq 0 ]
-  grep -Fq 'systemctl --user try-restart amrron-rigctld.service' "$STUB_LOG"
+  grep -Fq 'systemctl --user try-restart rngr-rigctld.service' "$STUB_LOG"
 }
 @test "mode: old units come from the files present, even if the mode file is gone" {
   radio_conf cat
@@ -404,7 +404,7 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   : > "$STUB_LOG"
   run "$D" mode js8
   [ "$status" -eq 0 ]
-  grep -Fq 'systemctl --user stop amrron-ardop-cat.service amrron-ardop.service amrron-pat.service' "$STUB_LOG"
+  grep -Fq 'systemctl --user stop rngr-ardop-cat.service rngr-ardop.service rngr-pat.service' "$STUB_LOG"
 }
 @test "mode: a failed start after stopping the old units leaves mode off, not a lie" {
   radio_conf cat
@@ -428,7 +428,7 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   printf 'XX_RIG_HANDSHAKE=Hardware\n' >> "$XX_CONFIG_DIR/radio.conf"
   run "$D" mode js8
   [ "$status" -eq 0 ]
-  grep -Fq -- '-s 38400 -C serial_handshake=Hardware -P RIG' "$XX_UNIT_DIR/amrron-rigctld.service"
+  grep -Fq -- '-s 38400 -C serial_handshake=Hardware -P RIG' "$XX_UNIT_DIR/rngr-rigctld.service"
   "$D" mode off
   printf 'XX_RIG_HANDSHAKE=Bogus\n' >> "$XX_CONFIG_DIR/radio.conf"
   run "$D" mode js8
@@ -440,7 +440,7 @@ line_no() { grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
   cp "$BATS_TEST_TMPDIR/bin/fldigi" "$BATS_TEST_TMPDIR/bin/flrig"; chmod +x "$BATS_TEST_TMPDIR/bin/fldigi" "$BATS_TEST_TMPDIR/bin/flrig"
   run "$D" mode fldigi
   [ "$status" -eq 0 ]
-  grep -Fq 'systemctl --user start amrron-rigctld.service' "$STUB_LOG"
+  grep -Fq 'systemctl --user start rngr-rigctld.service' "$STUB_LOG"
   for _ in 1 2 3 4 5 6 7 8 9 10; do grep -qx fldigi "$STUB_LOG" && break; sleep 0.3; done
   grep -qx fldigi "$STUB_LOG"
   run grep -qx flrig "$STUB_LOG"
@@ -455,19 +455,19 @@ yaac_stub() { printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/yaac"; chmod +x "$BA
   mkdir -p "$XDG_CONFIG_HOME/direwolf"; : > "$XDG_CONFIG_HOME/direwolf/direwolf.conf"
   run "$D" mode aprs
   [ "$status" -eq 0 ]
-  grep -Fq -- "-P RIG -T 127.0.0.1 -t 4532" "$XX_UNIT_DIR/amrron-rigctld.service"
-  grep -qx 'Requires=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-direwolf.service"
-  grep -qx 'PartOf=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-direwolf.service"
-  grep -qx 'After=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-direwolf.service"
-  grep -q 'systemctl --user start amrron-rigctld.service amrron-direwolf.service' "$STUB_LOG"
+  grep -Fq -- "-P RIG -T 127.0.0.1 -t 4532" "$XX_UNIT_DIR/rngr-rigctld.service"
+  grep -qx 'Requires=rngr-rigctld.service' "$XX_UNIT_DIR/rngr-direwolf.service"
+  grep -qx 'PartOf=rngr-rigctld.service' "$XX_UNIT_DIR/rngr-direwolf.service"
+  grep -qx 'After=rngr-rigctld.service' "$XX_UNIT_DIR/rngr-direwolf.service"
+  grep -q 'systemctl --user start rngr-rigctld.service rngr-direwolf.service' "$STUB_LOG"
 }
 @test "mode packet with rts keying starts rigctld -P RTS and binds direwolf to it" {
   radio_conf rts none "$PTT"
   mkdir -p "$XDG_CONFIG_HOME/direwolf"; : > "$XDG_CONFIG_HOME/direwolf/direwolf.conf"
   run "$D" mode packet
   [ "$status" -eq 0 ]
-  grep -Fq -- "-P RTS -p $PTT" "$XX_UNIT_DIR/amrron-rigctld.service"
-  grep -qx 'PartOf=amrron-rigctld.service' "$XX_UNIT_DIR/amrron-direwolf.service"
+  grep -Fq -- "-P RTS -p $PTT" "$XX_UNIT_DIR/rngr-rigctld.service"
+  grep -qx 'PartOf=rngr-rigctld.service' "$XX_UNIT_DIR/rngr-direwolf.service"
 }
 @test "mode aprs with vox keying runs no rigctld, even with a CAT port, and direwolf is not bound" {
   yaac_stub
@@ -475,10 +475,10 @@ yaac_stub() { printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/yaac"; chmod +x "$BA
   mkdir -p "$XDG_CONFIG_HOME/direwolf"; : > "$XDG_CONFIG_HOME/direwolf/direwolf.conf"
   run "$D" mode aprs
   [ "$status" -eq 0 ]
-  [ ! -f "$XX_UNIT_DIR/amrron-rigctld.service" ]
-  run grep -Eq 'Requires|PartOf' "$XX_UNIT_DIR/amrron-direwolf.service"
+  [ ! -f "$XX_UNIT_DIR/rngr-rigctld.service" ]
+  run grep -Eq 'Requires|PartOf' "$XX_UNIT_DIR/rngr-direwolf.service"
   [ "$status" -ne 0 ]
-  run grep -q 'amrron-rigctld.service' "$STUB_LOG"
+  run grep -q 'rngr-rigctld.service' "$STUB_LOG"
   [ "$status" -ne 0 ]
 }
 @test "mode: switching and off point latest.log at the run's log; status does not" {
@@ -506,32 +506,32 @@ yaac_stub() { printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/bin/yaac"; chmod +x "$BA
   radio_conf cat
   run "$D" mode winlink-ardop
   [ "$status" -eq 0 ]
-  f="$XX_UNIT_DIR/amrron-ardop-cat.service"
-  grep -Fqx "ExecStart=/usr/bin/env socat 'PTY,link=%t/amrron-ardop-cat,raw,echo=0!!OPEN:/dev/null' TCP:127.0.0.1:4532,retry=30,interval=1" "$f"
-  grep -qx 'Requires=amrron-rigctld.service' "$f"
-  grep -qx 'PartOf=amrron-rigctld.service' "$f"
-  grep -q '^ExecStartPost=.*%t/amrron-ardop-cat' "$f"
-  grep -qx 'Requires=amrron-ardop-cat.service' "$XX_UNIT_DIR/amrron-ardop.service"
-  grep -qx 'PartOf=amrron-ardop-cat.service' "$XX_UNIT_DIR/amrron-ardop.service"
-  grep -Fq 'systemctl --user start amrron-rigctld.service amrron-ardop-cat.service amrron-ardop.service amrron-pat.service' "$STUB_LOG"
+  f="$XX_UNIT_DIR/rngr-ardop-cat.service"
+  grep -Fqx "ExecStart=/usr/bin/env socat 'PTY,link=%t/rngr-ardop-cat,raw,echo=0!!OPEN:/dev/null' TCP:127.0.0.1:4532,retry=30,interval=1" "$f"
+  grep -qx 'Requires=rngr-rigctld.service' "$f"
+  grep -qx 'PartOf=rngr-rigctld.service' "$f"
+  grep -q '^ExecStartPost=.*%t/rngr-ardop-cat' "$f"
+  grep -qx 'Requires=rngr-ardop-cat.service' "$XX_UNIT_DIR/rngr-ardop.service"
+  grep -qx 'PartOf=rngr-ardop-cat.service' "$XX_UNIT_DIR/rngr-ardop.service"
+  grep -Fq 'systemctl --user start rngr-rigctld.service rngr-ardop-cat.service rngr-ardop.service rngr-pat.service' "$STUB_LOG"
 }
 @test "ardop keying: rts radio also keys ardopcf through rigctld (T 1 / T 0), never opening the PTT port itself" {
   radio_conf rts none "$PTT"
   run "$D" mode winlink-ardop
   [ "$status" -eq 0 ]
-  [ -f "$XX_UNIT_DIR/amrron-ardop-cat.service" ]
-  grep -Fq -- "-c %t/amrron-ardop-cat:38400 -k 5420310A -u 5420300A" "$XX_UNIT_DIR/amrron-ardop.service"
-  run grep -Fq -- "$PTT" "$XX_UNIT_DIR/amrron-ardop.service"
+  [ -f "$XX_UNIT_DIR/rngr-ardop-cat.service" ]
+  grep -Fq -- "-c %t/rngr-ardop-cat:38400 -k 5420310A -u 5420300A" "$XX_UNIT_DIR/rngr-ardop.service"
+  run grep -Fq -- "$PTT" "$XX_UNIT_DIR/rngr-ardop.service"
   [ "$status" -ne 0 ]
 }
 @test "ardop keying: vox has no bridge and ardopcf gets no -c" {
   radio_conf vox
   run "$D" mode winlink-ardop
   [ "$status" -eq 0 ]
-  [ ! -f "$XX_UNIT_DIR/amrron-ardop-cat.service" ]
-  run grep -q -- ' -c ' "$XX_UNIT_DIR/amrron-ardop.service"
+  [ ! -f "$XX_UNIT_DIR/rngr-ardop-cat.service" ]
+  run grep -q -- ' -c ' "$XX_UNIT_DIR/rngr-ardop.service"
   [ "$status" -ne 0 ]
-  run grep -q 'amrron-ardop-cat' "$STUB_LOG"
+  run grep -q 'rngr-ardop-cat' "$STUB_LOG"
   [ "$status" -ne 0 ]
 }
 @test "ardop keying: socat missing is refused with the install command, nothing changes" {
@@ -580,7 +580,7 @@ ardopcf_stub() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"Fix:"*"$XX_PREFIX harden"* ]]
   [ ! -e "$XX_STATE_DIR/ardop-gui" ]
-  run grep -q -- ' -G ' "$XX_UNIT_DIR/amrron-ardop.service"
+  run grep -q -- ' -G ' "$XX_UNIT_DIR/rngr-ardop.service"
   [ "$status" -ne 0 ]
   no_changes
   run grep -q xdg-open "$STUB_LOG"
@@ -630,8 +630,8 @@ ardopcf_stub() {
   run "$D" mode gui
   [ "$status" -eq 0 ]
   [ -e "$XX_STATE_DIR/ardop-gui" ]
-  grep -Fq -- "amrron-ardop-run -G 8514 -c " "$XX_UNIT_DIR/amrron-ardop.service"
-  grep -Fq 'systemctl --user try-restart amrron-ardop.service' "$STUB_LOG"
+  grep -Fq -- "rngr-ardop-run -G 8514 -c " "$XX_UNIT_DIR/rngr-ardop.service"
+  grep -Fq 'systemctl --user try-restart rngr-ardop.service' "$STUB_LOG"
   grep -qx 'xdg-open http://localhost:8514' "$STUB_LOG"
   run "$D" mode status
   [[ "$output" == *"ARDOP screen: http://localhost:8514"* ]]
@@ -654,7 +654,7 @@ ardopcf_stub() {
   export UFW_STUB_STATUS=inactive
   run "$D" mode winlink-ardop
   [ "$status" -eq 0 ]
-  run grep -q -- ' -G ' "$XX_UNIT_DIR/amrron-ardop.service"
+  run grep -q -- ' -G ' "$XX_UNIT_DIR/rngr-ardop.service"
   [ "$status" -ne 0 ]
   run "$D" mode winlink-ardop
   [[ "$output" == *"screen"*"Fix:"*"$XX_PREFIX harden"* ]]
@@ -667,7 +667,7 @@ ardopcf_stub() {
   run "$D" mode gui off
   [ "$status" -eq 0 ]
   [ ! -e "$XX_STATE_DIR/ardop-gui" ]
-  run grep -q -- ' -G ' "$XX_UNIT_DIR/amrron-ardop.service"
+  run grep -q -- ' -G ' "$XX_UNIT_DIR/rngr-ardop.service"
   [ "$status" -ne 0 ]
 }
 @test "ardop web screen: follows a changed ARDOP port, never on a port ardopcf refuses" {
@@ -676,14 +676,14 @@ ardopcf_stub() {
   "$D" mode gui
   printf 'ARDOP_PORT=8600\n' > "$XX_CONFIG_DIR/ardop.env"
   "$D" mode winlink-ardop
-  grep -Fq -- "amrron-ardop-run -G 8599 -c " "$XX_UNIT_DIR/amrron-ardop.service"
-  grep -Fq -- " -l $XX_LOG_DIR 8600 " "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fq -- "rngr-ardop-run -G 8599 -c " "$XX_UNIT_DIR/rngr-ardop.service"
+  grep -Fq -- " -l $XX_LOG_DIR 8600 " "$XX_UNIT_DIR/rngr-ardop.service"
   printf 'ARDOP_PORT=8516\n' > "$XX_CONFIG_DIR/ardop.env"
   "$D" mode winlink-ardop
-  run grep -Fq -- "-G 8515 " "$XX_UNIT_DIR/amrron-ardop.service"
+  run grep -Fq -- "-G 8515 " "$XX_UNIT_DIR/rngr-ardop.service"
   [ "$status" -ne 0 ]
-  grep -Fq -- "amrron-ardop-run -G 8514 -c " "$XX_UNIT_DIR/amrron-ardop.service"
-  grep -Fq -- " -l $XX_LOG_DIR 8516 " "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -Fq -- "rngr-ardop-run -G 8514 -c " "$XX_UNIT_DIR/rngr-ardop.service"
+  grep -Fq -- " -l $XX_LOG_DIR 8516 " "$XX_UNIT_DIR/rngr-ardop.service"
 }
 
 fldigi_stub() {
@@ -695,7 +695,7 @@ tri_conf() {  # tri_conf <ptt> [cat_dev] [ptt_dev]: radio.conf with the desktop 
   radio_conf "$@"
   printf 'XX_AUDIO_PULSE_IN=%s\nXX_AUDIO_PULSE_OUT=%s\n' "$CM108_SRC" "$CM108_SINK" >> "$XX_CONFIG_DIR/radio.conf"
 }
-# The names `amrron radio` finds for a CM108 (Digirig, SignaLink class) and an IC-7300/IC-705 codec.
+# The names `rngr radio` finds for a CM108 (Digirig, SignaLink class) and an IC-7300/IC-705 codec.
 CM108_SRC="alsa_input.usb-C-Media_Electronics_Inc._USB_PnP_Sound_Device-00.mono-fallback"
 CM108_SINK="alsa_output.usb-C-Media_Electronics_Inc._USB_PnP_Sound_Device-00.analog-stereo"
 TI_SRC="alsa_input.usb-Burr-Brown_from_TI_USB_Audio_CODEC-00.analog-stereo-input"
@@ -714,8 +714,8 @@ fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template re
   tri_conf cat
   run "$D" mode trimode
   [ "$status" -eq 0 ]
-  grep -Fq 'systemctl --user start amrron-rigctld.service amrron-ardop-cat.service amrron-ardop.service' "$STUB_LOG"
-  run grep -q 'amrron-pat.service' "$STUB_LOG"
+  grep -Fq 'systemctl --user start rngr-rigctld.service rngr-ardop-cat.service rngr-ardop.service' "$STUB_LOG"
+  run grep -q 'rngr-pat.service' "$STUB_LOG"
   [ "$status" -ne 0 ]
   wait_log '^fldigi '
   wait_log '^js8call'
@@ -727,7 +727,7 @@ fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template re
   tri_conf cat
   run "$D" mode trimode
   [ "$status" -eq 0 ]
-  f="$XX_UNIT_DIR/amrron-ardop.service"
+  f="$XX_UNIT_DIR/rngr-ardop.service"
   grep -Fq -- "8515 pulse pulse" "$f"
   grep -qx "Environment=PULSE_SOURCE=$CM108_SRC" "$f"
   grep -qx "Environment=PULSE_SINK=$CM108_SINK" "$f"
@@ -740,12 +740,12 @@ fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template re
   printf 'XX_AUDIO_PULSE_IN=%s\nXX_AUDIO_PULSE_OUT=%s\n' "$TI_SRC" "$TI_SINK" >> "$XX_CONFIG_DIR/radio.conf"
   run "$D" mode trimode
   [ "$status" -eq 0 ]
-  grep -qx "Environment=PULSE_SINK=$TI_SINK" "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -qx "Environment=PULSE_SINK=$TI_SINK" "$XX_UNIT_DIR/rngr-ardop.service"
 }
 @test "trimode: other ARDOP modes get no PULSE_ environment (they use the ALSA device directly)" {
   radio_conf cat
   "$D" mode winlink-ardop
-  run grep -q 'PULSE_' "$XX_UNIT_DIR/amrron-ardop.service"
+  run grep -q 'PULSE_' "$XX_UNIT_DIR/rngr-ardop.service"
   [ "$status" -ne 0 ]
 }
 @test "trimode: without the radio's desktop sound names it is refused (no manual routing), nothing changes" {
@@ -835,7 +835,7 @@ fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template re
   run "$D" mode js8
   [ "$status" -eq 0 ]
   grep -Fq 'pkill -x fldigi' "$STUB_LOG"
-  grep -Fq 'systemctl --user stop amrron-ardop-cat.service amrron-ardop.service' "$STUB_LOG"
+  grep -Fq 'systemctl --user stop rngr-ardop-cat.service rngr-ardop.service' "$STUB_LOG"
 }
 
 @test "packet: Dire Wolf makes a KISS serial port, and the start note explains kissattach and axcall" {
@@ -843,7 +843,7 @@ fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template re
   mkdir -p "$XDG_CONFIG_HOME/direwolf"; : > "$XDG_CONFIG_HOME/direwolf/direwolf.conf"
   run "$D" mode packet
   [ "$status" -eq 0 ]
-  grep -Fq "direwolf -c $XDG_CONFIG_HOME/direwolf/direwolf.conf -t 0 -p" "$XX_UNIT_DIR/amrron-direwolf.service"
+  grep -Fq "direwolf -c $XDG_CONFIG_HOME/direwolf/direwolf.conf -t 0 -p" "$XX_UNIT_DIR/rngr-direwolf.service"
   [[ "$output" == *kissattach*"/tmp/kisstnc"* ]]
   [[ "$output" == *axcall* ]]
   [[ "$output" == *"8001"* ]]
@@ -855,18 +855,18 @@ fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template re
   radio_conf cat
   "$D" mode winlink-ardop
   line="ExecStopPost=-/usr/bin/timeout 5 $BATS_TEST_TMPDIR/rigctl -m 2 -r 127.0.0.1:4532 T 0"
-  grep -Fqx "$line" "$XX_UNIT_DIR/amrron-ardop.service"
-  grep -Fqx "$line" "$XX_UNIT_DIR/amrron-ardop-cat.service"
+  grep -Fqx "$line" "$XX_UNIT_DIR/rngr-ardop.service"
+  grep -Fqx "$line" "$XX_UNIT_DIR/rngr-ardop-cat.service"
   "$D" mode off
   radio_conf vox
   "$D" mode winlink-ardop
-  run grep -q 'ExecStopPost' "$XX_UNIT_DIR/amrron-ardop.service"
+  run grep -q 'ExecStopPost' "$XX_UNIT_DIR/rngr-ardop.service"
   [ "$status" -ne 0 ]
 }
 @test "bridge: restarted even after a clean exit (rigctld closed the connection)" {
   radio_conf cat
   "$D" mode winlink-ardop
-  grep -qx 'Restart=always' "$XX_UNIT_DIR/amrron-ardop-cat.service"
+  grep -qx 'Restart=always' "$XX_UNIT_DIR/rngr-ardop-cat.service"
 }
 @test "ardop web screen: the unit runs ardopcf through a gate that rechecks the firewall at every start" {
   radio_conf cat
@@ -874,13 +874,13 @@ fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template re
   ardopcf_stub
   "$D" mode gui
   "$D" mode winlink-ardop
-  f="$XX_UNIT_DIR/amrron-ardop.service"
-  run="$XX_DATA_DIR/bin/amrron-ardop-run"
+  f="$XX_UNIT_DIR/rngr-ardop.service"
+  run="$XX_DATA_DIR/bin/rngr-ardop-run"
   grep -q "^ExecStart=/bin/sh $run -G 8514 -c .* -l " "$f"
   # Firewall as checked: -G is passed on.
   : > "$STUB_LOG"; sh "$run" -G 8514 -l /tmp 8515 a b
   grep -qx 'ardopcf -G 8514 -l /tmp 8515 a b' "$STUB_LOG"
-  # A rule changed since amrron checked (user.rules has a new change time): -G is dropped.
+  # A rule changed since rngr checked (user.rules has a new change time): -G is dropped.
   touch -d '2001-01-01' "$XX_UFW_RULES_DIR/user.rules"
   : > "$STUB_LOG"; sh "$run" -G 8514 -l /tmp 8515 a b 2>/dev/null
   grep -qx 'ardopcf -l /tmp 8515 a b' "$STUB_LOG"
@@ -891,7 +891,7 @@ fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template re
   ardopcf_stub
   "$D" mode gui
   "$D" mode winlink-ardop
-  run="$XX_DATA_DIR/bin/amrron-ardop-run"
+  run="$XX_DATA_DIR/bin/rngr-ardop-run"
   : > "$STUB_LOG"; SYSTEMCTL_STUB_INACTIVE=ufw.service sh "$run" -G 8514 8515 a b 2>/dev/null
   grep -qx 'ardopcf 8515 a b' "$STUB_LOG"
   : > "$STUB_LOG"
@@ -922,7 +922,7 @@ fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template re
   ardopcf_stub
   "$D" mode gui
   "$D" mode winlink-ardop
-  grep -q -- ' -G ' "$XX_UNIT_DIR/amrron-ardop.service"
+  grep -q -- ' -G ' "$XX_UNIT_DIR/rngr-ardop.service"
   : > "$STUB_LOG"
   run "$D" doctor
   [[ "$output" != *"ARDOP's screen is on"* ]]
@@ -961,13 +961,13 @@ fldigi_conf() {  # fldigi set to PortAudio on the radio card, as our template re
 
 # ---- G1 round 3: the web-screen gate must see -G wherever it is in the real arguments ----
 
-# gate_args: the exact arguments the rendered ardop unit passes to amrron-ardop-run.
-gate_args() { sed -n "s|^ExecStart=/bin/sh $XX_DATA_DIR/bin/amrron-ardop-run ||p" "$XX_UNIT_DIR/amrron-ardop.service"; }
+# gate_args: the exact arguments the rendered ardop unit passes to rngr-ardop-run.
+gate_args() { sed -n "s|^ExecStart=/bin/sh $XX_DATA_DIR/bin/rngr-ardop-run ||p" "$XX_UNIT_DIR/rngr-ardop.service"; }
 # gate_run: run the start script with those args (word-split as systemd does; none has spaces).
 gate_run() {
   : > "$STUB_LOG"
   # shellcheck disable=SC2046
-  sh "$XX_DATA_DIR/bin/amrron-ardop-run" $(gate_args) 2>"$BATS_TEST_TMPDIR/gate.err"
+  sh "$XX_DATA_DIR/bin/rngr-ardop-run" $(gate_args) 2>"$BATS_TEST_TMPDIR/gate.err"
 }
 gate_check() {  # gate_check <mode>: screen on, firewall fine -> -G first; rule file changed -> no -G at all
   ardopcf_stub
@@ -993,7 +993,7 @@ gate_check() {  # gate_check <mode>: screen on, firewall fine -> -G first; rule 
 @test "web screen gate, real unit args: CAT-keyed radio (-c/-k/-u in the args)" {
   radio_conf cat
   gate_check winlink-ardop
-  grep -q -- '-c %t/amrron-ardop-cat:38400 -k 5420310A -u 5420300A' "$STUB_LOG"
+  grep -q -- '-c %t/rngr-ardop-cat:38400 -k 5420310A -u 5420300A' "$STUB_LOG"
 }
 @test "web screen gate, real unit args: RTS-keyed radio" {
   radio_conf rts none "$PTT"
@@ -1010,7 +1010,7 @@ gate_check() {  # gate_check <mode>: screen on, firewall fine -> -G first; rule 
   ardopcf_stub
   fw_on
   "$D" mode winlink-ardop
-  run_script="$XX_DATA_DIR/bin/amrron-ardop-run"
+  run_script="$XX_DATA_DIR/bin/rngr-ardop-run"
   touch -d '2001-01-01' "$XX_UFW_RULES_DIR/user.rules"
   for g in '-G 8514' '-G8514' '--webgui 8514' '--webgui=8514' '--web 8514' '--we=8514'; do
     : > "$STUB_LOG"
@@ -1062,7 +1062,7 @@ gate_check() {  # gate_check <mode>: screen on, firewall fine -> -G first; rule 
 
 # ---- no callsign yet (NOCALL): listen only ----
 nocall_user() { printf 'XX_CALL=NOCALL\nXX_GRID=\nXX_NAME_OP=Pat\n' > "$XX_CONFIG_DIR/user.conf"; }
-NOCALL_NOTE="No callsign set: the radio apps are set up to listen only. Don't transmit until you have a license and have run: amrron user --edit"
+NOCALL_NOTE="No callsign set: the radio apps are set up to listen only. Don't transmit until you have a license and have run: rngr user --edit"
 
 @test "nocall: a listening mode still starts, with the listen-only note" {
   nocall_user
@@ -1070,7 +1070,7 @@ NOCALL_NOTE="No callsign set: the radio apps are set up to listen only. Don't tr
   run "$D" mode js8
   [ "$status" -eq 0 ]
   [[ "$output" == *"$NOCALL_NOTE"* ]]
-  grep -Fq 'systemctl --user start amrron-rigctld.service' "$STUB_LOG"
+  grep -Fq 'systemctl --user start rngr-rigctld.service' "$STUB_LOG"
 }
 @test "nocall: with a callsign there is no listen-only note" {
   printf 'XX_CALL=KD7ABC\nXX_GRID=CN87\n' > "$XX_CONFIG_DIR/user.conf"
@@ -1098,7 +1098,7 @@ NOCALL_NOTE="No callsign set: the radio apps are set up to listen only. Don't tr
   [ "$status" -eq 1 ]
   [[ "$output" == *"No callsign set"* ]]
   [[ "$output" == *"listen"* ]]
-  [[ "$output" == *"amrron user --edit"* ]]
+  [[ "$output" == *"rngr user --edit"* ]]
   no_changes
 }
 @test "nocall: APRS starts listen-only and says to keep YAAC from transmitting" {
@@ -1116,7 +1116,7 @@ NOCALL_NOTE="No callsign set: the radio apps are set up to listen only. Don't tr
   run "$D" grid
   [ "$status" -eq 0 ]
   [[ "$output" == *"Grid: (not set)"* ]]
-  [[ "$output" == *"amrron grid CN87"* ]]
+  [[ "$output" == *"rngr grid CN87"* ]]
 }
 
 @test "nocall M5: Pat listening only on telnet (internet) is fine; a radio listener or a schedule is refused" {

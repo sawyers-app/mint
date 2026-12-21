@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # summary: Guided VARA HF/FM setup under Wine from a zip you downloaded
 #
-# amrron vara: guided VARA HF / VARA FM setup under Wine, plus VarAC and Winlink
+# rngr vara: guided VARA HF / VARA FM setup under Wine, plus VarAC and Winlink
 # Express from installers you downloaded yourself. Sourced by bin/dispatch.
 #
 # Adapted from AmRRON-Vara-setup.sh v1.5 by TB-14 (AmRRON), GPL-3.0:
@@ -13,16 +13,16 @@
 # data dir instead of ~/.wine, and an older VARA kept beside it in its own
 # version-named prefix; no sudo and nothing outside $HOME.
 #
-# Hooks for `amrron mode` (Task 16). After a successful run these exist:
-#   launcher scripts   $XX_DATA_DIR/bin/amrron-vara-hf      (start VARA HF under Wine)
-#                      $XX_DATA_DIR/bin/amrron-vara-fm      (start VARA FM under Wine)
-#   Set AMRRON_VARA_HEADLESS=1 to run them inside xvfb-run (no window on your screen).
-#   systemd user units should be named amrron-vara-hf.service / amrron-vara-fm.service
+# Hooks for `rngr mode` (Task 16). After a successful run these exist:
+#   launcher scripts   $XX_DATA_DIR/bin/rngr-vara-hf      (start VARA HF under Wine)
+#                      $XX_DATA_DIR/bin/rngr-vara-fm      (start VARA FM under Wine)
+#   Set RNGR_VARA_HEADLESS=1 to run them inside xvfb-run (no window on your screen).
+#   systemd user units should be named rngr-vara-hf.service / rngr-vara-fm.service
 #   with ExecStart pointing at the launcher above.
 #   state rows         vara-hf / vara-fm  (status ok when installed)
-# Also written, for the user only (no state rows, `amrron mode` does not use them):
-#   amrron-vara-hf-<ver> / amrron-vara-fm-<ver>  (--keep-version), amrron-varac,
-#   amrron-winlink-express. All live in $XX_DATA_DIR/bin with a menu entry each.
+# Also written, for the user only (no state rows, `rngr mode` does not use them):
+#   rngr-vara-hf-<ver> / rngr-vara-fm-<ver>  (--keep-version), rngr-varac,
+#   rngr-winlink-express. All live in $XX_DATA_DIR/bin with a menu entry each.
 # Functions below that other code may call once this file is sourced:
 #   vara_prefix            path of the Wine prefix
 #   vara_launcher <hf|fm>  path of the launcher script
@@ -33,7 +33,7 @@ WLE_OFFICIAL_PAGE="https://winlink.org/WinlinkExpress"
 VARA_COM_TARGET="/dev/radio-cat"
 VARA_UNZIP="${XX_UNZIP:-unzip}"  # XX_UNZIP: test hook
 # Inno Setup log for Winlink Express, inside the prefix's C: drive.
-WLE_SETUP_LOG="amrron-winlink-setup.log"
+WLE_SETUP_LOG="rngr-winlink-setup.log"
 
 # Set by cmd_main for one run: the prefix in use, and whether this is a kept
 # (side-by-side) VARA version, which never touches the vara-hf/vara-fm state rows.
@@ -443,11 +443,11 @@ _vara_write_launcher() {
   {
     printf '#!/usr/bin/env bash\n'
     printf '# Written by %s vara. Starts %s under Wine. Safe to run by hand or from systemd.\n' "$XX_PREFIX" "$2"
-    printf '# AMRRON_VARA_HEADLESS=1 runs it on a private virtual screen (needs xvfb-run).\n'
+    printf '# RNGR_VARA_HEADLESS=1 runs it on a private virtual screen (needs xvfb-run).\n'
     printf 'export WINEPREFIX=%q WINEARCH=win32 WINEDEBUG=-all\n' "$p"
     printf 'cd %q || exit 1\n' "$3"
     # shellcheck disable=SC2016  # these $-expressions belong to the generated script
-    printf 'if [ "${AMRRON_VARA_HEADLESS:-}" = 1 ]; then\n'
+    printf 'if [ "${RNGR_VARA_HEADLESS:-}" = 1 ]; then\n'
     printf '  command -v xvfb-run >/dev/null 2>&1 || { echo "Headless mode needs xvfb-run: sudo apt install xvfb" >&2; exit 1; }\n'
     printf '  exec xvfb-run -a wine %q\n' "$4"
     printf 'fi\n'
@@ -515,7 +515,7 @@ _vara_entry_names() {
   done | sort -u
 }
 
-# _vara_launchers_changed: after a launcher was added or removed, bring the AmRRON menu
+# _vara_launchers_changed: after a launcher was added or removed, bring the Ranger menu
 # categories (lib/menu.sh) and, for users who said yes to desktop shortcuts, the desktop
 # (cmd/setup.sh: it prunes dead shortcuts, then adds new ones) up to date. Never fails the run.
 _vara_launchers_changed() {

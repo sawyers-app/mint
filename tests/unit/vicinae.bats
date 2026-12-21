@@ -66,7 +66,7 @@ setup() {
 
 @test "install: starts at login (Cinnamon does not start the systemd user service), not as root" {
   method_install vicinae
-  f="$XDG_CONFIG_HOME/autostart/amrron-vicinae.desktop"
+  f="$XDG_CONFIG_HOME/autostart/rngr-vicinae.desktop"
   grep -qx "Exec=$HOME/.local/bin/vicinae server --replace" "$f"
   grep -qx 'NoDisplay=true' "$f"
   run -1 grep -q 'setcap\|modprobe\|sudo' "$STUB_LOG"
@@ -89,7 +89,7 @@ setup() {
   grep -qx "Exec=\"$HOME/.local/bin/vicinae\" toggle" "$APPS/vicinae.desktop"
 }
 
-@test "install: the AppImage an older amrron put in ~/Applications is replaced" {
+@test "install: the AppImage an older rngr put in ~/Applications is replaced" {
   mkdir -p "$HOME/Applications" "$APPS"
   echo old > "$HOME/Applications/Vicinae.AppImage"
   printf '[Desktop Entry]\nExec="%s"\n' "$HOME/Applications/Vicinae.AppImage" > "$APPS/vicinae.desktop"
@@ -126,7 +126,7 @@ setup() {
   [ ! -e "$XDG_DATA_HOME/icons/hicolor/512x512/apps/vicinae.png" ]
   [ ! -e "$XDG_DATA_HOME/vicinae/themes/fixture-dark.toml" ]
   [ -f "$XDG_DATA_HOME/vicinae/themes/my-own.toml" ]
-  [ ! -e "$XDG_CONFIG_HOME/autostart/amrron-vicinae.desktop" ]
+  [ ! -e "$XDG_CONFIG_HOME/autostart/rngr-vicinae.desktop" ]
   run method_check vicinae
   [ "$status" -ne 0 ]
 }
@@ -156,9 +156,9 @@ setup() {
   method_install vicinae
   vicinae::configure
   cfg="$XDG_CONFIG_HOME/vicinae"
-  [ "$(cat "$cfg/amrron-station.jsonc")" = '{ "theme": { "name": "fixture-dark" } }' ]
-  [ -f "$cfg/amrron-keys.json" ]
-  grep -q '"imports": \["amrron-keys.json", "amrron-station.jsonc"\]' "$cfg/settings.json"
+  [ "$(cat "$cfg/rngr-station.jsonc")" = '{ "theme": { "name": "fixture-dark" } }' ]
+  [ -f "$cfg/rngr-keys.json" ]
+  grep -q '"imports": \["rngr-keys.json", "rngr-station.jsonc"\]' "$cfg/settings.json"
 }
 
 @test "template: your own settings.json is never edited; you are told the line to add" {
@@ -169,9 +169,9 @@ setup() {
   run vicinae::configure
   [ "$status" -eq 0 ]
   [ "$(cat "$XDG_CONFIG_HOME/vicinae/settings.json")" = '{ "mine": 1 }' ]
-  [[ "$output" == *'"imports": ["amrron-station.json"]'* ]]
+  [[ "$output" == *'"imports": ["rngr-station.json"]'* ]]
   # Already imported: nothing to say.
-  echo '{ "imports": ["amrron-station.json"] }' > "$XDG_CONFIG_HOME/vicinae/settings.json"
+  echo '{ "imports": ["rngr-station.json"] }' > "$XDG_CONFIG_HOME/vicinae/settings.json"
   run vicinae::configure
   [[ "$output" != *'"imports"'* ]]
 }
@@ -192,14 +192,14 @@ setup() {
   [ "$(gsettings get "$CUSTOM/custom0/" name)" = "'Vicinae'" ]
 }
 
-@test "I2/I3: our shortcut is named 'Vicinae (amrron)'; removing without a desktop session keeps it on record" {
+@test "I2/I3: our shortcut is named 'Vicinae (rngr)'; removing without a desktop session keeps it on record" {
   method_install vicinae
   vicinae::configure
-  [ "$(gsettings get "$CUSTOM/custom0/" name)" = "'Vicinae (amrron)'" ]
+  [ "$(gsettings get "$CUSTOM/custom0/" name)" = "'Vicinae (rngr)'" ]
   unset DBUS_SESSION_BUS_ADDRESS
   run method_remove vicinae
   [ "$status" -eq 0 ]
   [[ "$output" == *"from your desktop"* ]]
   [ ! -e "$LIB" ]
-  [ "$(journal_list install | grep -c 'amrron-cinnamon-shortcut.sh')" -eq 2 ]
+  [ "$(journal_list install | grep -c 'rngr-cinnamon-shortcut.sh')" -eq 2 ]
 }

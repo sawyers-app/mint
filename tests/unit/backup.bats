@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# amrron backup / amrron restore (Phase 1.1 item 26).
+# rngr backup / rngr restore (Phase 1.1 item 26).
 load '../helpers'
 bats_require_minimum_version 1.5.0
 
@@ -61,14 +61,14 @@ members() { tar -tzf "$1"; }
   assert_output --partial "SSH private keys"
   [ "$(stat -c %a "$OUT")" = 600 ]
   run members "$OUT"
-  for m in .config/amrron/user.conf .config/amrron/radio.conf .fldigi/fldigi_def.xml .flrig/IC-7300.prefs \
+  for m in .config/rngr/user.conf .config/rngr/radio.conf .fldigi/fldigi_def.xml .flrig/IC-7300.prefs \
            .nbems/CUSTOM/form.html .config/JS8Call.ini .config/WSJT-X.ini .config/pat/config.json \
            .config/direwolf/direwolf.conf ".config/conky/$XX_NAME.conf" .local/share/pat/mailbox/N0CALL/in/ABC.b2f \
            arim/arim.ini garim/garim.ini varim/varim.ini \
            .ssh/authorized_keys .ssh/config "$XX_NAME-backup.txt"; do
     printf '%s\n' "$output" | grep -qxF -- "$m" || { echo "missing $m"; false; }
   done
-  for m in .config/amrron/secrets.conf .ssh/id_ed25519 .gnupg/private-keys-v1.d/abc.key .fldigi/trace.txt arim/arim.log \
+  for m in .config/rngr/secrets.conf .ssh/id_ed25519 .gnupg/private-keys-v1.d/abc.key .fldigi/trace.txt arim/arim.log \
            .reticulum/storage/identity .reticulum/storage/transport_identity .reticulum/config .config/G8BPQ/QtTermTCP.ini \
            ".local/share/$XX_NAME/wine/vara/drive_c/VARA/VARA.ini" ".local/share/$XX_NAME/wine/vara/drive_c/VARA FM/VARAFM.ini"; do
     if printf '%s\n' "$output" | grep -qxF -- "$m"; then echo "should not contain $m"; false; fi
@@ -99,7 +99,7 @@ members() { tar -tzf "$1"; }
   assert_output --partial "password"
   assert_output --partial "VARA"
   assert_output --partial "Reticulum"
-  members "$OUT" | grep -qx .config/amrron/secrets.conf
+  members "$OUT" | grep -qx .config/rngr/secrets.conf
   for m in .reticulum/config .reticulum/storage/identity .reticulum/storage/transport_identity .config/G8BPQ/QtTermTCP.ini \
            ".local/share/$XX_NAME/wine/vara/drive_c/VARA/VARA.ini" ".local/share/$XX_NAME/wine/vara/drive_c/VARA FM/VARAFM.ini"; do
     members "$OUT" | grep -qxF -- "$m" || { echo "missing $m"; false; }
@@ -283,7 +283,7 @@ _evil() {  # _evil <name> <tar args...>: build an archive with our manifest plus
   run -2 "$REPO_ROOT/bin/dispatch" restore a b
 }
 
-@test "amrron backup then amrron restore --yes through the dispatcher" {
+@test "rngr backup then rngr restore --yes through the dispatcher" {
   export XX_REPO_DIR="$REPO_ROOT"
   run "$REPO_ROOT/bin/dispatch" backup --output "$OUT"
   [ "$status" -eq 0 ]
@@ -294,14 +294,14 @@ _evil() {  # _evil <name> <tar args...>: build an archive with our manifest plus
   grep -q 'MyCall=N0CALL' "$C/JS8Call.ini"
 }
 
-@test "amrron backup with no --output writes a dated file in the home folder" {
+@test "rngr backup with no --output writes a dated file in the home folder" {
   export XX_REPO_DIR="$REPO_ROOT"
   run "$REPO_ROOT/bin/dispatch" backup
   [ "$status" -eq 0 ]
   ls "$HOME/$XX_NAME"-backup-*.tar.gz
 }
 
-@test "amrron restore re-applies the stored Winlink password to Pat after a backup without secrets" {
+@test "rngr restore re-applies the stored Winlink password to Pat after a backup without secrets" {
   export XX_REPO_DIR="$REPO_ROOT"
   state_set pat 0.16.0 deb ok
   "$REPO_ROOT/bin/dispatch" backup --output "$OUT"

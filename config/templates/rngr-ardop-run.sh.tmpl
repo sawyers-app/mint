@@ -1,9 +1,9 @@
-{{! Start script for amrron-ardop.service, written by `amrron mode` (_mode_write_ardop_run) at every mode start. Runs with /bin/sh (POSIX). }}
-{{! ardopcf's web screen (-G/--webgui) listens on every network the computer joins, so this script takes EVERY web-screen option out of the arguments, wherever it is and in every form ardopcf's getopt_long accepts (-G N, -GN, --webgui N, --webgui=N, abbreviations such as --web N), and gives -G back (first) only when the firewall still looks as it did when amrron checked it with `sudo ufw status verbose`: }}
-{{! ufw switched on (ufw.conf ENABLED=yes), incoming refused by default (/etc/default/ufw DROP/REJECT), ufw.service running, and the rule files' change times unchanged (the files are root-only; any change means "check again with amrron mode gui"). }}
+{{! Start script for rngr-ardop.service, written by `rngr mode` (_mode_write_ardop_run) at every mode start. Runs with /bin/sh (POSIX). }}
+{{! ardopcf's web screen (-G/--webgui) listens on every network the computer joins, so this script takes EVERY web-screen option out of the arguments, wherever it is and in every form ardopcf's getopt_long accepts (-G N, -GN, --webgui N, --webgui=N, abbreviations such as --web N), and gives -G back (first) only when the firewall still looks as it did when rngr checked it with `sudo ufw status verbose`: }}
+{{! ufw switched on (ufw.conf ENABLED=yes), incoming refused by default (/etc/default/ufw DROP/REJECT), ufw.service running, and the rule files' change times unchanged (the files are root-only; any change means "check again with rngr mode gui"). }}
 {{! ardopcf 1.0.4.1.3 options (common.c, getopt_long "l:H:mc:p:g::k:u:G:hLRyzwTd:sA"): an option this script does not know stops the start (fails closed) rather than risk a web screen hidden in a short-option cluster. }}
 #!/bin/sh
-# Written by {{XX_PREFIX}} mode: starts ardopcf for the amrron-ardop service.
+# Written by {{XX_PREFIX}} mode: starts ardopcf for the rngr-ardop service.
 # ardopcf's web screen is open to every network this computer joins, so it is only passed on
 # while the firewall still looks as it did when {{XX_PREFIX}} checked it. Otherwise ARDOP runs
 # without it until '{{XX_PREFIX}} mode gui' checks the firewall again.
@@ -33,7 +33,7 @@ while [ "$n" -gt 0 ]; do
     -m|-h|-L|-R|-y|-z|-w|-T|-s|-A|--nologfile|--writewav|--writetxwav|--sdft|--ignorealsaerror|--help)
       set -- "$@" "$a" ;;
     -?*)
-      echo "amrron-ardop-run: unexpected ardopcf option '$a'; not starting. Run: {{XX_PREFIX}} mode" >&2
+      echo "rngr-ardop-run: unexpected ardopcf option '$a'; not starting. Run: {{XX_PREFIX}} mode" >&2
       exit 2 ;;
     *) set -- "$@" "$a" ;;
   esac

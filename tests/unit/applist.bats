@@ -40,15 +40,15 @@ for _i in conky gum hamlib js8call wsjtx amrron-keys; do
 done
 unset _i
 CAT
-  STATE="$XDG_STATE_HOME/amrron/state.tsv"
-  CONF="$XDG_CONFIG_HOME/amrron"
-  UPG="$XDG_STATE_HOME/amrron/system-update"
+  STATE="$XDG_STATE_HOME/rngr/state.tsv"
+  CONF="$XDG_CONFIG_HOME/rngr"
+  UPG="$XDG_STATE_HOME/rngr/system-update"
   mkdir -p "${UPG%/*}"
   printf 'declined 1\n' > "$UPG"
   export XX_REBOOT_REQUIRED_FILE="$BATS_TEST_TMPDIR/reboot-required"
 }
 
-amrron() { "$REPO_ROOT/bin/dispatch" "$@"; }
+rngr() { "$REPO_ROOT/bin/dispatch" "$@"; }
 
 have_user() {
   mkdir -p "$CONF"
@@ -128,7 +128,7 @@ installed() { # installed <id…>: already installed (state + check)
 @test "setup --only for a hidden app by its id still works" {
   have_user
   installed conky gum amrron-keys
-  run amrron setup --only hamlib --yes
+  run rngr setup --only hamlib --yes
   [ "$status" -eq 0 ]
   grep -qx 'install hamlib' "$CALLS"
 }
@@ -138,7 +138,7 @@ installed() { # installed <id…>: already installed (state + check)
 @test "results: a hidden dependency is installed but not listed or counted; the app that needed it is" {
   have_user
   installed conky gum amrron-keys
-  run amrron setup --only js8call --yes
+  run rngr setup --only js8call --yes
   [ "$status" -eq 0 ]
   grep -qx 'install hamlib' "$CALLS"
   [[ "$output" == *"✓ JS8Call — installed"* ]]
@@ -152,7 +152,7 @@ installed() { # installed <id…>: already installed (state + check)
   cat >> "$XX_CATALOG" <<'CAT'
 hamlib::install() { method_fail network "Could not download Hamlib. Check your internet connection, then retry."; }
 CAT
-  run amrron setup --only js8call --yes
+  run rngr setup --only js8call --yes
   [ "$status" -eq 3 ]
   [[ "$output" == *"✗ Hamlib — Could not download Hamlib."* ]]
   [[ "$output" == *"✗ JS8Call"*"needs Hamlib, which failed"* ]]
@@ -164,7 +164,7 @@ CAT
 @test "keys: every run that installs anything also installs the AmRRON keys (--only, --easy, --category)" {
   have_user
   installed conky gum
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [ "$status" -eq 0 ]
   grep -qx 'install amrron-keys' "$CALLS"
   [[ "$output" != *"PGP keys — "* ]]
@@ -172,7 +172,7 @@ CAT
   rm -f "$MARK/amrron-keys" "$STATE"
   installed conky gum
   : > "$CALLS"
-  run amrron setup --category digital --yes
+  run rngr setup --category digital --yes
   [ "$status" -eq 0 ]
   grep -qx 'install amrron-keys' "$CALLS"
 
@@ -180,7 +180,7 @@ CAT
   installed conky gum
   : > "$CALLS"
   export DPKG_STUB_INSTALLED="thunderbird"
-  run amrron setup --easy --yes
+  run rngr setup --easy --yes
   [ "$status" -eq 0 ]
   [ "$(grep -c '^install amrron-keys$' "$CALLS")" -eq 1 ]
 }
@@ -188,7 +188,7 @@ CAT
 @test "keys: already installed means they are not installed again" {
   have_user
   installed conky gum amrron-keys
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [ "$status" -eq 0 ]
   [ "$(cat "$CALLS")" = "install wsjtx" ]
 }
@@ -212,7 +212,7 @@ CAT
   have_user
   installed conky gum amrron-keys
   export DPKG_STUB_INSTALLED="thunderbird"
-  run amrron setup --only thunderbird --yes
+  run rngr setup --only thunderbird --yes
   [ "$status" -eq 0 ]
   [[ "$output" == *"✓ Thunderbird — already on this computer"* ]]
   [[ "$output" == *"0 installed · 0 failed · 0 already current · 1 already on this computer"* ]]
@@ -231,7 +231,7 @@ CAT
   export XX_CATALOG="$BATS_TEST_TMPDIR/cat2.sh"
   grep -q 'pkg="libreoffice-writer libreoffice-calc libreoffice-impress"' "$XX_CATALOG"
   export DPKG_STUB_INSTALLED="libreoffice-writer libreoffice-calc libreoffice-impress"
-  run amrron setup --only libreoffice --yes
+  run rngr setup --only libreoffice --yes
   [ "$status" -eq 0 ]
   [[ "$output" == *"✓ LibreOffice — already on this computer"* ]]
   run grep -E '^apt-get .*install' "$STUB_LOG"
@@ -242,9 +242,9 @@ CAT
   have_user
   installed conky gum amrron-keys
   export DPKG_STUB_INSTALLED="thunderbird"
-  run amrron setup --only thunderbird --yes
+  run rngr setup --only thunderbird --yes
   [ "$status" -eq 0 ]
-  run amrron setup --only thunderbird --yes
+  run rngr setup --only thunderbird --yes
   [ "$status" -eq 0 ]
   [[ "$output" == *"Thunderbird — already current"* ]]
   [[ "$output" != *"already on this computer"* ]]
@@ -253,7 +253,7 @@ CAT
 @test "preinstalled: an apt app that is not on the computer is installed with apt as before" {
   have_user
   installed conky gum amrron-keys
-  run amrron setup --only thunderbird --yes
+  run rngr setup --only thunderbird --yes
   grep -qE '^apt-get .*install.* thunderbird' "$STUB_LOG"
   [[ "$output" != *"already on this computer"* ]]
 }
@@ -262,7 +262,7 @@ CAT
   have_user
   installed conky gum amrron-keys
   export DPKG_STUB_INSTALLED="thunderbird"
-  run amrron setup --only thunderbird --yes --reinstall
+  run rngr setup --only thunderbird --yes --reinstall
   grep -qE '^apt-get .*install.* thunderbird' "$STUB_LOG"
   [[ "$output" != *"already on this computer"* ]]
 }
@@ -271,7 +271,7 @@ CAT
   have_user
   installed conky gum amrron-keys
   export DPKG_STUB_INSTALLED="wsjtx"
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   grep -qx 'install wsjtx' "$CALLS"
   [[ "$output" == *"✓ WSJT-X — installed"* ]]
 }
@@ -285,11 +285,11 @@ CAT
   for id in vim speedtest onboard putty freedv minicom; do
     printf '%s\tfloat\tapt\tok\t1\n' "$id" >> "$STATE"
   done
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [ "$status" -eq 0 ]
   grep -qx 'install wsjtx' "$CALLS"
   [[ "$output" != *"vim"* ]]
-  run amrron setup --remove wsjtx --yes
+  run rngr setup --remove wsjtx --yes
   [ "$status" -eq 0 ]
   grep -qx 'remove wsjtx' "$CALLS"
   load_libs

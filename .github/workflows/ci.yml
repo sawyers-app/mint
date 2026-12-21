@@ -51,5 +51,5 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
-      - name: Integration (amrron setup --easy --yes, for real)
+      - name: Integration (rngr setup --easy --yes, for real)
         run: tests/run.sh integration

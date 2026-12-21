@@ -721,7 +721,7 @@ bm_cat() {
   [ ! -e "$XX_STATE_DIR/bookmarks-note" ]
   export XX_NOTES_FILE="$BATS_TEST_TMPDIR/notes"
   method_install bm2 > /dev/null
-  grep -q "AmRRON" "$XX_NOTES_FILE"
+  grep -q "Ranger" "$XX_NOTES_FILE"
   [ -e "$XX_STATE_DIR/bookmarks-note" ]
 }
 
@@ -740,14 +740,14 @@ bm_cat() {
 
 # --- Firefox policy ---
 
-ffp_urls() { jq -r '.policies.Bookmarks[] | select(.Folder == "AmRRON") | .URL' "$XX_FIREFOX_POLICY"; }
+ffp_urls() { jq -r '.policies.Bookmarks[] | select(.Folder == "Ranger") | .URL' "$XX_FIREFOX_POLICY"; }
 
-@test "ffpolicy: no file is created with the AmRRON toolbar folder and a journal row" {
+@test "ffpolicy: no file is created with the Ranger toolbar folder and a journal row" {
   bm_cat
   [ ! -e "$XX_FIREFOX_POLICY" ]
   method_install bm
   method_install bm2
-  [ "$(jq -r '.policies.Bookmarks[0] | [.Title, .URL, .Placement, .Folder] | join("|")' "$XX_FIREFOX_POLICY")" = "Cool Site|https://cool.example/?a=1&b=2|toolbar|AmRRON" ]
+  [ "$(jq -r '.policies.Bookmarks[0] | [.Title, .URL, .Placement, .Folder] | join("|")' "$XX_FIREFOX_POLICY")" = "Cool Site|https://cool.example/?a=1&b=2|toolbar|Ranger" ]
   [ "$(ffp_urls | wc -l)" = 2 ]
   [ "$(stat -c %a "$XX_FIREFOX_POLICY")" = 644 ]
   [ "$(journal_list install | awk -F'\t' -v d="$XX_FIREFOX_POLICY" '$3 == "file" && $4 == d && $5 == "-"' | wc -l)" = 1 ]

@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # summary: Put settings back from a file made by backup
-# Sourced by bin/dispatch (amrron restore); defines cmd_main. The work is in lib/backup.sh.
+# Sourced by bin/dispatch (rngr restore); defines cmd_main. The work is in lib/backup.sh.
 
 # shellcheck source=lib/backup.sh
 source "$XX_REPO_DIR/lib/backup.sh"

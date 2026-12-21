@@ -146,7 +146,7 @@ PART_A_IDS="hamlib fldigi flrig flmsg flamp flwrap amrron-forms flmsgviewer js8c
 }
 
 @test "special cases from the brief: varim note, qttermtcp i386, js8call-improved conflict note" {
-  [ "$(cat_get varim note)" = "needs VARA (amrron vara)" ]
+  [ "$(cat_get varim note)" = "needs VARA (rngr vara)" ]
   [ -z "$(cat_get varim deps)" ]
   [ "$(cat_get qttermtcp i386)" = yes ]
   [ "$(cat_get qttermtcp easy)" = no ]
@@ -453,8 +453,8 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
 }
 
 @test "apps whose settings or commands need jq depend on it (stock Linux Mint 22 has no jq)" {
-  # pat: its config.json is merged with jq, and 'amrron pat' edits it with jq.
-  # gps: 'amrron grid --gps' reads gpsd's JSON with jq.
+  # pat: its config.json is merged with jq, and 'rngr pat' edits it with jq.
+  # gps: 'rngr grid --gps' reads gpsd's JSON with jq.
   local id
   for id in pat gps; do
     [[ " $(cat_get "$id" deps) " == *" jq "* ]] || { echo "$id does not depend on jq"; false; }
@@ -540,9 +540,9 @@ PART_B_IDS="signal session simplex adamant thunderbird protonmail tuta nmail bla
   [ "$(cat_get fail2ban easy)" = no ]
   [ "$(cat_get opensnitch easy)" = no ]
   [[ "$(cat_get fail2ban note)" == *"switches it off"* ]]
-  [[ "$(cat_get fail2ban note)" == *"amrron harden"* ]]
+  [[ "$(cat_get fail2ban note)" == *"rngr harden"* ]]
   [[ "$(cat_get opensnitch note)" == *"switches it off"* ]]
-  [[ "$(cat_get opensnitch note)" == *"amrron harden"* ]]
+  [[ "$(cat_get opensnitch note)" == *"rngr harden"* ]]
 }
 
 @test "wine is optional, 32-bit, and ships a pinned winetricks" {

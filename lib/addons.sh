@@ -64,7 +64,7 @@ xx_cmd_check() {
   done < <(_xx_cmd_all "$1")
   [ -n "$dup" ] || return 0
   printf "Error: a command is defined twice: %s. Each command may come from one file only: remove the extra file, or run '%s update' to restore the installer's files.\n" \
-    "$dup" "${XX_PREFIX:-amrron}" >&2
+    "$dup" "${XX_PREFIX:-rngr}" >&2
   return 1
 }
 

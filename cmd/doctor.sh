@@ -173,7 +173,7 @@ _doctor_update_notice() {
   fi
 }
 
-# _doctor_vara <hf|fm> <status>: VARA rows come from `amrron vara`, not the catalog.
+# _doctor_vara <hf|fm> <status>: VARA rows come from `rngr vara`, not the catalog.
 # Set up means its launcher (which starts VARA under Wine) is in place.
 _doctor_vara() {
   local f="$1" status="$2" label=HF launcher
@@ -201,7 +201,7 @@ _doctor_vara_unq() {
 }
 
 # _doctor_vara_tool <name>: VarAC, Winlink Express and kept VARA versions have no state rows
-# (`amrron vara` writes only a launcher and a menu entry), so check the launcher and the
+# (`rngr vara` writes only a launcher and a menu entry), so check the launcher and the
 # Windows program it starts.
 _doctor_vara_tool() {
   local n="$1" label fix l d dir exe

@@ -1,7 +1,7 @@
 # Adapted from OpenTAK Server's installer (github.com/brian7704/OpenTAKServer-Installer,
-# GPL-3.0, commit 0381aac). Written by amrron setup --only opentakserver. Runs as you
-# ({{USER}}), never as root. Installed only by `amrron opentak plain on` (plain TCP 8088 is
-# unencrypted and has no login); `amrron opentak plain off` or removing OpenTAK Server deletes it.
+# GPL-3.0, commit 0381aac). Written by rngr setup --only opentakserver. Runs as you
+# ({{USER}}), never as root. Installed only by `rngr opentak plain on` (plain TCP 8088 is
+# unencrypted and has no login); `rngr opentak plain off` or removing OpenTAK Server deletes it.
 # Its output goes to the journal (journalctl -u eud_handler), not to an append: file in your home
 # folder: systemd opens those as root, so a link planted there could append to a root file.
 [Unit]

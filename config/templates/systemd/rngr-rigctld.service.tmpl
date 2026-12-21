@@ -2,7 +2,7 @@
 {{! rigctld is the ONLY process that opens the CAT/PTT serial port: -P RIG for cat keying, -P RTS -p <dev> for rts. }}
 {{! Uses our private Hamlib (/usr/local/bin/rigctld, stowed from /opt/hamlib), not the older distro package. }}
 [Unit]
-Description=amrron: Hamlib rigctld (radio control on localhost:4532)
+Description=rngr: Hamlib rigctld (radio control on localhost:4532)
 StartLimitIntervalSec=60
 StartLimitBurst=3
 

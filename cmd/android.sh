@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # summary: Guided Android phone setup over USB: reset, Test DPC, Obtainium, debloat, ATAK
 #
-# amrron android: walks a beginner through turning a cheap Android phone into a
+# rngr android: walks a beginner through turning a cheap Android phone into a
 # dedicated radio phone, step by step, from this Linux computer over ADB. Sourced by
 # bin/dispatch. Each step can be run again on its own (--step <name>); a plain run
 # picks up where the connected phone left off. Phone-side state is per serial number
@@ -652,7 +652,7 @@ _step_debloat() {
     ui_note "Disabling the Google Play Store: Aurora Store, F-Droid and Obtainium replace it."
   fi
   if [ "$untested" = 1 ]; then
-    ui_note "This phone model hasn't been tested with amrron. The same safety checks apply and everything can be restored with '${XX_PREFIX} android --restore --all'."
+    ui_note "This phone model hasn't been tested with rngr. The same safety checks apply and everything can be restored with '${XX_PREFIX} android --restore --all'."
   fi
   ui_note "The list is saved in $AND_DIR/plan.tsv"
   if [ "${AND_DRY_RUN:-0}" = 1 ]; then
@@ -838,7 +838,7 @@ _android_plugins() {
 _step_atak() {
   ui_header "Step 10 of 12: ATAK, plugins, maps and KML layers"
   local apk f rc=0 dest n
-  local overlays=/sdcard/atak/overlays maps=/sdcard/atak/imagery/mobile/mapsources other=/sdcard/Download/amrron-atak
+  local overlays=/sdcard/atak/overlays maps=/sdcard/atak/imagery/mobile/mapsources other=/sdcard/Download/rngr-atak
   local forms=/sdcard/atak/tools/reports/templates
   local st=0
   and_has_pkg "$AND_ATAK_PKG" || st=$?
@@ -893,7 +893,7 @@ _step_atak() {
     _android_push "$f" "$forms" || rc=1
   done
   ui_note "Open ATAK and allow what it asks for (location, files, notifications). KML layers show under Overlay Manager; map sources under Maps."
-  [ "$n" -eq 0 ] || ui_note "Files ATAK does not load by itself (like .zip shapefiles) are in Download/amrron-atak: in ATAK, Import > Local SD, then pick them."
+  [ "$n" -eq 0 ] || ui_note "Files ATAK does not load by itself (like .zip shapefiles) are in Download/rngr-atak: in ATAK, Import > Local SD, then pick them."
   if [ "$rc" -ne 0 ]; then
     and_fail "Some ATAK files did not install or copy (see above)." "Unlock the phone and run: ${XX_PREFIX} android --step atak"
     return 1
@@ -914,7 +914,7 @@ _android_public_keys() {
 }
 
 # _android_import_keys <key file>...: when OpenKeychain is installed, open its import screen
-# for each key already copied to Download/amrron/pgp-keys. OpenKeychain's manifest
+# for each key already copied to Download/rngr/pgp-keys. OpenKeychain's manifest
 # (ImportKeysActivity) accepts ACTION_VIEW on file: and content: URIs ending in .asc.
 # rc 0 when every key was opened for import; rc 1 when OpenKeychain is missing or one
 # could not be opened (the caller then shows the manual steps).
@@ -925,7 +925,7 @@ _android_import_keys() {
   for f in "$@"; do
     n="${f##*/}"
     if [[ ! "$n" =~ ^[A-Za-z0-9._-]+\.asc$ ]]; then rc=1; continue; fi
-    out="$(and_sh "am start -a android.intent.action.VIEW -d file:///sdcard/Download/amrron/pgp-keys/$n -p $okc")" || out="Error"
+    out="$(and_sh "am start -a android.intent.action.VIEW -d file:///sdcard/Download/rngr/pgp-keys/$n -p $okc")" || out="Error"
     if [[ "$out" == *Error* ]]; then rc=1; continue; fi
     # am start succeeds even when OpenKeychain then cannot read the file (newer Android
     # limits file access), so the user says how it went; anything but Done shows the manual steps.
@@ -944,7 +944,7 @@ _step_copy() {
   opts+=("$o_card")
   [ ! -f "$XX_CONFIG_DIR/bookmarks.html" ] || opts+=("$o_bm")
   [ "${#keys[@]}" -gt 0 ] || ui_skip "No AmRRON public PGP keys in this installer yet (config/pgp-keys), so none are copied."
-  ui_note "Copies go to the phone's Download/amrron folder, as a spare in case this computer is lost. Passwords and private keys are never copied unless you ask with --include-secrets."
+  ui_note "Copies go to the phone's Download/rngr folder, as a spare in case this computer is lost. Passwords and private keys are never copied unless you ask with --include-secrets."
   [ "${#keys[@]}" -eq 0 ] || ui_note "The AmRRON public PGP keys are always copied."
   picks="$(ui_multi "What should be copied?" "$(IFS=,; printf '%s' "${opts[*]}")" "${opts[@]}")" || { picks=""; cancelled=1; }
   if [ -z "$picks" ] && [ "${#keys[@]}" -eq 0 ]; then
@@ -952,8 +952,8 @@ _step_copy() {
     [ "$cancelled" = 1 ] || and_mark_done copy
     return 0
   fi
-  and_sh "mkdir -p /sdcard/Download/amrron/pgp-keys" >/dev/null || {
-    and_fail "Could not create Download/amrron on the phone." "Unlock the phone and run: ${XX_PREFIX} android --step copy"
+  and_sh "mkdir -p /sdcard/Download/rngr/pgp-keys" >/dev/null || {
+    and_fail "Could not create Download/rngr on the phone." "Unlock the phone and run: ${XX_PREFIX} android --step copy"
     return 1
   }
   if grep -qxF -- "$o_card" <<< "$picks"; then
@@ -962,7 +962,7 @@ _step_copy() {
     # mktemp -d makes the folder mode 700, so the card (which may hold the password) stays private.
     card="$(mktemp -d "$XX_CACHE_DIR/android-card.XXXXXX")/station-card.txt" || { log_error "Could not make a temporary folder. Free some disk space."; return 1; }
     {
-      printf 'AmRRON station card (copied from this station on %s)\n\n' "$(date '+%Y-%m-%d')"
+      printf 'Ranger station card (copied from this station on %s)\n\n' "$(date '+%Y-%m-%d')"
       if id_is_nocall "${XX_CALL:-}"; then
         printf 'Callsign:        none yet (listen only; add it with: %s user --edit)\n' "$XX_PREFIX"
       else
@@ -973,7 +973,7 @@ _step_copy() {
       id_is_nocall "${XX_CALL:-}" || printf 'Winlink address: %s@winlink.org\n' "$XX_CALL"
       [ -z "$pw" ] || printf 'Winlink password: %s\n' "$pw"
     } > "$card" || { rm -rf "${card%/*}"; log_error "Could not write the station card. Check free disk space."; return 1; }
-    _android_push "$card" /sdcard/Download/amrron || rc=1
+    _android_push "$card" /sdcard/Download/rngr || rc=1
     rm -rf "${card%/*}"
     if [ -n "$pw" ]; then
       ui_note "Your Winlink password is on the card in plain text (you asked for --include-secrets). Anyone holding the unlocked phone can read it."
@@ -982,13 +982,13 @@ _step_copy() {
     fi
   fi
   if grep -qxF -- "$o_bm" <<< "$picks"; then
-    _android_push "$XX_CONFIG_DIR/bookmarks.html" /sdcard/Download/amrron || rc=1
-    ui_note "Open Download/amrron/bookmarks.html in Fennec to use the bookmarks."
+    _android_push "$XX_CONFIG_DIR/bookmarks.html" /sdcard/Download/rngr || rc=1
+    ui_note "Open Download/rngr/bookmarks.html in Fennec to use the bookmarks."
   fi
   if [ "${#keys[@]}" -gt 0 ]; then
-    for k in "${keys[@]}"; do _android_push "$k" /sdcard/Download/amrron/pgp-keys || rc=1; done
-    _android_import_keys "${keys[@]}" || ui_note "In OpenKeychain: the + button > Import from file > Download/amrron/pgp-keys, one key at a time."
-    ui_note "In PGPony: Keys > Import > Download/amrron/pgp-keys, one key at a time."
+    for k in "${keys[@]}"; do _android_push "$k" /sdcard/Download/rngr/pgp-keys || rc=1; done
+    _android_import_keys "${keys[@]}" || ui_note "In OpenKeychain: the + button > Import from file > Download/rngr/pgp-keys, one key at a time."
+    ui_note "In PGPony: Keys > Import > Download/rngr/pgp-keys, one key at a time."
   fi
   if [ "$rc" -ne 0 ]; then
     and_fail "Some files did not copy (see above)." "Unlock the phone and run: ${XX_PREFIX} android --step copy"

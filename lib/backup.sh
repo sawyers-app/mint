@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Backup and restore of the station's settings (amrron backup / amrron restore).
+# Backup and restore of the station's settings (rngr backup / rngr restore).
 #
 # A backup is a .tar.gz of regular files only, stored relative to $HOME, plus a small
 # manifest ($XX_NAME-backup.txt) at the top. It covers our own settings folder, every

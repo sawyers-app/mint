@@ -1,19 +1,19 @@
 {{! Upstream checked: https://github.com/la5nta/pat  cfg/config.go (json keys mycall, secure_login_password, locator, hamlib_rigs, ardop). }}
-{{! Pat talks to the radio through rigctld (the amrron-rigctld unit) on localhost:4532; ardop.rig names the hamlib_rigs entry. These lines (hamlib_rigs, ardop.rig, varahf/varafm rig+ptt_ctrl) exist only when rigctld keys the radio (cat or rts) ({{?VAR}} lines are conditional). With VOX keying the same keys are written explicitly as rig "" / ptt_ctrl false, because a JSON merge never deletes keys and a cat/rts-to-vox switch must not leave Pat keying through a rig that no longer runs. }}
+{{! Pat talks to the radio through rigctld (the rngr-rigctld unit) on localhost:4532; ardop.rig names the hamlib_rigs entry. These lines (hamlib_rigs, ardop.rig, varahf/varafm rig+ptt_ctrl) exist only when rigctld keys the radio (cat or rts) ({{?VAR}} lines are conditional). With VOX keying the same keys are written explicitly as rig "" / ptt_ctrl false, because a JSON merge never deletes keys and a cat/rts-to-vox switch must not leave Pat keying through a rig that no longer runs. }}
 {{! Addresses (http_addr, varahf/varafm/ardop addr) are not written here, so a user's own values survive: a new file starts from pat.json.defaults (Pat v1.1.0 cfg.DefaultConfig: web page on localhost:8080 only, VARA localhost:8300, ARDOP localhost:8515; ax25.engine is left out so Pat picks its build's default), and an existing file only gets the ones it is missing (lib/template.sh _tpl_json_ensure). Pat never fills defaults into an existing file itself, and refuses a varahf/varafm block that has a rig but no addr. }}
-{{! ardop.ptt_ctrl is always false: with cat or rts keying ardopcf keys the radio itself through rigctld (amrron-ardop-cat bridge, amrron mode), so Pat keying too would key the radio twice. ardop.rig stays set so Pat can still change frequency (QSY) through rigctld. }}
+{{! ardop.ptt_ctrl is always false: with cat or rts keying ardopcf keys the radio itself through rigctld (rngr-ardop-cat bridge, rngr mode), so Pat keying too would key the radio twice. ardop.rig stays set so Pat can still change frequency (QSY) through rigctld. }}
 {{! Holds the Winlink password: written mode 600. An empty password is never merged over an existing one. }}
 {
   "mycall": "{{XX_CALL}}",
   "secure_login_password": "{{XX_WINLINK_PASS}}",
   "locator": "{{XX_GRID}}",
-{{?XX_T_USE_RIGCTLD}}  "hamlib_rigs": {"amrron-radio": {"network": "tcp", "address": "localhost:4532", "VFO": ""}},
-{{?XX_T_USE_RIGCTLD}}  "varahf": {"rig": "amrron-radio", "ptt_ctrl": true},
-{{?XX_T_USE_RIGCTLD}}  "varafm": {"rig": "amrron-radio", "ptt_ctrl": true},
+{{?XX_T_USE_RIGCTLD}}  "hamlib_rigs": {"rngr-radio": {"network": "tcp", "address": "localhost:4532", "VFO": ""}},
+{{?XX_T_USE_RIGCTLD}}  "varahf": {"rig": "rngr-radio", "ptt_ctrl": true},
+{{?XX_T_USE_RIGCTLD}}  "varafm": {"rig": "rngr-radio", "ptt_ctrl": true},
 {{?XX_T_PAT_VOX}}  "varahf": {"rig": "", "ptt_ctrl": false},
 {{?XX_T_PAT_VOX}}  "varafm": {"rig": "", "ptt_ctrl": false},
   "ardop": {
-{{?XX_T_USE_RIGCTLD}}    "rig": "amrron-radio",
+{{?XX_T_USE_RIGCTLD}}    "rig": "rngr-radio",
 {{?XX_T_PAT_VOX}}    "rig": "",
     "ptt_ctrl": false
   }

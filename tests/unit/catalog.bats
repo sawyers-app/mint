@@ -284,9 +284,9 @@ setup() {
   assert_output --partial "v4: pkg '-bad'"
 }
 
-# --- Phase 1.2 L1: menu field (the app's section in the AmRRON app-menu folder) ------
+# --- Phase 1.2 L1: menu field (the app's section in the Ranger app-menu folder) ------
 
-@test "menu: an app may name its AmRRON menu section; lint accepts the known sections" {
+@test "menu: an app may name its Ranger menu section; lint accepts the known sections" {
   cat_load "$MINI"
   app rigctl-gui name=R cat=digital platform=none easy=no method=apt pkg=x desc=d menu=rig
   app mapper name=M cat=utilities platform=none easy=no method=apt pkg=y desc=d menu=maps

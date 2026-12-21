@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Status fields for the on-desktop Conky panel.
-# Usage: amrron-status.sh <call|grid|mode|rig|radio|ip|battery|amcon|nextnet|netwhen|temp|wifi|update>
+# Usage: rngr-status.sh <call|grid|mode|rig|radio|ip|battery|amcon|nextnet|netwhen|temp|wifi|update>
 # Fast and offline: only reads small local files, never needs sudo or a network.
-# (The AmCON level is fetched by amrron-amcon-fetch.sh from a systemd --user timer;
+# (The AmCON level is fetched by rngr-amcon-fetch.sh from a systemd --user timer;
 # this only reads its cache file.)
 # Config files are parsed line by line, never sourced. Conky shows our output as
 # plain text (execi, never execpi), and text from outside (net names, Wi-Fi names)
@@ -34,7 +34,7 @@ if [ -z "${XX_CONFIG_DIR:-}" ] || [ -z "${XX_STATE_DIR:-}" ]; then
       case "$line" in 'export XX_NAME="'*'"') name="${line#export XX_NAME=\"}"; name="${name%\"}" ;; esac
     done < "$here/../../lib/brand.sh"
   fi
-  name="${name:-amrron}"
+  name="${name:-rngr}"
   XX_CONFIG_DIR="${XX_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/$name}"
   XX_STATE_DIR="${XX_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/$name}"
 fi
@@ -142,19 +142,19 @@ case "$field" in
   call)
     v="$(kv "$XX_CONFIG_DIR/user.conf" XX_CALL)" || v=""
     case "$v" in
-      '') printf 'no callsign: run amrron user\n' ;;
+      '') printf 'no callsign: run rngr user\n' ;;
       NOCALL) printf 'NOCALL (listen only)\n' ;;
       *) printf '%s\n' "$v" ;;
     esac ;;
   grid)
     v="$(kv "$XX_CONFIG_DIR/user.conf" XX_GRID)" || v=""
-    if [ -n "$v" ]; then printf '%s\n' "$v"; else printf 'no grid: run amrron grid\n'; fi ;;
+    if [ -n "$v" ]; then printf '%s\n' "$v"; else printf 'no grid: run rngr grid\n'; fi ;;
   mode)
     m=""
     if [ -f "$XX_STATE_DIR/mode" ]; then IFS= read -r m < "$XX_STATE_DIR/mode" || [ -n "$m" ]; fi
     printf '%s\n' "${m:-idle}" ;;
   rig)
-    kv "$XX_CONFIG_DIR/radio.conf" XX_RIG_NAME || printf 'not set: run amrron radio\n' ;;
+    kv "$XX_CONFIG_DIR/radio.conf" XX_RIG_NAME || printf 'not set: run rngr radio\n' ;;
   radio)
     dev="${XX_DEV_DIR:-/dev}"
     if [ -e "$dev/radio-cat" ] || [ -e "$dev/digirig" ]; then printf 'connected\n'; else printf 'not connected\n'; fi ;;
@@ -194,7 +194,7 @@ case "$field" in
     printf '%s (%s ago)\n' "$lvl" "$(ago "$age")" ;;
   nextnet|netwhen)
     if [ ! -f "$XX_CONFIG_DIR/nets.conf" ]; then
-      printf 'no nets.conf: run amrron setup --only conky\n'; exit 0
+      printf 'no nets.conf: run rngr setup --only conky\n'; exit 0
     fi
     if ! next_net; then printf 'none set (edit nets.conf)\n'; exit 0; fi
     if [ "$field" = nextnet ]; then plain 24 "$NN_NAME"; exit 0; fi
@@ -247,8 +247,8 @@ case "$field" in
     # The weekly update check's file (lib/updatecheck.sh): one release tag, else nothing.
     t=""
     if [ -f "$XX_STATE_DIR/update-available" ]; then IFS= read -r t < "$XX_STATE_DIR/update-available" || t="${t:-}"; fi
-    if [[ "$t" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then printf '%s: %s update\n' "$t" "${name:-amrron}"; fi ;;
+    if [[ "$t" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then printf '%s: %s update\n' "$t" "${name:-rngr}"; fi ;;
   *)
-    printf 'Usage: amrron-status.sh call|grid|mode|rig|radio|ip|battery|amcon|nextnet|netwhen|temp|wifi|update\n' >&2
+    printf 'Usage: rngr-status.sh call|grid|mode|rig|radio|ip|battery|amcon|nextnet|netwhen|temp|wifi|update\n' >&2
     exit 2 ;;
 esac

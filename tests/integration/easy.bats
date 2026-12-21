@@ -39,7 +39,7 @@ gap_ids() {
 
 # failed_ids: ids whose last install attempt failed (state.tsv column 4 = failed:<class>).
 failed_ids() {
-  local f="$HOME/.local/state/amrron/state.tsv"
+  local f="$HOME/.local/state/rngr/state.tsv"
   [ -f "$f" ] || return 0
   awk -F'\t' '$4 ~ /^failed:/ { print $1 }' "$f"
 }
@@ -79,8 +79,8 @@ easy_once() {
     *) echo "Easy Install exited with $rc (expected 0 or 3). Last lines:" >&2; tail -n 40 "$BATS_FILE_TMPDIR/run1.out" >&2; return 1 ;;
   esac
   # A callsign and grid were saved from the environment.
-  grep -q 'KD7ABC' "$HOME/.config/amrron/user.conf"
-  [ -L "$HOME/.local/state/amrron/logs/latest.log" ]
+  grep -q 'KD7ABC' "$HOME/.config/rngr/user.conf"
+  [ -L "$HOME/.local/state/rngr/logs/latest.log" ]
 }
 
 @test "easy: a second identical run installs nothing new" {

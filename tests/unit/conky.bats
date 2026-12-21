@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Tests for Task 17: Conky status panel (apps.sh conky::configure, amrron-status.sh).
+# Tests for Task 17: Conky status panel (apps.sh conky::configure, rngr-status.sh).
 load '../helpers'
 bats_require_minimum_version 1.5.0
 
@@ -11,7 +11,7 @@ setup() {
   xx_paths_init
   log_init
   cat_load "$REPO_ROOT/apps.sh"
-  ST="$REPO_ROOT/config/conky/amrron-status.sh"
+  ST="$REPO_ROOT/config/conky/rngr-status.sh"
   CONF="$XDG_CONFIG_HOME/conky/$XX_NAME.conf"
   SECT="$XX_CONFIG_DIR/conky-sections"
   unset DISPLAY
@@ -30,8 +30,8 @@ setup() {
   run conky::configure
   [ "$status" -eq 0 ]
   [ -f "$CONF" ]
-  grep -q 'amrron-status.sh. call' "$CONF"
-  grep -q 'amrron-status.sh. mode' "$CONF"
+  grep -q 'rngr-status.sh. call' "$CONF"
+  grep -q 'rngr-status.sh. mode' "$CONF"
   grep -q 'own_window_type = .desktop.' "$CONF"
   grep -q 'undecorated,below,sticky,skip_taskbar,skip_pager' "$CONF"
   grep -q 'own_window_argb_value' "$CONF"
@@ -131,7 +131,7 @@ setup() {
 @test "status: unset callsign gives a hint, unknown field exits 2" {
   run "$ST" call
   [ "$status" -eq 0 ]
-  [[ "$output" == *"amrron user"* ]]
+  [[ "$output" == *"rngr user"* ]]
   run "$ST" nope
   [ "$status" -eq 2 ]
 }
@@ -157,7 +157,7 @@ setup() {
   conky::configure
   grep -q "color1 = 'FF8C00'" "$CONF"
   run -1 grep -qi 'F2A900' "$CONF"
-  grep -q "AmRRON Station" "$CONF"
+  grep -q "Ranger Station" "$CONF"
 }
 
 @test "fix: a label with ] is skipped" {
@@ -178,7 +178,7 @@ setup() {
   xx_paths_init
   run conky::configure
   [ "$status" -eq 0 ]
-  grep -q "execi 5 '$XX_REPO_DIR/config/conky/amrron-status.sh' call" "$CONF"
+  grep -q "execi 5 '$XX_REPO_DIR/config/conky/rngr-status.sh' call" "$CONF"
   grep -q "^Exec=conky -c \"$CONF\"" "$XDG_CONFIG_HOME/autostart/$XX_NAME-conky.desktop"
   export XX_REPO_DIR="$BATS_TEST_TMPDIR/bad}dir"
   mkdir -p "$XX_REPO_DIR/config"; cp -r "$REPO_ROOT/config/conky" "$XX_REPO_DIR/config/conky"
@@ -190,12 +190,12 @@ setup() {
 @test "notice: the panel shows an Update row only while update-available holds a release" {
   run -0 conky::configure
   grep -q "if_existing $XX_STATE_DIR/update-available" "$CONF"
-  grep -q 'amrron-status.sh. update' "$CONF"
+  grep -q 'rngr-status.sh. update' "$CONF"
   run -0 env XX_STATE_DIR="$XX_STATE_DIR" XX_CONFIG_DIR="$XX_CONFIG_DIR" "$ST" update
   [ -z "$output" ]
   printf 'v0.2.0\n' > "$XX_STATE_DIR/update-available"
   run -0 env XX_STATE_DIR="$XX_STATE_DIR" XX_CONFIG_DIR="$XX_CONFIG_DIR" "$ST" update
-  [ "$output" = "v0.2.0: amrron update" ]
+  [ "$output" = "v0.2.0: rngr update" ]
   printf '${exec rm -rf ~}\n' > "$XX_STATE_DIR/update-available"
   run -0 env XX_STATE_DIR="$XX_STATE_DIR" XX_CONFIG_DIR="$XX_CONFIG_DIR" "$ST" update
   [ -z "$output" ]
@@ -204,5 +204,5 @@ setup() {
 @test "nocall: status shows NOCALL as no callsign and a blank grid as not set" {
   printf 'XX_CALL=NOCALL\nXX_GRID=\n' > "$XX_CONFIG_DIR/user.conf"
   run "$ST" call; [ "$output" = "NOCALL (listen only)" ]
-  run "$ST" grid; [[ "$output" == *"no grid: run amrron grid"* ]]
+  run "$ST" grid; [[ "$output" == *"no grid: run rngr grid"* ]]
 }

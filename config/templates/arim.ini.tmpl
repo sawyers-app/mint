@@ -1,7 +1,7 @@
 {{! Upstream checked: ARIM 2.12 src/ini.c (ini_get_value: "key=value" or "key = value"; every [tnc] section is one TNC, so every one gets the call). }}
 {{! The author's binary package reads arim.ini from the folder it is started in; our launcher starts it in ~/arim (the same place a source install uses). }}
 {{! A missing file gets only these keys; ARIM fills in its defaults (TNC on 127.0.0.1:8515, where ardopcf listens). }}
-{{! No grid yet: an existing gridsq line is commented out ({{~VAR}}: "#amrron-off: gridsq = ...", put back when a grid is saved). ARIM 2.12 src/ini.c takes only a well-formed 4/6/8 character locator and otherwise uses DM65 (ini.h DEFAULT_TNC_GRIDSQ), which it sends to the TNC (ardop_cmds.c GRIDSQUARE) and in beacons: identity.sh id_nogrid_note says so. mycall NOCALL is ARIM's own default. }}
+{{! No grid yet: an existing gridsq line is commented out ({{~VAR}}: "#rngr-off: gridsq = ...", put back when a grid is saved). ARIM 2.12 src/ini.c takes only a well-formed 4/6/8 character locator and otherwise uses DM65 (ini.h DEFAULT_TNC_GRIDSQ), which it sends to the TNC (ardop_cmds.c GRIDSQUARE) and in beacons: identity.sh id_nogrid_note says so. mycall NOCALL is ARIM's own default. }}
 {{! Automatic answers ({{?XX_T_ARIM_*}}): written off while there is no callsign and put back once (lib/template.sh _tpl_nocall_keys). }}
 [tnc]
 mycall={{XX_CALL}}

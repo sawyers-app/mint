@@ -2,11 +2,11 @@
 # summary: Check the radio: computer control, keying (only with your OK) and sound level
 # Sourced by bin/dispatch. Reads radio.conf (written by the radio command); changes nothing.
 #
-# CAT ownership: when the station's rigctld (amrron-rigctld, started by the mode command)
+# CAT ownership: when the station's rigctld (rngr-rigctld, started by the mode command)
 # is running it is the only program that opens the radio's serial port, so every check
 # goes through it on 127.0.0.1:4532. Otherwise rigctl opens the port directly.
 
-_TEST_RIGCTLD_UNIT=amrron-rigctld.service
+_TEST_RIGCTLD_UNIT=rngr-rigctld.service
 _TEST_RIGCTLD_ADDR=127.0.0.1:4532
 
 _test_usage() {

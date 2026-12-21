@@ -164,7 +164,7 @@ row="$row \\
 [ -z "$note" ] || row="$row \\
   note=\"$note\""
 
-tmp="$(mktemp "${TMPDIR:-/tmp}/amrron-newapp.XXXXXX")"
+tmp="$(mktemp "${TMPDIR:-/tmp}/rngr-newapp.XXXXXX")"
 trap 'rm -f "$tmp"; _dev_cleanup' EXIT
 inserted=0
 while IFS= read -r line || [ -n "$line" ]; do

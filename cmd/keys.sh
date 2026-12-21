@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # summary: Optional keyboard setting: Caps Lock as a Hyper key (off unless you turn it on)
-# Sourced by bin/dispatch (amrron keys); defines cmd_main. The work is in lib/keys.sh.
+# Sourced by bin/dispatch (rngr keys); defines cmd_main. The work is in lib/keys.sh.
 
 _keys_usage() {
   cat <<U

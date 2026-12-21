@@ -370,7 +370,7 @@ _radio_groups() {
 }
 
 # radio_session_ready: rc 0 when this login session already has the groups that let the radio
-# apps open serial ports and sound cards (dialout, audio). `amrron radio` adds them, but new
+# apps open serial ports and sound cards (dialout, audio). `rngr radio` adds them, but new
 # groups only take effect at the next login, so until then the radio cannot be used.
 radio_session_ready() {
   local have g
@@ -665,22 +665,22 @@ radio_apply() {
     _radio_udev_match "$_RP_VID" "$_RP_PID" "$_RP_SERIAL"
     _radio_install_rule "$rules" "$_RADIO_MATCH" || return 1
   else
-    journal_file_uninstall radio "$(_radio_udev_dir)/60-amrron-digirig.rules" || return 1
+    journal_file_uninstall radio "$(_radio_udev_dir)/60-rngr-digirig.rules" || return 1
   fi
   if [ "$use_cat" = 1 ]; then
     _radio_usb_props "$(_radio_byid_dir)/$cat_n" \
       || { log_error "Could not read the USB details of $cat_n. Unplug it, plug it back in and retry."; return 1; }
     _radio_udev_match "$_RP_VID" "$_RP_PID" "$_RP_SERIAL" "$_RP_IF"
-    _radio_install_rule 60-amrron-radio.rules "$_RADIO_MATCH" || return 1
+    _radio_install_rule 60-rngr-radio.rules "$_RADIO_MATCH" || return 1
   else
-    journal_file_uninstall radio "$(_radio_udev_dir)/60-amrron-radio.rules" || return 1
+    journal_file_uninstall radio "$(_radio_udev_dir)/60-rngr-radio.rules" || return 1
   fi
   # SDR++'s receiver rules are journaled under "radio" too (sdrpp::configure), so
-  # `amrron radio --undo` removed them: put them back while SDR++ is installed.
+  # `rngr radio --undo` removed them: put them back while SDR++ is installed.
   # state_get returns 1 when SDR++ has no state row: not installed.
   sdr_st="$(state_get sdrpp status)" || sdr_st=""
   if [ "$sdr_st" = ok ]; then
-    journal_file_install radio "$XX_REPO_DIR/config/udev/60-amrron-sdr.rules" "$(_radio_udev_dir)/60-amrron-sdr.rules" 0644 || return 1
+    journal_file_install radio "$XX_REPO_DIR/config/udev/60-rngr-sdr.rules" "$(_radio_udev_dir)/60-rngr-sdr.rules" 0644 || return 1
   fi
   _radio_udev_reload || return 1
   # shellcheck disable=SC2086  # the group list is split on purpose
@@ -704,14 +704,14 @@ radio_apply() {
 # radio_sdr_apply [rtlsdr]: udev rules for RTL-SDR, HackRF and Airspy plus the plugdev
 # group; with "rtlsdr" also stop Linux's TV driver from grabbing an RTL-SDR stick.
 radio_sdr_apply() {
-  local src="$XX_REPO_DIR/config/udev/60-amrron-sdr.rules"
-  local bl="$XX_REPO_DIR/config/modprobe/amrron-rtlsdr-blacklist.conf"
+  local src="$XX_REPO_DIR/config/udev/60-rngr-sdr.rules"
+  local bl="$XX_REPO_DIR/config/modprobe/rngr-rtlsdr-blacklist.conf"
   [ -f "$src" ] || { log_error "$src is missing. Re-run the installer to restore it."; return 1; }
   _radio_udev_prepare || return 1
-  journal_file_install radio "$src" "$(_radio_udev_dir)/60-amrron-sdr.rules" 0644 || return 1
+  journal_file_install radio "$src" "$(_radio_udev_dir)/60-rngr-sdr.rules" 0644 || return 1
   if [ "${1:-}" = rtlsdr ]; then
     [ -f "$bl" ] || { log_error "$bl is missing. Re-run the installer to restore it."; return 1; }
-    journal_file_install radio "$bl" "$(_radio_modprobe_dir)/amrron-rtlsdr-blacklist.conf" 0644 || return 1
+    journal_file_install radio "$bl" "$(_radio_modprobe_dir)/rngr-rtlsdr-blacklist.conf" 0644 || return 1
     ui_note "RTL-SDR: Linux normally treats the stick as a TV tuner and locks it. That TV driver is now switched off so SDR programs can use the stick. Unplug the stick and plug it back in (or restart) for this to take effect."
   fi
   _radio_udev_reload || return 1
@@ -723,8 +723,8 @@ radio_sdr_apply() {
 # the GPS all the time (-n) and chrony takes the time from gpsd's shared memory segment 0.
 # Adapted from AmRRON's setup script (gitlab.com/amrron/setup-scripts, GPL-3.0, S:2026-2075),
 # but as journaled drop-in files with an undo, and the GPS named by /dev/serial/by-id.
-# Everything is journaled under its own scope "gps": `amrron radio --undo` leaves the clock alone,
-# and `gps_time_off` (amrron grid --gps-time-off) is the undo.
+# Everything is journaled under its own scope "gps": `rngr radio --undo` leaves the clock alone,
+# and `gps_time_off` (rngr grid --gps-time-off) is the undo.
 
 _gps_chrony_conf() { printf '%s\n' "${XX_CHRONY_CONF:-/etc/chrony/chrony.conf}"; }
 _gps_chrony_confd() { printf '%s\n' "${XX_CHRONY_CONFD:-/etc/chrony/conf.d}"; }
@@ -823,7 +823,7 @@ gps_time_apply() {
   fi
   tdir="$(mktemp -d "$XX_STATE_DIR/gps.XXXXXX")" || { log_error "Could not create a temporary folder in $XX_STATE_DIR. Check free disk space."; return 1; }
   _gps_render "$XX_REPO_DIR/config/gpsd/gpsd.default" "/dev/serial/by-id/$dev" "$tdir/gpsd" \
-    && _gps_render "$XX_REPO_DIR/config/chrony/amrron-gps.conf" "" "$tdir/chrony" || rc=1
+    && _gps_render "$XX_REPO_DIR/config/chrony/rngr-gps.conf" "" "$tdir/chrony" || rc=1
   # Journaled first, so an undo restarts both services after their files are restored.
   if [ "$rc" = 0 ]; then journal_cmd gps "$_GPS_RESTART" "$_GPS_RESTART" || rc=1; fi
   if [ "$rc" = 0 ]; then journal_file_install gps "$tdir/gpsd" "$(_gps_default)" 0644 || rc=1; fi

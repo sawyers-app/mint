@@ -15,7 +15,7 @@ CAT_VALID_PLATFORMS="hf-digital hf-data winlink packet mesh messaging email file
 CAT_VALID_METHODS="apt deb appimage tarball apt-repo flatpak pipx source bookmark config"
 CAT_REQUIRED_FIELDS="name cat platform easy method desc"
 CAT_OPTIONAL_FIELDS="deps bin i386 core note pkg allow_float build_deps sha256 ver url stow_only menu icon hidden"
-# Sections of the AmRRON folder in the app menu (lib/menu.sh). An app's `menu` field picks
+# Sections of the Ranger folder in the app menu (lib/menu.sh). An app's `menu` field picks
 # one; without it the section follows the app's cat.
 CAT_VALID_MENUS="digital winlink packet rig sdr mesh programming propagation maps comms email security utilities"
 CAT_METHOD_FIELDS="build key_url key_fpr sources"

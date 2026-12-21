@@ -1,5 +1,5 @@
 # Adapted from OpenTAK Server's installer (github.com/brian7704/OpenTAKServer-Installer,
-# GPL-3.0, commit 0381aac). Written by amrron setup --only opentakserver; {{HOME}} is your
+# GPL-3.0, commit 0381aac). Written by rngr setup --only opentakserver; {{HOME}} is your
 # home folder. Removing OpenTAK Server takes this file away again.
 # Enables HTTPS requests on port 8446 only for automatic certificate enrollment
 server {

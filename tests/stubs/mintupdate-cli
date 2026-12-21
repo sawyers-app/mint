@@ -7,7 +7,7 @@
 #            (default 0: like the real one, it exits 0 even when apt-get fails; only a
 #            Python error exits 1). MINTUPDATE_STUB_INT=1 sends SIGINT to its whole
 #            process group, like Ctrl+C on the terminal (run the command under
-#            `setsid -w`, so the group is amrron's alone: under bare `timeout` the group
+#            `setsid -w`, so the group is rngr's alone: under bare `timeout` the group
 #            includes timeout, which forwards the signal a second time). Upgrades are counted in
 #            $STUB_LOG.mu-upgrades.
 #            MINTUPDATE_STUB_PROGRESS=1 prints what apt-get prints while updating 3 packages
@@ -28,7 +28,7 @@ case "${1:-}" in
     exit "${MINTUPDATE_STUB_LIST_RC:-0}" ;;
   upgrade)
     echo $((ran + 1)) > "$cnt"
-    # MINTUPDATE_STUB_INT=2 (run under `setsid -w`): SIGINT to amrron's main process only
+    # MINTUPDATE_STUB_INT=2 (run under `setsid -w`): SIGINT to rngr's main process only
     # (the group leader), so the sudo refresher is still alive when the handler stops it;
     # the pgrep stub then sends a second Ctrl+C to the whole group mid-handler.
     if [ "${MINTUPDATE_STUB_INT:-}" = 2 ]; then

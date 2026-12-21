@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dev/bump-meshcore: rebuild config/meshcore/firmware.tsv (the firmware `amrron meshcore` can
+# dev/bump-meshcore: rebuild config/meshcore/firmware.tsv (the firmware `rngr meshcore` can
 # flash) from MeshCore's GitHub releases, and print the diff.
 #
 #   dev/bump-meshcore            the newest companion-v<ver> release (repeater-v<ver> must exist too)
@@ -162,7 +162,7 @@ if [ -s "$TMP/flasher-erasers" ]; then
 fi
 
 {
-  printf '# MeshCore firmware for the amrron meshcore command. Made by dev/bump-meshcore from MeshCore releases: do not edit by hand.\n'
+  printf '# MeshCore firmware for the rngr meshcore command. Made by dev/bump-meshcore from MeshCore releases: do not edit by hand.\n'
   printf '# Columns: board, role, chip family, file, download URL, sha256 (GitHub'"'"'s digest, or computed for web-flasher erasers).\n'
   printf '# version: %s\n' "$VER"
   LC_ALL=C sort -t "$(printf '\t')" -k1,1f -k2,2 "$TMP/body"

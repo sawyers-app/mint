@@ -18,7 +18,7 @@ setup() {
   printf '#!/bin/sh\nprintf "keyd %%s\\n" "$*" >> "%s"\nexit "${KEYD_STUB_RC:-0}"\n' "$STUB_LOG" > "$XX_STOW_TARGET/bin/keyd"
   chmod +x "$XX_STOW_TARGET/bin/keyd"
   export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
-  HELPER="$REPO_ROOT/config/keys/amrron-cinnamon-shortcut.sh"
+  HELPER="$REPO_ROOT/config/keys/rngr-cinnamon-shortcut.sh"
   CUSTOM=org.cinnamon.desktop.keybindings.custom-keybinding:/org/cinnamon/desktop/keybindings/custom-keybindings
 }
 
@@ -103,7 +103,7 @@ setup() {
   [[ "$output" == *"right-click"* ]]
   [ "$(gsettings get org.cinnamon.desktop.keybindings.wm activate-window-menu)" = "@as []" ]
   [ "$(gsettings get "$CUSTOM/custom0/" binding)" = "['<Alt>space']" ]
-  [ "$(journal_list install | grep -c 'amrron-cinnamon-shortcut.sh')" -eq 2 ]
+  [ "$(journal_list install | grep -c 'rngr-cinnamon-shortcut.sh')" -eq 2 ]
 }
 
 @test "shortcut: unset gives the keys back to the window menu and removes the shortcut" {
@@ -204,7 +204,7 @@ setup() {
   rm "$XX_STOW_TARGET/bin/keyd"
   run keys_hyper_on
   [ "$status" -eq 1 ]
-  [[ "$output" == *"amrron setup --only keyd"* ]]
+  [[ "$output" == *"rngr setup --only keyd"* ]]
 }
 
 @test "hyper: off by default; nothing about keyd changes unless you turn it on" {
@@ -212,11 +212,11 @@ setup() {
   [ ! -e "$XX_KEYD_DIR/default.conf" ]
 }
 
-# ---- amrron keys -----------------------------------------------------------------------
+# ---- rngr keys -----------------------------------------------------------------------
 
 _load_cmd() { source "$REPO_ROOT/cmd/keys.sh"; }
 
-@test "amrron keys --help explains Hyper in one line, through the dispatcher" {
+@test "rngr keys --help explains Hyper in one line, through the dispatcher" {
   run "$REPO_ROOT/bin/dispatch" keys --help
   [ "$status" -eq 0 ]
   [[ "$output" == *"--hyper on"* ]]
@@ -225,7 +225,7 @@ _load_cmd() { source "$REPO_ROOT/cmd/keys.sh"; }
   [ "$status" -eq 2 ]
 }
 
-@test "amrron keys --hyper on installs keyd first when it is missing" {
+@test "rngr keys --hyper on installs keyd first when it is missing" {
   _load_cmd
   rm "$XX_STOW_TARGET/bin/keyd"
   run_install() {
@@ -239,18 +239,18 @@ _load_cmd() { source "$REPO_ROOT/cmd/keys.sh"; }
   [ "$(keys_hyper_status)" = on ]
 }
 
-@test "amrron keys --hyper on: keyd that will not install stops with a fix" {
+@test "rngr keys --hyper on: keyd that will not install stops with a fix" {
   _load_cmd
   rm "$XX_STOW_TARGET/bin/keyd"
   run_install() { return 3; }
   cat_load "$REPO_ROOT/apps.sh"
   run cmd_main --hyper on
   [ "$status" -eq 1 ]
-  [[ "$output" == *"amrron log"* ]]
+  [[ "$output" == *"rngr log"* ]]
   [ "$(keys_hyper_status)" = off ]
 }
 
-@test "amrron keys --status and --hyper off" {
+@test "rngr keys --status and --hyper off" {
   _load_cmd
   run cmd_main --status
   [ "$status" -eq 0 ]
@@ -263,7 +263,7 @@ _load_cmd() { source "$REPO_ROOT/cmd/keys.sh"; }
   [ "$(keys_hyper_status)" = off ]
 }
 
-@test "amrron keys with no options: explains, asks, and does nothing on no" {
+@test "rngr keys with no options: explains, asks, and does nothing on no" {
   _load_cmd
   run cmd_main <<< "n"
   [ "$status" -eq 0 ]
@@ -284,7 +284,7 @@ _load_cmd() { source "$REPO_ROOT/cmd/keys.sh"; }
   [ "$(cat_get keyd sha256)" = 697089681915b89d9e98caf93d870dbd4abce768af8a647d54650a6a90744e26 ]
   [ "$(cat_get keyd url)" = https://github.com/rvaiya/keyd/archive/refs/tags/v2.6.0.tar.gz ]
   [ "$(cat_get keyd stow_only)" = bin ]
-  [[ "$(cat_get keyd note)" == *"amrron keys"* ]]
+  [[ "$(cat_get keyd note)" == *"rngr keys"* ]]
 }
 
 @test "keyd: installing it switches nothing on (Caps Lock unchanged until you opt in)" {
@@ -311,31 +311,31 @@ _load_cmd() { source "$REPO_ROOT/cmd/keys.sh"; }
 _line() { grep -n -- "$1" "$STUB_LOG" | head -n 1 | cut -d: -f1; }
 
 @test "I3 helper: a change that does not stick (no session bus) is an error, not a silent success" {
-  GSETTINGS_STUB_NO_COMMIT=1 run bash "$HELPER" add "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
+  GSETTINGS_STUB_NO_COMMIT=1 run bash "$HELPER" add "Vicinae (rngr)" "<Alt>space" "vicinae toggle"
   [ "$status" -ne 0 ]
   [[ "$output" == *"did not stick"* ]]
-  bash "$HELPER" add "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
-  GSETTINGS_STUB_NO_COMMIT=1 run bash "$HELPER" del "Vicinae (amrron)"
+  bash "$HELPER" add "Vicinae (rngr)" "<Alt>space" "vicinae toggle"
+  GSETTINGS_STUB_NO_COMMIT=1 run bash "$HELPER" del "Vicinae (rngr)"
   [ "$status" -ne 0 ]
   GSETTINGS_STUB_NO_COMMIT=1 run bash "$HELPER" wm-free "<Alt>space"
   [ "$status" -ne 0 ]
 }
 
 @test "I3 unset: no session bus keeps the journal rows and says to run the removal from the desktop" {
-  keys_shortcut_set "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
+  keys_shortcut_set "Vicinae (rngr)" "<Alt>space" "vicinae toggle"
   unset DBUS_SESSION_BUS_ADDRESS
-  run keys_shortcut_unset "Vicinae (amrron)" "<Alt>space" "vicinae toggle" vicinae
+  run keys_shortcut_unset "Vicinae (rngr)" "<Alt>space" "vicinae toggle" vicinae
   [ "$status" -eq 0 ]
   [[ "$output" == *"from your desktop"* ]]
-  [[ "$output" == *"amrron setup --remove vicinae"* ]]
-  [ "$(journal_list install | grep -c 'amrron-cinnamon-shortcut.sh')" -eq 2 ]
+  [[ "$output" == *"rngr setup --remove vicinae"* ]]
+  [ "$(journal_list install | grep -c 'rngr-cinnamon-shortcut.sh')" -eq 2 ]
 }
 
 @test "I3 unset: a gsettings change that does not stick keeps the rows to retry" {
-  keys_shortcut_set "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
-  GSETTINGS_STUB_NO_COMMIT=1 run keys_shortcut_unset "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
+  keys_shortcut_set "Vicinae (rngr)" "<Alt>space" "vicinae toggle"
+  GSETTINGS_STUB_NO_COMMIT=1 run keys_shortcut_unset "Vicinae (rngr)" "<Alt>space" "vicinae toggle"
   [ "$status" -ne 0 ]
-  [ "$(journal_list install | grep -c 'amrron-cinnamon-shortcut.sh')" -eq 2 ]
+  [ "$(journal_list install | grep -c 'rngr-cinnamon-shortcut.sh')" -eq 2 ]
 }
 
 @test "I2 helper: find-command reports a shortcut that already runs a command, whatever its name" {
@@ -355,7 +355,7 @@ _line() { grep -n -- "$1" "$STUB_LOG" | head -n 1 | cut -d: -f1; }
   gsettings set "$CUSTOM/custom0/" name "'Vicinae'"
   gsettings set "$CUSTOM/custom0/" command "'vicinae toggle'"
   gsettings set "$CUSTOM/custom0/" binding "['<Super>space']"
-  run keys_shortcut_set "Vicinae (amrron)" "<Alt>space" "/home/u/.local/bin/vicinae toggle" "" "vicinae toggle"
+  run keys_shortcut_set "Vicinae (rngr)" "<Alt>space" "/home/u/.local/bin/vicinae toggle" "" "vicinae toggle"
   [ "$status" -eq 0 ]
   [[ "$output" == *"already open"* ]]
   [[ "$output" == *"Super+Space"* ]]
@@ -366,19 +366,19 @@ _line() { grep -n -- "$1" "$STUB_LOG" | head -n 1 | cut -d: -f1; }
 
 @test "I2 set: a slot with our name but no journal row is someone else's: it counts as a conflict" {
   gsettings set org.cinnamon.desktop.keybindings custom-list "['custom0']"
-  gsettings set "$CUSTOM/custom0/" name "'Vicinae (amrron)'"
+  gsettings set "$CUSTOM/custom0/" name "'Vicinae (rngr)'"
   gsettings set "$CUSTOM/custom0/" command "'something else'"
   gsettings set "$CUSTOM/custom0/" binding "['<Alt>space']"
-  run keys_shortcut_set "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
+  run keys_shortcut_set "Vicinae (rngr)" "<Alt>space" "vicinae toggle"
   [[ "$output" == *"already used"* ]]
   [ -z "$(journal_list install)" ]
 }
 
 @test "set: our shortcut deleted by hand is added again on reinstall" {
-  keys_shortcut_set "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
-  bash "$HELPER" del "Vicinae (amrron)"
-  keys_shortcut_set "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
-  bash "$HELPER" has "Vicinae (amrron)"
+  keys_shortcut_set "Vicinae (rngr)" "<Alt>space" "vicinae toggle"
+  bash "$HELPER" del "Vicinae (rngr)"
+  keys_shortcut_set "Vicinae (rngr)" "<Alt>space" "vicinae toggle"
+  bash "$HELPER" has "Vicinae (rngr)"
   [ "$(journal_list install | grep -c ' add ')" -eq 1 ]
 }
 
@@ -428,18 +428,18 @@ _line() { grep -n -- "$1" "$STUB_LOG" | head -n 1 | cut -d: -f1; }
   SYSTEMCTL_STUB_INACTIVE=keyd run _doctor_keys
   [[ "$output" == *"keyd is not running"* ]]
   [[ "$output" == *"sudo systemctl restart keyd"* ]]
-  [[ "$output" == *"amrron keys --hyper off"* ]]
+  [[ "$output" == *"rngr keys --hyper off"* ]]
 }
 
 @test "M3 doctor: Vicinae's Alt+Space shortcut gone while recorded is a problem with a fix" {
   source "$REPO_ROOT/cmd/doctor.sh"
-  keys_shortcut_set "Vicinae (amrron)" "<Alt>space" "vicinae toggle"
+  keys_shortcut_set "Vicinae (rngr)" "<Alt>space" "vicinae toggle"
   run _doctor_keys
   [[ "$output" != *"✗"* ]]
-  bash "$HELPER" del "Vicinae (amrron)"
+  bash "$HELPER" del "Vicinae (rngr)"
   run _doctor_keys
   [[ "$output" == *"Alt+Space"* ]]
-  [[ "$output" == *"amrron setup --reinstall --only vicinae"* ]]
+  [[ "$output" == *"rngr setup --reinstall --only vicinae"* ]]
 }
 
 @test "M3 doctor: nothing about keys is shown when neither was set up" {

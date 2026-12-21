@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # summary: OpenTAK Server: show its login, open its firewall ports, plain ports on/off
-# amrron opentak: sourced by bin/dispatch, which has loaded the catalog with this add-on's
+# rngr opentak: sourced by bin/dispatch, which has loaded the catalog with this add-on's
 # catalog.sh (where the OpenTAK Server install lives). Passwords are printed on your screen
 # only, never logged.
 

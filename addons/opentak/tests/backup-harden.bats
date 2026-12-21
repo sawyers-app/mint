@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# OpenTAK Server add-on: its part of 'amrron backup' / 'amrron restore' (opentakserver::backup)
-# and of 'amrron harden --undo' (opentakserver::harden_undo_note). Moved from
+# OpenTAK Server add-on: its part of 'rngr backup' / 'rngr restore' (opentakserver::backup)
+# and of 'rngr harden --undo' (opentakserver::harden_undo_note). Moved from
 # tests/unit/backup.bats and tests/unit/harden.bats.
 load '../../../tests/helpers'
 bats_require_minimum_version 1.5.0

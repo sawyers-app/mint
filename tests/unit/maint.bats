@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# amrron doctor / log / update (cmd/doctor.sh, cmd/log.sh, cmd/update.sh).
+# rngr doctor / log / update (cmd/doctor.sh, cmd/log.sh, cmd/update.sh).
 load '../helpers'
 bats_require_minimum_version 1.5.0
 
@@ -200,7 +200,7 @@ write_radio_conf() { # extra lines…
   write_radio_conf
   export APT_STUB_SIM_OUT="$(printf 'Inst a [1] (2 x)\nInst b [1] (2 x)\nInst c [1] (2 x)\nConf a (2 x)')"
   run -0 cmd_main
-  [[ "$output" == *'• 3 system updates waiting — run `amrron setup --upgrade` or use Update Manager'* ]]
+  [[ "$output" == *'• 3 system updates waiting — run `rngr setup --upgrade` or use Update Manager'* ]]
   grep -q '^apt-get -s dist-upgrade' "$STUB_LOG"
   run -1 grep -q '^sudo ' "$STUB_LOG"
   # a real problem still fails, with the line shown
@@ -236,12 +236,12 @@ write_radio_conf() { # extra lines…
   # the real lib/modes.sh is loaded: rigctld only runs for cat/rts PTT or when a CAT device is set
   printf 'winlink-ardop\n' > "$XX_STATE_DIR/mode"
   printf 'XX_CAT_DEV=none\nXX_PTT_METHOD=vox\n' > "$XX_CONFIG_DIR/radio.conf"
-  SYSTEMCTL_STUB_INACTIVE="amrron-rigctld.service" run -0 cmd_main
-  run -1 grep -q 'amrron-rigctld' "$STUB_LOG"
-  grep -q 'is-active amrron-pat.service' "$STUB_LOG"
+  SYSTEMCTL_STUB_INACTIVE="rngr-rigctld.service" run -0 cmd_main
+  run -1 grep -q 'rngr-rigctld' "$STUB_LOG"
+  grep -q 'is-active rngr-pat.service' "$STUB_LOG"
   write_radio_conf 'XX_PTT_METHOD=cat'
-  SYSTEMCTL_STUB_INACTIVE="amrron-rigctld.service" run -1 cmd_main
-  [[ "$output" == *"amrron-rigctld.service is not running"* ]]
+  SYSTEMCTL_STUB_INACTIVE="rngr-rigctld.service" run -1 cmd_main
+  [[ "$output" == *"rngr-rigctld.service is not running"* ]]
 }
 
 @test "doctor: notes installed apps that are not in the catalog" {
@@ -263,7 +263,7 @@ write_radio_conf() { # extra lines…
 }
 
 # vara_tool <name> <label> <prefix> <exe path in the prefix>: the launcher + menu entry
-# `amrron vara` writes for VarAC, Winlink Express or a kept VARA (its own writer).
+# `rngr vara` writes for VarAC, Winlink Express or a kept VARA (its own writer).
 vara_tool() {
   ( _VARA_PFX="$3"; source "$REPO_ROOT/cmd/vara.sh"; _vara_write_entry "$1" "$2" "test" "$3/drive_c/$4" )
   mkdir -p "$(dirname "$3/drive_c/$4")"; : > "$3/drive_c/$4"
@@ -598,15 +598,15 @@ C
   state_set vara-hf 4.8.9 manual ok
   state_set vara-fm float manual failed:user_skipped
   mkdir -p "$XX_DATA_DIR/bin"
-  printf '#!/bin/sh\n' > "$XX_DATA_DIR/bin/amrron-vara-hf"
-  chmod +x "$XX_DATA_DIR/bin/amrron-vara-hf"
+  printf '#!/bin/sh\n' > "$XX_DATA_DIR/bin/rngr-vara-hf"
+  chmod +x "$XX_DATA_DIR/bin/rngr-vara-hf"
   run -0 cmd_main
   [[ "$output" == *"✓ VARA HF"* ]]
-  [[ "$output" == *"VARA FM is not set up"*"amrron vara --fm"* ]]
+  [[ "$output" == *"VARA FM is not set up"*"rngr vara --fm"* ]]
   [[ "$output" != *"not in this version's catalog"* ]]
-  rm "$XX_DATA_DIR/bin/amrron-vara-hf"
+  rm "$XX_DATA_DIR/bin/rngr-vara-hf"
   run -1 cmd_main
-  [[ "$output" == *"VARA HF"*"amrron vara --hf"* ]]
+  [[ "$output" == *"VARA HF"*"rngr vara --hf"* ]]
 }
 
 @test "minor5: update --post skips VARA rows quietly (they are not catalog apps)" {
@@ -635,7 +635,7 @@ C
   grep -qx RENDER "$STUB_LOG"
   template_render_all() { return 1; }
   run -0 cmd_main --apps
-  [[ "$output" == *"amrron user --edit"* ]]
+  [[ "$output" == *"rngr user --edit"* ]]
 }
 
 # ---------------------------------------------------------------- weekly update notice
@@ -656,7 +656,7 @@ UNITDIR() { printf '%s/systemd/user\n' "$XDG_CONFIG_HOME"; }
   [ -z "$output" ]
   [ "$(cat "$XX_STATE_DIR/update-available")" = v0.2.0 ]
   [ "$(grep -c '^notify-send' "$STUB_LOG")" -eq 1 ]
-  grep -q '^notify-send .*amrron v0.2.0 is available — run: amrron update' "$STUB_LOG"
+  grep -q '^notify-send .*rngr v0.2.0 is available — run: rngr update' "$STUB_LOG"
   run -0 dispatch update --check --notify-only
   [ "$(grep -c '^notify-send' "$STUB_LOG")" -eq 1 ]
   [ "$(git -C "$XX_REPO_DIR" describe --tags --exact-match)" = v0.1.0 ]
@@ -706,24 +706,24 @@ UNITDIR() { printf '%s/systemd/user\n' "$XDG_CONFIG_HOME"; }
 @test "notice: --notify on writes and switches on the weekly timer (journaled); off switches it off and removes it" {
   make_origin; notice_env
   run -0 dispatch update --notify on
-  grep -qx 'OnCalendar=weekly' "$(UNITDIR)/amrron-update-check.timer"
-  grep -qx 'Persistent=true' "$(UNITDIR)/amrron-update-check.timer"
-  grep -qx 'RandomizedDelaySec=6h' "$(UNITDIR)/amrron-update-check.timer"
-  grep -q "^ExecStart=.*bin/dispatch\"\? update --check --notify-only$" "$(UNITDIR)/amrron-update-check.service"
-  grep -q 'systemctl --user enable --now amrron-update-check.timer' "$STUB_LOG"
-  journal_list update | grep -q 'amrron-update-check.timer'
+  grep -qx 'OnCalendar=weekly' "$(UNITDIR)/rngr-update-check.timer"
+  grep -qx 'Persistent=true' "$(UNITDIR)/rngr-update-check.timer"
+  grep -qx 'RandomizedDelaySec=6h' "$(UNITDIR)/rngr-update-check.timer"
+  grep -q "^ExecStart=.*bin/dispatch\"\? update --check --notify-only$" "$(UNITDIR)/rngr-update-check.service"
+  grep -q 'systemctl --user enable --now rngr-update-check.timer' "$STUB_LOG"
+  journal_list update | grep -q 'rngr-update-check.timer'
   printf 'v0.2.0\n' > "$XX_STATE_DIR/update-available"
   run -0 dispatch update --notify off
-  [ ! -e "$(UNITDIR)/amrron-update-check.timer" ]
-  [ ! -e "$(UNITDIR)/amrron-update-check.service" ]
-  grep -q 'systemctl --user disable --now amrron-update-check.timer' "$STUB_LOG"
+  [ ! -e "$(UNITDIR)/rngr-update-check.timer" ]
+  [ ! -e "$(UNITDIR)/rngr-update-check.service" ]
+  grep -q 'systemctl --user disable --now rngr-update-check.timer' "$STUB_LOG"
   [ -z "$(journal_list update)" ]
   [ ! -e "$XX_STATE_DIR/update-available" ]
   # off stays off: the check does nothing and an update does not switch it back on
   run -0 dispatch update --check --notify-only
   [ ! -e "$XX_STATE_DIR/update-available" ]
   run -0 dispatch update --post v0.1.0
-  [ ! -e "$(UNITDIR)/amrron-update-check.timer" ]
+  [ ! -e "$(UNITDIR)/rngr-update-check.timer" ]
   run -2 dispatch update --notify maybe
 }
 
@@ -732,8 +732,8 @@ UNITDIR() { printf '%s/systemd/user\n' "$XDG_CONFIG_HOME"; }
   run -0 dispatch update --notify on
   export SYSTEMCTL_STUB_SYSRUN_RC=1
   run -0 dispatch update --notify off
-  [ ! -e "$(UNITDIR)/amrron-update-check.timer" ]
-  [ ! -e "$(UNITDIR)/timers.target.wants/amrron-update-check.timer" ]
+  [ ! -e "$(UNITDIR)/rngr-update-check.timer" ]
+  [ ! -e "$(UNITDIR)/timers.target.wants/rngr-update-check.timer" ]
   [ -z "$(journal_list update)" ]
 }
 
@@ -743,7 +743,7 @@ UNITDIR() { printf '%s/systemd/user\n' "$XDG_CONFIG_HOME"; }
   run -0 dispatch update
   [ "$(git -C "$XX_REPO_DIR" describe --tags --exact-match)" = v0.2.0 ]
   [ ! -e "$XX_STATE_DIR/update-available" ]
-  [ -f "$(UNITDIR)/amrron-update-check.timer" ]
+  [ -f "$(UNITDIR)/rngr-update-check.timer" ]
 }
 
 @test "notice: any interactive command prints one line about the waiting update" {
@@ -751,7 +751,7 @@ UNITDIR() { printf '%s/systemd/user\n' "$XDG_CONFIG_HOME"; }
   printf 'v0.2.0\n' > "$XX_STATE_DIR/update-available"
   export XX_TEST_TTY=1
   run dispatch log --path
-  [[ "$output" == *"amrron v0.2.0 is available. Run: amrron update"* ]]
+  [[ "$output" == *"rngr v0.2.0 is available. Run: rngr update"* ]]
   [ "$(grep -c 'is available' <<< "$output")" -eq 1 ]
 }
 
@@ -787,8 +787,8 @@ UNITDIR() { printf '%s/systemd/user\n' "$XDG_CONFIG_HOME"; }
   run _doctor_update_notice
   [[ "$output" == *"weekly update check is off"* ]]
   [[ "$output" == *"$XX_PREFIX update --notify on"* ]]
-  mkdir -p "$(UNITDIR)"; : > "$(UNITDIR)/amrron-update-check.timer"
-  export SYSTEMCTL_STUB_ENABLED="amrron-update-check.timer"
+  mkdir -p "$(UNITDIR)"; : > "$(UNITDIR)/rngr-update-check.timer"
+  export SYSTEMCTL_STUB_ENABLED="rngr-update-check.timer"
   run _doctor_update_notice
   [[ "$output" == *"weekly update check is on"* ]]
   [[ "$output" != *"is available"* ]]
@@ -856,9 +856,9 @@ date_origin() { # make_origin, plus date tags on new commits: v26.12.18, v26.12.
   [ "$(cat "$XX_STATE_DIR/update-available")" = v26.12.18.2 ]
   export XX_TEST_TTY=1
   run dispatch log --path
-  [[ "$output" == *"amrron v26.12.18.2 is available"* ]]
-  run -0 env XX_STATE_DIR="$XX_STATE_DIR" XX_CONFIG_DIR="$XX_CONFIG_DIR" "$REPO_ROOT/config/conky/amrron-status.sh" update
-  [ "$output" = "v26.12.18.2: amrron update" ]
+  [[ "$output" == *"rngr v26.12.18.2 is available"* ]]
+  run -0 env XX_STATE_DIR="$XX_STATE_DIR" XX_CONFIG_DIR="$XX_CONFIG_DIR" "$REPO_ROOT/config/conky/rngr-status.sh" update
+  [ "$output" = "v26.12.18.2: rngr update" ]
 }
 
 # ---------------------------------------------------------------- --version
@@ -891,7 +891,7 @@ date_origin() { # make_origin, plus date tags on new commits: v26.12.18, v26.12.
 }
 
 @test "the weekly update check has a start timeout so a stalled download can't block next week's" {
-  grep -qx 'TimeoutStartSec=15min' "$XX_REPO_DIR/config/templates/systemd/amrron-update-check.service.tmpl"
+  grep -qx 'TimeoutStartSec=15min' "$XX_REPO_DIR/config/templates/systemd/rngr-update-check.service.tmpl"
 }
 
 @test "nocall: doctor shows the listen-only note without a callsign, and it is not a failure" {
@@ -900,7 +900,7 @@ date_origin() { # make_origin, plus date tags on new commits: v26.12.18, v26.12.
   write_radio_conf
   printf 'XX_CALL=NOCALL\nXX_GRID=\n' > "$XX_CONFIG_DIR/user.conf"
   run -0 cmd_main
-  [[ "$output" == *"No callsign set: the radio apps are set up to listen only. Don't transmit until you have a license and have run: amrron user --edit"* ]]
+  [[ "$output" == *"No callsign set: the radio apps are set up to listen only. Don't transmit until you have a license and have run: rngr user --edit"* ]]
   printf 'XX_CALL=KD7ABC\nXX_GRID=CN87\n' > "$XX_CONFIG_DIR/user.conf"
   run -0 cmd_main
   [[ "$output" != *"No callsign set"* ]]

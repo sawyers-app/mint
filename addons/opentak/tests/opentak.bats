@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# OpenTAK Server add-on (addons/opentak): install, check, doctor, remove and 'amrron opentak'
+# OpenTAK Server add-on (addons/opentak): install, check, doctor, remove and 'rngr opentak'
 # (moved from tests/unit/apps-p11-g7.bats, Phase 1.1 group G7), plus existing installs
 # read the same after the move into the add-on folder.
 load '../../../tests/helpers'
@@ -314,7 +314,7 @@ ots_pw() { sed -n 's#.*postgresql+psycopg://ots:\([^@]*\)@.*#\1#p' "$HOME/ots/co
 
 # ---- Review fixes (C1, C2, I1-I6, M1-M8) ----
 
-# ots_cmd <args>: run `amrron opentak <args>` in this shell (cmd/opentak.sh, catalog loaded).
+# ots_cmd <args>: run `rngr opentak <args>` in this shell (cmd/opentak.sh, catalog loaded).
 ots_cmd() {
   unset -f cmd_main
   source "$OTS/cmd/opentak.sh"
@@ -361,7 +361,7 @@ rmq_pw() { sed -n 's/^OTS_RABBITMQ_PASSWORD: //p' "$HOME/ots/config.yml"; }
   run -1 secret_get opentakserver_admin
 }
 
-@test "OTS C1: 'amrron opentak password' shows the web login and the passwords made at install" {
+@test "OTS C1: 'rngr opentak password' shows the web login and the passwords made at install" {
   ots_env
   run ots_cmd password
   [ "$status" -ne 0 ]
@@ -488,7 +488,7 @@ rmq_pw() { sed -n 's/^OTS_RABBITMQ_PASSWORD: //p' "$HOME/ots/config.yml"; }
   [[ "$output" == "bad"*"no firewall"* ]]
 }
 
-@test "OTS I3: amrron doctor runs the OpenTAK Server and AmRRON key checks for installed apps" {
+@test "OTS I3: rngr doctor runs the OpenTAK Server and AmRRON key checks for installed apps" {
   ots_env
   unset -f cmd_main; source "$REPO_ROOT/cmd/doctor.sh"
   opentakserver::check() { return 0; }
@@ -504,7 +504,7 @@ rmq_pw() { sed -n 's/^OTS_RABBITMQ_PASSWORD: //p' "$HOME/ots/config.yml"; }
   [[ "$output" == *"KEYS probe note"* ]]
 }
 
-@test "OTS M6: 'amrron opentak firewall' opens the ports (LAN only) without a reinstall, and remove deletes them" {
+@test "OTS M6: 'rngr opentak firewall' opens the ports (LAN only) without a reinstall, and remove deletes them" {
   ots_env
   method_install opentakserver
   run -1 grep -q '^ufw allow' "$STUB_LOG"
@@ -711,7 +711,7 @@ rmq_pw() { sed -n 's/^OTS_RABBITMQ_PASSWORD: //p' "$HOME/ots/config.yml"; }
     "$(( $(grep -n 'ROLE ots WITH LOGIN PASSWORD' "$STUB_LOG.psql-stdin" | head -n1 | cut -d: -f1) - 1 ))" ]
 }
 
-@test "final B-m3: the install note says what 'amrron backup --with-secrets' keeps of ~/ots and how to save the database" {
+@test "final B-m3: the install note says what 'rngr backup --with-secrets' keeps of ~/ots and how to save the database" {
   ots_env
   method_install opentakserver
   notes | grep -q -- "$XX_PREFIX backup --with-secrets"
@@ -735,14 +735,14 @@ rmq_pw() { sed -n 's/^OTS_RABBITMQ_PASSWORD: //p' "$HOME/ots/config.yml"; }
   printf 'web-pw-before\n' | XX_UI=plain secret_set opentakserver_admin >/dev/null
   printf 'ca-pw-before\n' | XX_UI=plain secret_set opentakserver_ca >/dev/null
   state_set opentakserver 1.8.4 config ok
-  # The catalog as `amrron update` leaves it: OpenTAK Server comes from the add-on folder.
+  # The catalog as `rngr update` leaves it: OpenTAK Server comes from the add-on folder.
   cat_load "$REPO_ROOT/apps.sh"
   [ "$(cat_get opentakserver ver)" = 1.8.4 ]
   run -0 method_check opentakserver
   run -0 ots_cmd password
   [[ "$output" == *"web-pw-before"* && "$output" == *"ca-pw-before"* ]]
   run -0 "$REPO_ROOT/bin/dispatch" help opentak
-  [[ "$output" == *"Usage: amrron opentak <password | firewall | plain on | plain off>"* ]]
+  [[ "$output" == *"Usage: rngr opentak <password | firewall | plain on | plain off>"* ]]
   # harden --undo and restore still speak for it (state read from opentakserver.done).
   run -0 opentakserver::harden_undo_note
   [[ "$output" == *"OpenTAK Server is installed"* ]]

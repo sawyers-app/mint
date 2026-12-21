@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# amrron setup (cmd/setup.sh) and the one-line bootstrap (install.sh).
+# rngr setup (cmd/setup.sh) and the one-line bootstrap (install.sh).
 load '../helpers'
 bats_require_minimum_version 1.5.0
 
@@ -38,17 +38,17 @@ harden_menu() { echo "harden_menu" >> "$CALLS"; }
 harden_apply() { echo "harden_apply $*" >> "$CALLS"; }
 harden_undo() { echo "harden_undo" >> "$CALLS"; }
 CAT
-  STATE="$XDG_STATE_HOME/amrron/state.tsv"
-  CONF="$XDG_CONFIG_HOME/amrron"
+  STATE="$XDG_STATE_HOME/rngr/state.tsv"
+  CONF="$XDG_CONFIG_HOME/rngr"
   # The Linux Mint update offer: the earlier tests model a user who already said no,
   # so their scripted answers are not used up by it. The upgrade tests remove this.
-  UPG="$XDG_STATE_HOME/amrron/system-update"
+  UPG="$XDG_STATE_HOME/rngr/system-update"
   mkdir -p "${UPG%/*}"
   printf 'declined 1\n' > "$UPG"
   export XX_REBOOT_REQUIRED_FILE="$BATS_TEST_TMPDIR/reboot-required"
 }
 
-amrron() { "$REPO_ROOT/bin/dispatch" "$@"; }
+rngr() { "$REPO_ROOT/bin/dispatch" "$@"; }
 
 have_user() { # write a user.conf so the first-run identity step is skipped
   mkdir -p "$CONF"
@@ -69,7 +69,7 @@ installed() { # installed <id…>: mark as already installed (state + check)
 @test "setup --only js8call --yes installs exactly hamlib then js8call" {
   have_user
   installed conky gum
-  run amrron setup --only js8call --yes
+  run rngr setup --only js8call --yes
   [ "$status" -eq 0 ]
   [ "$(cat "$CALLS")" = "$(printf 'install hamlib\ninstall js8call')" ]
   [[ "$output" == *"✓ JS8Call — installed"* ]]
@@ -77,7 +77,7 @@ installed() { # installed <id…>: mark as already installed (state + check)
 
 @test "setup --easy --yes installs every easy and core id, gum first, never hardens" {
   have_user
-  run amrron setup --easy --yes
+  run rngr setup --easy --yes
   [ "$status" -eq 0 ]
   [ "$(head -n 1 "$CALLS")" = "install gum" ]
   for i in gum conky hamlib js8call; do grep -qx "install $i" "$CALLS"; done
@@ -91,54 +91,54 @@ installed() { # installed <id…>: mark as already installed (state + check)
 
 @test "setup --easy --yes skips the VARA and radio offers and says what to run next" {
   have_user
-  run amrron setup --easy --yes
+  run rngr setup --easy --yes
   [ "$status" -eq 0 ]
-  [[ "$output" == *"amrron vara"* ]]
-  [[ "$output" == *"Next: run 'amrron radio' to connect your radio"* ]]
+  [[ "$output" == *"rngr vara"* ]]
+  [[ "$output" == *"Next: run 'rngr radio' to connect your radio"* ]]
 }
 
 @test "setup: Next points at doctor once radio.conf exists" {
   have_user
   installed conky gum
   : > "$CONF/radio.conf"
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Next: run 'amrron doctor'"* ]]
+  [[ "$output" == *"Next: run 'rngr doctor'"* ]]
 }
 
 @test "setup: core apps are installed before the ones asked for, gum first" {
   have_user
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [ "$status" -eq 0 ]
   [ "$(cat "$CALLS")" = "$(printf 'install gum\ninstall conky\ninstall wsjtx')" ]
 }
 
 @test "nocall: first run under --yes without identity saves NOCALL and a blank grid, with the listen-only note" {
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [ "$status" -eq 0 ]
   grep -qx 'XX_CALL=NOCALL' "$CONF/user.conf"
   grep -qx 'XX_GRID=' "$CONF/user.conf"
-  [[ "$output" == *"No callsign set: the radio apps are set up to listen only. Don't transmit until you have a license and have run: amrron user --edit"* ]]
+  [[ "$output" == *"No callsign set: the radio apps are set up to listen only. Don't transmit until you have a license and have run: rngr user --edit"* ]]
   grep -q 'install wsjtx' "$CALLS"
 }
 
 @test "nocall: XX_CALL=nocall under --yes is saved as NOCALL" {
-  XX_CALL=nocall XX_GRID=cn87 run amrron setup --only wsjtx --yes
+  XX_CALL=nocall XX_GRID=cn87 run rngr setup --only wsjtx --yes
   [ "$status" -eq 0 ]
   grep -qx 'XX_CALL=NOCALL' "$CONF/user.conf"
   grep -qx 'XX_GRID=CN87' "$CONF/user.conf"
 }
 
 @test "nocall: an invalid XX_GRID under --yes is still refused" {
-  XX_CALL=KD7ABC XX_GRID=ZZ99 run amrron setup --only wsjtx --yes
+  XX_CALL=KD7ABC XX_GRID=ZZ99 run rngr setup --only wsjtx --yes
   [ "$status" -ne 0 ]
-  [[ "$output" == *"amrron user --edit"* ]]
+  [[ "$output" == *"rngr user --edit"* ]]
   [ ! -s "$CALLS" ]
 }
 
 @test "nocall: interactive first run accepts a blank callsign and grid, skips the Winlink password" {
   installed conky gum
-  run amrron setup <<< "$(printf '\n\nPat\nq\n')"
+  run rngr setup <<< "$(printf '\n\nPat\nq\n')"
   [ "$status" -eq 0 ]
   grep -qx 'XX_CALL=NOCALL' "$CONF/user.conf"
   grep -qx 'XX_GRID=' "$CONF/user.conf"
@@ -152,7 +152,7 @@ installed() { # installed <id…>: mark as already installed (state + check)
   installed conky gum
   mkdir -p "$CONF"
   printf 'XX_CALL=NOCALL\nXX_GRID=\nXX_NAME_OP=Pat\n' > "$CONF/user.conf"
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [ "$status" -eq 0 ]
   [[ "$output" != *"Callsign ("* ]]
   [ "$(grep -c 'No callsign set' <<< "$output")" -eq 1 ]
@@ -160,22 +160,22 @@ installed() { # installed <id…>: mark as already installed (state + check)
 }
 
 @test "setup: first run under --yes saves identity from XX_CALL/XX_GRID" {
-  XX_CALL=kd7abc XX_GRID=cn87up run amrron setup --only wsjtx --yes
+  XX_CALL=kd7abc XX_GRID=cn87up run rngr setup --only wsjtx --yes
   [ "$status" -eq 0 ]
   grep -qx 'XX_CALL=KD7ABC' "$CONF/user.conf"
   grep -qx 'XX_GRID=CN87up' "$CONF/user.conf"
 }
 
 @test "setup: an invalid XX_CALL under --yes is refused" {
-  XX_CALL='not a call' XX_GRID=CN87 run amrron setup --easy --yes
+  XX_CALL='not a call' XX_GRID=CN87 run rngr setup --easy --yes
   [ "$status" -ne 0 ]
-  [[ "$output" == *"amrron user --edit"* ]]
+  [[ "$output" == *"rngr user --edit"* ]]
   [ ! -s "$CALLS" ]
 }
 
 @test "setup: unknown --only id exits 2 and lists the valid ids" {
   have_user
-  run amrron setup --only js8call,nope --yes
+  run rngr setup --only js8call,nope --yes
   [ "$status" -eq 2 ]
   [[ "$output" == *"nope"* ]]
   [[ "$output" == *"wsjtx"* ]]
@@ -185,7 +185,7 @@ installed() { # installed <id…>: mark as already installed (state + check)
 
 @test "setup: unknown --category exits 2 and lists the categories" {
   have_user
-  run amrron setup --category nope --yes
+  run rngr setup --category nope --yes
   [ "$status" -eq 2 ]
   [[ "$output" == *"digital"* ]]
   [[ "$output" == *"utilities"* ]]
@@ -193,19 +193,19 @@ installed() { # installed <id…>: mark as already installed (state + check)
 
 @test "setup: unknown --remove id exits 2" {
   have_user
-  run amrron setup --remove nope --yes
+  run rngr setup --remove nope --yes
   [ "$status" -eq 2 ]
   [[ "$output" == *"wsjtx"* ]]
 }
 
 @test "setup: two actions at once is a usage error" {
-  run amrron setup --easy --only wsjtx --yes
+  run rngr setup --easy --only wsjtx --yes
   [ "$status" -eq 2 ]
 }
 
 @test "setup --yes with no action asks for one" {
   have_user
-  run amrron setup --yes
+  run rngr setup --yes
   [ "$status" -eq 2 ]
   [[ "$output" == *"--easy"* ]]
   [ ! -s "$CALLS" ]
@@ -214,7 +214,7 @@ installed() { # installed <id…>: mark as already installed (state + check)
 @test "setup --category digital --yes installs every app in it" {
   have_user
   installed conky gum
-  run amrron setup --category digital --yes
+  run rngr setup --category digital --yes
   [ "$status" -eq 0 ]
   for i in hamlib js8call wsjtx fldigi; do grep -qx "install $i" "$CALLS"; done
 }
@@ -222,7 +222,7 @@ installed() { # installed <id…>: mark as already installed (state + check)
 @test "setup --remove wsjtx --yes removes it and forgets its state" {
   have_user
   installed conky gum wsjtx
-  run amrron setup --remove wsjtx --yes
+  run rngr setup --remove wsjtx --yes
   [ "$status" -eq 0 ]
   grep -qx 'remove wsjtx' "$CALLS"
   run grep -q '^wsjtx	' "$STATE"
@@ -233,7 +233,7 @@ installed() { # installed <id…>: mark as already installed (state + check)
 @test "setup --remove refuses an app another installed app needs" {
   have_user
   installed conky gum hamlib fldigi
-  run amrron setup --remove hamlib --yes
+  run rngr setup --remove hamlib --yes
   [ "$status" -ne 0 ]
   [[ "$output" == *"fldigi"* ]]
   run grep -q 'remove' "$CALLS"
@@ -243,7 +243,7 @@ installed() { # installed <id…>: mark as already installed (state + check)
 @test "setup --remove refuses a core app" {
   have_user
   installed conky gum
-  run amrron setup --remove conky --yes
+  run rngr setup --remove conky --yes
   [ "$status" -ne 0 ]
   [ ! -s "$CALLS" ]
 }
@@ -254,28 +254,28 @@ installed() { # installed <id…>: mark as already installed (state + check)
   cat >> "$XX_CATALOG" <<'CAT'
 wsjtx::install() { method_fail network "no net"; }
 CAT
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [ "$status" -eq 3 ]
-  [[ "$output" == *"Retry: amrron setup --only wsjtx"* ]]
+  [[ "$output" == *"Retry: rngr setup --only wsjtx"* ]]
 }
 
 @test "setup: latest.log points at this run's log" {
   have_user
   installed conky gum
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [ "$status" -eq 0 ]
-  [ -L "$XDG_STATE_HOME/amrron/logs/latest.log" ]
-  grep -q 'wsjtx begin' "$XDG_STATE_HOME/amrron/logs/latest.log"
+  [ -L "$XDG_STATE_HOME/rngr/logs/latest.log" ]
+  grep -q 'wsjtx begin' "$XDG_STATE_HOME/rngr/logs/latest.log"
 }
 
 @test "minor4: setup --force continues on an unsupported OS but does not reinstall current apps" {
   have_user
   installed conky gum wsjtx
   printf 'VERSION_CODENAME=jammy\n' > "$XX_OS_RELEASE"
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [ "$status" -ne 0 ]
   [ ! -s "$CALLS" ]
-  run amrron setup --only wsjtx --yes --force
+  run rngr setup --only wsjtx --yes --force
   [ "$status" -eq 0 ]
   [[ "$output" == *"--force"* ]]
   [[ "$output" == *"WSJT-X — already current"* ]]
@@ -285,22 +285,22 @@ CAT
 @test "minor4: setup --reinstall reinstalls current apps (and does not excuse the OS check)" {
   have_user
   installed conky gum wsjtx
-  run amrron setup --only wsjtx --yes --reinstall
+  run rngr setup --only wsjtx --yes --reinstall
   [ "$status" -eq 0 ]
   grep -qx 'install wsjtx' "$CALLS"
   printf 'VERSION_CODENAME=jammy\n' > "$XX_OS_RELEASE"
   : > "$CALLS"
-  run amrron setup --only wsjtx --yes --reinstall
+  run rngr setup --only wsjtx --yes --reinstall
   [ "$status" -ne 0 ]
   [ ! -s "$CALLS" ]
-  run amrron setup --help
+  run rngr setup --help
   [[ "$output" == *"--reinstall"* ]]
 }
 
 @test "setup: a failed preflight stops before anything is installed" {
   have_user
   export XX_DF_GB=3
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [ "$status" -ne 0 ]
   [ ! -s "$CALLS" ]
 }
@@ -309,7 +309,7 @@ CAT
 
 @test "setup menu: q at the main menu exits 0 after installing the core apps" {
   have_user
-  run amrron setup <<< "q"
+  run rngr setup <<< "q"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Easy Install (Recommended)"* ]]
   [[ "$output" == *"Harden this system"* ]]
@@ -319,18 +319,18 @@ CAT
 @test "setup menu: Exit item exits 0" {
   have_user
   installed conky gum
-  run amrron setup <<< "7"
+  run rngr setup <<< "7"
   [ "$status" -eq 0 ]
 }
 
 @test "setup menu: Easy Install offers VARA and the radio, declining both is fine" {
   have_user
   installed conky gum
-  run amrron setup <<< "$(printf '1\nn\nn\nq\n')"
+  run rngr setup <<< "$(printf '1\nn\nn\nq\n')"
   [ "$status" -eq 0 ]
   grep -qx 'install js8call' "$CALLS"
   [[ "$output" == *"VARA"* ]]
-  [[ "$output" == *"amrron radio"* ]]
+  [[ "$output" == *"rngr radio"* ]]
   run grep -q harden "$CALLS"
   [ "$status" -ne 0 ]
 }
@@ -338,7 +338,7 @@ CAT
 @test "setup menu: Harden calls harden_menu" {
   have_user
   installed conky gum
-  run amrron setup <<< "$(printf '4\nq\n')"
+  run rngr setup <<< "$(printf '4\nq\n')"
   [ "$status" -eq 0 ]
   grep -qx 'harden_menu' "$CALLS"
 }
@@ -347,7 +347,7 @@ CAT
   have_user
   installed conky gum
   # main: 2 (pick) / categories: 1 (Digital) / apps: 2 (WSJT-X) / main: q
-  run amrron setup <<< "$(printf '2\n1\n2\nq\n')"
+  run rngr setup <<< "$(printf '2\n1\n2\nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Digital modes — Keyboard modes, like FT8 and JS8"* ]]
   [ "$(cat "$CALLS")" = "install wsjtx" ]
@@ -357,7 +357,7 @@ CAT
   have_user
   installed conky gum wsjtx
   # main 2 / cat 1 / apps: 1 (JS8Call only, WSJT-X dropped) / confirm y / main q
-  run amrron setup <<< "$(printf '2\n1\n1\ny\nq\n')"
+  run rngr setup <<< "$(printf '2\n1\n1\ny\nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"[x] WSJT-X"* ]]
   [[ "$output" == *"WSJT-X"*"removed"* ]]
@@ -368,7 +368,7 @@ CAT
 @test "setup menu: declining the remove confirm keeps the app" {
   have_user
   installed conky gum wsjtx
-  run amrron setup <<< "$(printf '2\n1\n1\nn\nq\n')"
+  run rngr setup <<< "$(printf '2\n1\n1\nn\nq\n')"
   [ "$status" -eq 0 ]
   run grep -q 'remove' "$CALLS"
   [ "$status" -ne 0 ]
@@ -378,7 +378,7 @@ CAT
 @test "setup menu: Esc (q) in the category list returns to the main menu" {
   have_user
   installed conky gum
-  run amrron setup <<< "$(printf '2\nq\nq\n')"
+  run rngr setup <<< "$(printf '2\nq\nq\n')"
   [ "$status" -eq 0 ]
   [ ! -s "$CALLS" ]
   [ "$(grep -c 'What would you like to do' <<< "$output")" -eq 2 ]
@@ -386,7 +386,7 @@ CAT
 
 @test "setup: interactive first run asks for identity and saves it" {
   installed conky gum
-  run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
+  run rngr setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
   [ "$status" -eq 0 ]
   grep -qx 'XX_CALL=KD7ABC' "$CONF/user.conf"
   grep -qx 'XX_NAME_OP=Pat Smith' "$CONF/user.conf"
@@ -396,19 +396,19 @@ CAT
 @test "setup: a u-blox GPS (vendor 1546) gets the grid --gps offer" {
   installed conky gum
   export LSUSB_STUB_OUT="Bus 001 Device 004: ID 1546:01a8 U-Blox AG [u-blox 8]"
-  run amrron setup <<< "$(printf 'n\nkd7abc\ncn87\nPat Smith\n\nq\n')"
+  run rngr setup <<< "$(printf 'n\nkd7abc\ncn87\nPat Smith\n\nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Read your grid square from the GPS now"* ]]
-  [[ "$output" == *"amrron grid --gps"* ]]
+  [[ "$output" == *"rngr grid --gps"* ]]
   grep -q '^lsusb' "$STUB_LOG"
 }
 
 @test "setup: cancelling the identity questions saves nothing and exits non-zero" {
   installed conky gum
-  run amrron setup < /dev/null
+  run rngr setup < /dev/null
   [ "$status" -ne 0 ]
   [ ! -e "$CONF/user.conf" ]
-  [[ "$output" == *"amrron setup"* ]]
+  [[ "$output" == *"rngr setup"* ]]
 }
 
 # ---------------------------------------------------------------- dispatch / cmds
@@ -420,9 +420,9 @@ CAT
   done
 }
 
-@test "amrron with no arguments lists setup" {
-  run amrron
-  [[ "$output" == *"amrron setup "*"Install radio apps"* ]]
+@test "rngr with no arguments lists setup" {
+  run rngr
+  [[ "$output" == *"rngr setup "*"Install radio apps"* ]]
 }
 
 # ---------------------------------------------------------------- install.sh
@@ -476,7 +476,7 @@ make_fixture_repo() {
   local t
   for t in "$@"; do git -C "$FIX" tag "$t"; done
   export XX_REPO_URL="file://$FIX" XX_INSTALL_ALLOW_FILE=1
-  SRC="$XDG_DATA_HOME/amrron/src"
+  SRC="$XDG_DATA_HOME/rngr/src"
 }
 
 @test "install.sh refuses to run as root" {
@@ -495,8 +495,8 @@ make_fixture_repo() {
 }
 
 @test "install.sh defaults to the project's https address on GitHub" {
-  grep -qx '_INSTALL_REPO_URL="https://github.com/sawyers-app/mint.git"' "$REPO_ROOT/install.sh"
-  grep -q 'raw.githubusercontent.com/sawyers-app/mint/main/install.sh' "$REPO_ROOT/README.md"
+  grep -qx '_INSTALL_REPO_URL="https://github.com/sawyers-app/ranger.git"' "$REPO_ROOT/install.sh"
+  grep -q 'raw.githubusercontent.com/sawyers-app/ranger/main/install.sh' "$REPO_ROOT/README.md"
   run -1 grep -rn 'OWNER/REPO' "$REPO_ROOT/install.sh" "$REPO_ROOT/README.md" "$REPO_ROOT/CONTRIBUTING.md"
 }
 
@@ -513,16 +513,16 @@ make_fixture_repo() {
   run bash "$REPO_ROOT/install.sh" --help
   [ "$status" -eq 0 ]
   [ "$(git -C "$SRC" describe --tags --exact-match HEAD)" = v0.10.0 ]
-  [ -L "$HOME/.local/bin/amrron" ]
-  [ "$(readlink -f "$HOME/.local/bin/amrron")" = "$(readlink -f "$SRC/bin/dispatch")" ]
-  [[ "$output" == *"Usage: amrron setup"* ]]
+  [ -L "$HOME/.local/bin/rngr" ]
+  [ "$(readlink -f "$HOME/.local/bin/rngr")" = "$(readlink -f "$SRC/bin/dispatch")" ]
+  [[ "$output" == *"Usage: rngr setup"* ]]
   # The launcher resolves every command.
-  run "$HOME/.local/bin/amrron" help
+  run "$HOME/.local/bin/rngr" help
   [ "$status" -eq 0 ]
   local f name
   for f in "$REPO_ROOT"/cmd/*.sh; do
     name="${f##*/}"; name="${name%.sh}"
-    [[ "$output" == *"amrron $name "* ]] || { echo "launcher does not list $name"; return 1; }
+    [[ "$output" == *"rngr $name "* ]] || { echo "launcher does not list $name"; return 1; }
     [ -f "$SRC/cmd/$name.sh" ]
   done
 }
@@ -534,7 +534,7 @@ make_fixture_repo() {
   [ "$status" -eq 0 ]
   run bash "$REPO_ROOT/install.sh" --help
   [ "$status" -eq 0 ]
-  [ "$(grep -c 'amrron installer' "$HOME/.bashrc")" -eq 1 ]
+  [ "$(grep -c 'rngr installer' "$HOME/.bashrc")" -eq 1 ]
 }
 
 @test "install.sh leaves .bashrc alone when ~/.local/bin is already on PATH" {
@@ -542,7 +542,7 @@ make_fixture_repo() {
   touch "$HOME/.bashrc"
   PATH="$HOME/.local/bin:$PATH" run bash "$REPO_ROOT/install.sh" --help
   [ "$status" -eq 0 ]
-  run grep -q 'amrron installer' "$HOME/.bashrc"
+  run grep -q 'rngr installer' "$HOME/.bashrc"
   [ "$status" -ne 0 ]
 }
 
@@ -593,7 +593,7 @@ make_fixture_repo() {
 @test "setup --remove of an app we never installed changes nothing and asks nothing" {
   have_user
   installed conky gum
-  run amrron setup --remove wsjtx < /dev/null
+  run rngr setup --remove wsjtx < /dev/null
   [ "$status" -eq 0 ]
   [[ "$output" == *"nothing to remove"* ]]
   [[ "$output" != *"REMOVED"* ]]
@@ -614,9 +614,9 @@ no_gps_tools() { # a PATH whose stubs have no gpspipe (the image has no real one
   no_gps_tools
   printf 'app gps name="GPS tools" cat=utilities platform=none easy=no method=apt pkg=gpsd desc="GPS"\n' >> "$XX_CATALOG"
   export LSUSB_STUB_OUT="Bus 001 Device 004: ID 1546:01a8 U-Blox AG [u-blox 8]"
-  run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
+  run rngr setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Later: amrron setup --only gps, then amrron grid --gps"* ]]
+  [[ "$output" == *"Later: rngr setup --only gps, then rngr grid --gps"* ]]
   [[ "$output" != *"Read your grid square from the GPS now"* ]]
   grep -qx 'XX_CALL=KD7ABC' "$CONF/user.conf"
 }
@@ -626,7 +626,7 @@ no_gps_tools() { # a PATH whose stubs have no gpspipe (the image has no real one
   export LSUSB_STUB_OUT="Bus 001 Device 004: ID 1546:01a8 U-Blox AG [u-blox 8]"
   export GPSPIPE_STUB_OUT='{"class":"TPV","lat":47.6,"lon":-122.3}'
   # offer: y / save grid: y / callsign / grid: Enter keeps the GPS one / name / menu q
-  run amrron setup <<< "$(printf 'y\ny\nkd7abc\n\nPat Smith\n\nq\n')"
+  run rngr setup <<< "$(printf 'y\ny\nkd7abc\n\nPat Smith\n\nq\n')"
   [ "$status" -eq 0 ]
   grep -q '^gpspipe' "$STUB_LOG"
   grep -qx 'XX_GRID=CN87uo' "$CONF/user.conf"   # 47.6 N, 122.3 W
@@ -637,7 +637,7 @@ no_gps_tools() { # a PATH whose stubs have no gpspipe (the image has no real one
   installed conky gum
   export LSUSB_STUB_OUT="Bus 001 Device 004: ID 1546:01a8 U-Blox AG [u-blox 8]"
   export GPSPIPE_STUB_OUT='{"class":"TPV","lat":47.6,"lon":-122.3}'
-  run amrron setup <<< "$(printf 'y\ny\n')"
+  run rngr setup <<< "$(printf 'y\ny\n')"
   [ "$status" -ne 0 ]
   [[ "$output" == *"Nothing was saved"* ]]
   [ ! -e "$CONF/user.conf" ]
@@ -647,7 +647,7 @@ no_gps_tools() { # a PATH whose stubs have no gpspipe (the image has no real one
   installed conky gum
   mkdir -p "$CONF"
   printf 'XX_GRID=CN87\n' > "$CONF/user.conf"
-  run amrron setup <<< "$(printf 'kd7abc\n\nPat\n\nq\n')"
+  run rngr setup <<< "$(printf 'kd7abc\n\nPat\n\nq\n')"
   [ "$status" -eq 0 ]
   grep -qx 'XX_CALL=KD7ABC' "$CONF/user.conf"
   grep -qx 'XX_GRID=CN87' "$CONF/user.conf"
@@ -657,7 +657,7 @@ no_gps_tools() { # a PATH whose stubs have no gpspipe (the image has no real one
   installed conky gum
   mkdir -p "$CONF"
   printf 'XX_GRID=CN87\n' > "$CONF/user.conf"
-  run amrron setup < /dev/null
+  run rngr setup < /dev/null
   [ "$status" -ne 0 ]
   grep -qx 'XX_GRID=CN87' "$CONF/user.conf"
 }
@@ -680,7 +680,7 @@ no_gps_tools() { # a PATH whose stubs have no gpspipe (the image has no real one
   installed conky gum wsjtx
   mkdir -p "${STATE%/*}/logs"   # the log folder must stay writable
   chmod 555 "${STATE%/*}"
-  run amrron setup --remove wsjtx --yes
+  run rngr setup --remove wsjtx --yes
   chmod 755 "${STATE%/*}"
   [ "$status" -eq 3 ]
   [[ "$output" != *"✓ WSJT-X — removed"* ]]
@@ -691,7 +691,7 @@ no_gps_tools() { # a PATH whose stubs have no gpspipe (the image has no real one
   have_user
   installed conky gum hamlib fldigi
   # main 2 / categories: 2 (Utilities) / apps: none ticked (q would cancel, so 'Enter' keeps; use a space) / main q
-  run amrron setup <<< "$(printf '2\n2\n \nq\n')"
+  run rngr setup <<< "$(printf '2\n2\n \nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"needed by fldigi"* ]]
   [[ "$output" != *"REMOVED"* ]]
@@ -706,16 +706,16 @@ no_gps_tools() { # a PATH whose stubs have no gpspipe (the image has no real one
   cat >> "$XX_CATALOG" <<'CAT'
 wsjtx::install() { method_fail network "no net"; }
 CAT
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [ "$status" -eq 3 ]
   [[ "$output" == *"Next: fix the failed apps first (see the Retry lines above)"* ]]
-  [[ "$output" != *"Next: run 'amrron radio'"* ]]
+  [[ "$output" != *"Next: run 'rngr radio'"* ]]
 }
 
 @test "fix7: ticking nothing says so (not 'already installed')" {
   have_user
   installed conky gum
-  run amrron setup <<< "$(printf '2\n1\n \nq\n')"
+  run rngr setup <<< "$(printf '2\n1\n \nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Nothing was ticked"* ]]
   [[ "$output" != *"already installed"* ]]
@@ -737,7 +737,7 @@ CAT
   run bash "$REPO_ROOT/install.sh" --help --force
   [ "$status" -eq 0 ]
   [[ "$output" == *"Warning"*"--force"* ]]
-  [ -L "$HOME/.local/bin/amrron" ]
+  [ -L "$HOME/.local/bin/rngr" ]
 }
 
 @test "fix6: install.sh refuses a non-amd64 computer" {
@@ -791,7 +791,7 @@ CAT
   have_user
   installed conky gum
   printf 'template_render_all() { echo render >> "$CALLS"; }\n' >> "$XX_CATALOG"
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [ "$status" -eq 0 ]
   [ "$(cat "$CALLS")" = "$(printf 'install wsjtx\nrender')" ]
 }
@@ -800,41 +800,41 @@ CAT
   have_user
   installed conky gum
   printf 'template_render_all() { echo render >> "$CALLS"; return 1; }\n' >> "$XX_CATALOG"
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [ "$status" -eq 0 ]
   grep -qx render "$CALLS"
-  [[ "$output" == *"settings"*"amrron user --edit"* ]]
+  [[ "$output" == *"settings"*"rngr user --edit"* ]]
 }
 
 @test "I2: first run offers an optional hidden Winlink password; Enter skips it" {
   installed conky gum
-  run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
+  run rngr setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Winlink password"* ]]
-  [[ "$output" == *"amrron user --set-winlink-password"* ]]
+  [[ "$output" == *"rngr user --set-winlink-password"* ]]
   run grep -q '^winlink=' "$CONF/secrets.conf"
   [ "$status" -ne 0 ]
 }
 
 @test "I2: a typed Winlink password is saved as a secret and never logged or shown" {
   installed conky gum
-  run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\ns3cretPW\nq\n')"
+  run rngr setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\ns3cretPW\nq\n')"
   [ "$status" -eq 0 ]
   grep -qx 'winlink=s3cretPW' "$CONF/secrets.conf"
   [ "$(stat -c %a "$CONF/secrets.conf")" = 600 ]
   [[ "$output" != *s3cretPW* ]]
-  run grep -rq s3cretPW "$XDG_STATE_HOME/amrron"
+  run grep -rq s3cretPW "$XDG_STATE_HOME/rngr"
   [ "$status" -ne 0 ]
 }
 
 @test "I2: --yes never asks for the Winlink password" {
   installed conky gum
-  XX_CALL=KD7ABC XX_GRID=CN87 run amrron setup --only wsjtx --yes < /dev/null
+  XX_CALL=KD7ABC XX_GRID=CN87 run rngr setup --only wsjtx --yes < /dev/null
   [ "$status" -eq 0 ]
   [[ "$output" != *"Winlink password"* ]]
 }
 
-# (f) AmRRONNet beside the Winlink password: the real 'amrron user --set-amrronnet' flow
+# (f) AmRRONNet beside the Winlink password: the real 'rngr user --set-amrronnet' flow
 # (reticulum_set_amrronnet from apps.sh). XX_STDIN_TTY=1 stands in for a keyboard.
 # The values here are made up (never AmRRONNet's real ones).
 amrronnet_flow() {
@@ -846,7 +846,7 @@ amrronnet_flow() {
 @test "(f): first run at a keyboard offers AmRRONNet after the Winlink password; values are saved, never shown" {
   installed conky gum
   amrronnet_flow
-  XX_STDIN_TTY=1 run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nFakeNetXYZ\nFakePassWordXYZ1\nq\n')"
+  XX_STDIN_TTY=1 run rngr setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nFakeNetXYZ\nFakePassWordXYZ1\nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Winlink password"*"AmRRONNet network name"* ]]
   [[ "$output" == *"Saved the AmRRONNet network name and passphrase."* ]]
@@ -854,17 +854,17 @@ amrronnet_flow() {
   grep -qx 'amrronnet_pass=FakePassWordXYZ1' "$CONF/secrets.conf"
   [[ "$output" != *FakeNetXYZ* ]]
   [[ "$output" != *FakePassWordXYZ1* ]]
-  run grep -rqE 'FakeNetXYZ|FakePassWordXYZ1' "$XDG_STATE_HOME/amrron"
+  run grep -rqE 'FakeNetXYZ|FakePassWordXYZ1' "$XDG_STATE_HOME/rngr"
   [ "$status" -ne 0 ]
 }
 
 @test "(f): Enter skips AmRRONNet and says how to add it later" {
   installed conky gum
   amrronnet_flow
-  XX_STDIN_TTY=1 run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\n\nq\n')"
+  XX_STDIN_TTY=1 run rngr setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\n\nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"AmRRONNet network name"* ]]
-  [[ "$output" == *"amrron user --set-amrronnet"* ]]
+  [[ "$output" == *"rngr user --set-amrronnet"* ]]
   run grep -q '^amrronnet_' "$CONF/secrets.conf"
   [ "$status" -ne 0 ]
 }
@@ -872,10 +872,10 @@ amrronnet_flow() {
 @test "(f): without a keyboard (piped input) AmRRONNet is not asked; a note says how to add it" {
   installed conky gum
   amrronnet_flow
-  run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
+  run rngr setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" != *"AmRRONNet network name"* ]]
-  [[ "$output" == *"amrron user --set-amrronnet"* ]]
+  [[ "$output" == *"rngr user --set-amrronnet"* ]]
   run grep -q '^amrronnet_' "$CONF/secrets.conf"
   [ "$status" -ne 0 ]
 }
@@ -883,7 +883,7 @@ amrronnet_flow() {
 @test "(f): --yes never asks for AmRRONNet" {
   installed conky gum
   amrronnet_flow
-  XX_STDIN_TTY=1 XX_CALL=KD7ABC XX_GRID=CN87 run amrron setup --only wsjtx --yes < /dev/null
+  XX_STDIN_TTY=1 XX_CALL=KD7ABC XX_GRID=CN87 run rngr setup --only wsjtx --yes < /dev/null
   [ "$status" -eq 0 ]
   [[ "$output" != *"AmRRONNet network name"* ]]
 }
@@ -894,14 +894,14 @@ amrronnet_flow() {
   mkdir -p "$CONF"
   printf 'amrronnet_name=FakeNetXYZ\namrronnet_pass=FakePassWordXYZ1\n' > "$CONF/secrets.conf"
   chmod 600 "$CONF/secrets.conf"
-  XX_STDIN_TTY=1 run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
+  XX_STDIN_TTY=1 run rngr setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" != *"AmRRONNet network name"* ]]
 }
 
 @test "(f): no AmRRONNet flow in the app list (old apps.sh): nothing is asked, setup goes on" {
   installed conky gum
-  XX_STDIN_TTY=1 run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
+  XX_STDIN_TTY=1 run rngr setup <<< "$(printf 'kd7abc\ncn87\nPat Smith\n\nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" != *"AmRRONNet"* ]]
 }
@@ -915,7 +915,7 @@ wsjtx::remove() {
   method_fail dependency "Removing WSJT-X would also remove other software that needs it: other-app. Nothing was removed. Fix: keep WSJT-X."
 }
 CAT
-  run amrron setup --remove wsjtx --yes
+  run rngr setup --remove wsjtx --yes
   [ "$status" -eq 3 ]
   [[ "$output" == *"other-app"* ]]
   [[ "$output" == *"Fix: keep WSJT-X."* ]]
@@ -926,7 +926,7 @@ CAT
 @test "minor1: setup --remove skips the internet and disk-space checks" {
   have_user
   installed conky gum wsjtx
-  CURL_STUB_RC=6 XX_DF_GB=3 run amrron setup --remove wsjtx --yes
+  CURL_STUB_RC=6 XX_DF_GB=3 run rngr setup --remove wsjtx --yes
   [ "$status" -eq 0 ]
   grep -qx 'remove wsjtx' "$CALLS"
   run grep -q '^curl' "$STUB_LOG"
@@ -945,10 +945,10 @@ _probe_repo() { # _probe_repo <cmd_main body>: a repo copy with cmd/probe.sh
 }
 
 @test "I7: an unexpected failure says what went wrong and where the log is, once" {
-  _probe_repo 'f() { mkdir /proc/amrron-nope 2>/dev/null; }; f'
+  _probe_repo 'f() { mkdir /proc/rngr-nope 2>/dev/null; }; f'
   run env XX_REPO_DIR="$r" "$r/bin/dispatch" probe
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Something went wrong (exit 1). See: amrron log"* ]]
+  [[ "$output" == *"Something went wrong (exit 1). See: rngr log"* ]]
   [ "$(grep -c 'Something went wrong' <<< "$output")" -eq 1 ]
   _probe_repo 'local x; x="$(false)"'
   run env XX_REPO_DIR="$r" "$r/bin/dispatch" probe
@@ -970,10 +970,10 @@ _probe_repo() { # _probe_repo <cmd_main body>: a repo copy with cmd/probe.sh
 
 @test "I7: grid whose settings render fails print its error, not the generic line" {
   h="$BATS_TEST_TMPDIR/home"
-  mkdir -p "$h/.config/pat/config.json" "$h/.config/amrron"
-  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87up\n' > "$h/.config/amrron/user.conf"
-  mkdir -p "$h/.local/state/amrron"
-  printf 'pat\t1.1.0\tdeb\tok\t1\n' > "$h/.local/state/amrron/state.tsv"
+  mkdir -p "$h/.config/pat/config.json" "$h/.config/rngr"
+  printf 'XX_CALL=KD7ABC\nXX_GRID=CN87up\n' > "$h/.config/rngr/user.conf"
+  mkdir -p "$h/.local/state/rngr"
+  printf 'pat\t1.1.0\tdeb\tok\t1\n' > "$h/.local/state/rngr/state.tsv"
   run env HOME="$h" XDG_CONFIG_HOME="$h/.config" XDG_DATA_HOME="$h/.local/share" XDG_STATE_HOME="$h/.local/state" \
     "$REPO_ROOT/bin/dispatch" grid CN88
   [ "$status" -ne 0 ]
@@ -1020,7 +1020,7 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   rm -f "$UPG"
   mint_upgrade_into_calls
   # callsign / grid / name / Winlink password (Enter) / update offer (Enter = yes) / menu q
-  run amrron setup <<< "$(printf 'kd7abc\ncn87\nPat\n\n\nq\n')"
+  run rngr setup <<< "$(printf 'kd7abc\ncn87\nPat\n\n\nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Saved: KD7ABC"*"$UPG_Q"* ]]
   [[ "$output" == *"[Y/n]"* ]]
@@ -1035,11 +1035,11 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   rm -f "$UPG"
   have_user
   installed conky gum
-  run amrron setup <<< "$(printf '\nq\n')"
+  run rngr setup <<< "$(printf '\nq\n')"
   [ "$status" -eq 0 ]
   ran_mint_upgrade
-  grep -q 'mintupdate-cli' "$XDG_STATE_HOME/amrron/logs/latest.log"
-  grep -q 'using mintupdate-cli' "$XDG_STATE_HOME/amrron/logs/latest.log"
+  grep -q 'mintupdate-cli' "$XDG_STATE_HOME/rngr/logs/latest.log"
+  grep -q 'using mintupdate-cli' "$XDG_STATE_HOME/rngr/logs/latest.log"
   # sudo -v before the update (the keep-alive asks once, then refreshes in the background)
   [ "$(grep -n '^sudo -v' "$STUB_LOG" | tail -n 1 | cut -d: -f1)" -lt "$(grep -n '^sudo LC_ALL=C .*mintupdate-cli' "$STUB_LOG" | cut -d: -f1)" ]
 }
@@ -1047,15 +1047,15 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
 @test "upgrade: declining skips it, the installs carry on, and it is not asked again" {
   rm -f "$UPG"
   have_user
-  run amrron setup <<< "$(printf 'n\nq\n')"
+  run rngr setup <<< "$(printf 'n\nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"$UPG_Q"* ]]
-  [[ "$output" == *"amrron setup --upgrade"* ]]
+  [[ "$output" == *"rngr setup --upgrade"* ]]
   run ! ran_mint_upgrade
   [ "$(cat "$CALLS")" = "$(printf 'install gum\ninstall conky')" ]
   grep -q '^declined ' "$UPG"
   export APT_STUB_SIM_OUT="$(printf 'Inst a [1] (2 x)\nInst b [1] (2 x)')"
-  run amrron setup <<< "q"
+  run rngr setup <<< "q"
   [ "$status" -eq 0 ]
   [[ "$output" != *"$UPG_Q"* ]]
 }
@@ -1065,12 +1065,12 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   installed conky gum
   export APT_STUB_SIM_OUT="$(printf 'Inst a [1] (2 x)\nInst b [1] (2 x)\nConf a (2 x)')"
   printf 'accepted %s\n' "$(date +%s)" > "$UPG"
-  run amrron setup <<< "q"
+  run rngr setup <<< "q"
   [[ "$output" != *"$UPG_Q"* ]]
   printf 'accepted 1\n' > "$UPG"
-  APT_STUB_SIM_OUT="" run amrron setup <<< "q"
+  APT_STUB_SIM_OUT="" run rngr setup <<< "q"
   [[ "$output" != *"$UPG_Q"* ]]
-  run amrron setup <<< "$(printf 'n\nq\n')"
+  run rngr setup <<< "$(printf 'n\nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"2 updates are waiting"*"$UPG_Q"* ]]
   grep -q '^declined ' "$UPG"
@@ -1080,7 +1080,7 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   rm -f "$UPG"
   have_user
   installed conky gum
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [ "$status" -eq 0 ]
   [[ "$output" != *"$UPG_Q"* ]]
   run ! ran_mint_upgrade
@@ -1091,31 +1091,31 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   have_user
   installed conky gum
   mint_upgrade_into_calls
-  run amrron setup --only wsjtx --yes --upgrade
+  run rngr setup --only wsjtx --yes --upgrade
   [ "$status" -eq 0 ]
   [ "$(cat "$CALLS")" = "$(printf 'upgrade system\ninstall wsjtx')" ]
 }
 
 @test "upgrade: --upgrade on its own just updates the system (with or without --yes)" {
-  run amrron setup --upgrade --yes
+  run rngr setup --upgrade --yes
   [ "$status" -eq 0 ]
   ran_mint_upgrade
   [ ! -s "$CALLS" ]
   [ ! -e "$CONF/user.conf" ]
   : > "$STUB_LOG"
-  run amrron setup --upgrade < /dev/null
+  run rngr setup --upgrade < /dev/null
   [ "$status" -eq 0 ]
   ran_mint_upgrade
   [[ "$output" != *"What would you like to do"* ]]
   [ ! -s "$CALLS" ]
-  run amrron setup --help
+  run rngr setup --help
   [[ "$output" == *"--upgrade"* ]]
 }
 
 @test "upgrade: --upgrade cannot be combined with --remove" {
   have_user
   installed conky gum wsjtx
-  run amrron setup --remove wsjtx --upgrade --yes
+  run rngr setup --remove wsjtx --upgrade --yes
   [ "$status" -eq 2 ]
   [ ! -s "$CALLS" ]
 }
@@ -1128,13 +1128,13 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   reboot_into_calls
   : > "$XX_REBOOT_REQUIRED_FILE"
   # update offer (Enter = yes) / restart offer (y)
-  XX_ASSUME_TTY=1 run amrron setup --only wsjtx <<< "$(printf '\ny')"
+  XX_ASSUME_TTY=1 run rngr setup --only wsjtx <<< "$(printf '\ny')"
   [ "$status" -eq 0 ]
   [ "$(cat "$CALLS")" = "$(printf 'upgrade system\ninstall wsjtx\nreboot')" ]
   [[ "$output" == *"Linux Mint needs a restart to finish updating; you will be asked at the end"* ]]
   [[ "$output" == *"WSJT-X"*"$REBOOT_END_Q [Y/n]"* ]]
   [[ "$output" != *"$REBOOT_NOW_Q"* ]]
-  grep -q 'Restarting the computer' "$XDG_STATE_HOME/amrron/logs/latest.log"
+  grep -q 'Restarting the computer' "$XDG_STATE_HOME/rngr/logs/latest.log"
 }
 
 @test "restart: the menu run asks when the menu is left, and no means no" {
@@ -1144,7 +1144,7 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   reboot_into_calls
   : > "$XX_REBOOT_REQUIRED_FILE"
   # update offer (Enter) / menu q / restart offer n
-  XX_ASSUME_TTY=1 run amrron setup <<< "$(printf '\nq\nn\n')"
+  XX_ASSUME_TTY=1 run rngr setup <<< "$(printf '\nq\nn\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"What would you like to do"*"$REBOOT_END_Q"* ]]
   [[ "$output" == *"$REBOOT_LATER"* ]]
@@ -1155,15 +1155,15 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   have_user
   reboot_into_calls
   : > "$XX_REBOOT_REQUIRED_FILE"
-  XX_ASSUME_TTY=1 run amrron setup --easy --yes --upgrade
+  XX_ASSUME_TTY=1 run rngr setup --easy --yes --upgrade
   [ "$status" -eq 0 ]
   ran_mint_upgrade
   grep -qx 'install js8call' "$CALLS"
   [[ "$output" == *"$REBOOT_LATER"* ]]
   [[ "$output" != *"Restart now"* ]]
-  XX_ASSUME_TTY=1 run amrron setup --upgrade --yes
+  XX_ASSUME_TTY=1 run rngr setup --upgrade --yes
   [[ "$output" == *"$REBOOT_LATER"* ]]
-  run amrron setup --upgrade < /dev/null
+  run rngr setup --upgrade < /dev/null
   [ "$status" -eq 0 ]
   [[ "$output" == *"$REBOOT_LATER"* ]]
   [[ "$output" != *"Restart now"* ]]
@@ -1173,7 +1173,7 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
 @test "restart: --upgrade on its own offers the restart right after the update" {
   reboot_into_calls
   : > "$XX_REBOOT_REQUIRED_FILE"
-  XX_ASSUME_TTY=1 run amrron setup --upgrade <<< ""
+  XX_ASSUME_TTY=1 run rngr setup --upgrade <<< ""
   [ "$status" -eq 0 ]
   [[ "$output" == *"$REBOOT_NOW_Q [Y/n]"* ]]
   [ "$(cat "$CALLS")" = "reboot" ]
@@ -1184,9 +1184,9 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   installed conky gum
   rm -f "$UPG"
   reboot_into_calls
-  XX_ASSUME_TTY=1 run amrron setup --upgrade <<< "y"
+  XX_ASSUME_TTY=1 run rngr setup --upgrade <<< "y"
   [[ "$output" != *"Restart"* ]]
-  XX_ASSUME_TTY=1 run amrron setup --only wsjtx <<< "$(printf '\ny\n')"
+  XX_ASSUME_TTY=1 run rngr setup --only wsjtx <<< "$(printf '\ny\n')"
   [ "$status" -eq 0 ]
   [[ "$output" != *"Restart"* ]]
   run ! grep -q reboot "$CALLS"
@@ -1197,11 +1197,11 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   installed conky gum
   # mintupdate-cli exits 0 even when apt fails: the output is what tells.
   export MINTUPDATE_STUB_OUT="E: Failed to fetch http://packages.linuxmint.com/x  Temporary failure resolving 'packages.linuxmint.com'"
-  run amrron setup --only wsjtx --yes --upgrade
+  run rngr setup --only wsjtx --yes --upgrade
   [ "$status" -eq 3 ]
   [[ "$output" == *"Linux Mint could not be brought up to date"* ]]
   [[ "$output" == *"Fix: Check your internet connection"* ]]
-  [[ "$output" == *"Retry: amrron setup --upgrade"* ]]
+  [[ "$output" == *"Retry: rngr setup --upgrade"* ]]
   [ ! -s "$CALLS" ]
   run ! grep -q '^accepted' "$UPG"
 }
@@ -1211,15 +1211,15 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   installed conky gum
   export MINTUPDATE_STUB_RC=1 MINTUPDATE_STUB_OUT="Traceback (most recent call last):"
   rm -f "$UPG"
-  run amrron setup --only wsjtx <<< "$(printf '\ny\n')"
+  run rngr setup --only wsjtx <<< "$(printf '\ny\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Continue installing your radio apps anyway?"* ]]
   grep -qx 'install wsjtx' "$CALLS"
   : > "$CALLS"
   rm -f "$UPG"
-  run amrron setup --only wsjtx <<< "$(printf '\nn\n')"
+  run rngr setup --only wsjtx <<< "$(printf '\nn\n')"
   [ "$status" -eq 3 ]
-  [[ "$output" == *"Retry: amrron setup --upgrade"* ]]
+  [[ "$output" == *"Retry: rngr setup --upgrade"* ]]
   [ ! -s "$CALLS" ]
 }
 
@@ -1229,26 +1229,26 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   export MINTUPDATE_STUB_OUT="E: dpkg was interrupted, you must manually run 'sudo dpkg --configure -a' to correct the problem."
   rm -f "$UPG"
   # offer yes / repair yes / continue no
-  run amrron setup --only wsjtx <<< "$(printf '\ny\nn\n')"
+  run rngr setup --only wsjtx <<< "$(printf '\ny\nn\n')"
   [ "$status" -eq 3 ]
   [[ "$output" == *"Run 'sudo dpkg --configure -a' now to repair it?"* ]]
   grep -q '^sudo LC_ALL=C dpkg --configure -a' "$STUB_LOG"
-  run amrron setup --only wsjtx --yes --upgrade
+  run rngr setup --only wsjtx --yes --upgrade
   [ "$status" -eq 3 ]
   [[ "$output" == *"sudo dpkg --configure -a"* ]]
-  [[ "$output" == *"Retry: amrron setup --upgrade"* ]]
+  [[ "$output" == *"Retry: rngr setup --upgrade"* ]]
 }
 
 @test "upgrade: without mintupdate-cli it falls back to apt-get full-upgrade and logs that" {
   have_user
   installed conky gum
   no_mintupdate
-  run amrron setup --only wsjtx --yes --upgrade
+  run rngr setup --only wsjtx --yes --upgrade
   [ "$status" -eq 0 ]
   grep -qx 'sudo LC_ALL=C apt-get update' "$STUB_LOG"
   grep -qx 'sudo LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o APT::Status-Fd=2 full-upgrade' "$STUB_LOG"
   run ! grep -q mintupdate-cli "$STUB_LOG"
-  grep -q 'mintupdate-cli not found, using apt-get' "$XDG_STATE_HOME/amrron/logs/latest.log"
+  grep -q 'mintupdate-cli not found, using apt-get' "$XDG_STATE_HOME/rngr/logs/latest.log"
   grep -qx 'install wsjtx' "$CALLS"
 }
 
@@ -1257,7 +1257,7 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
   installed conky gum
   no_mintupdate
   export APT_STUB_RC=100 APT_STUB_RC_FOR=update APT_STUB_OUT="Temporary failure resolving 'archive.ubuntu.com'"
-  run amrron setup --only wsjtx --yes --upgrade
+  run rngr setup --only wsjtx --yes --upgrade
   [ "$status" -eq 3 ]
   [[ "$output" == *"Fix: Check your internet connection"* ]]
   [ ! -s "$CALLS" ]
@@ -1266,7 +1266,7 @@ no_mintupdate() { # a PATH whose stubs have no mintupdate-cli (a non-Mint system
 @test "upgrade: a busy package system stops with the usual preflight message" {
   have_user
   export FUSER_STUB_PID=4242
-  run amrron setup --upgrade --yes
+  run rngr setup --upgrade --yes
   [ "$status" -ne 0 ]
   [[ "$output" == *"is installing or updating software right now"* ]]
   run ! grep -q mintupdate-cli "$STUB_LOG"
@@ -1280,7 +1280,7 @@ n_upgrades() { grep -c '^mintupdate-cli upgrade' "$STUB_LOG"; }
   have_user
   installed conky gum
   export MINTUPDATE_STUB_LISTS="9,3,0"   # before any pass, after pass 1, after pass 2
-  run amrron setup --only wsjtx --yes --upgrade
+  run rngr setup --only wsjtx --yes --upgrade
   [ "$status" -eq 0 ]
   [ "$(n_upgrades)" -eq 2 ]
   grep -qx 'mintupdate-cli list' "$STUB_LOG"
@@ -1292,7 +1292,7 @@ n_upgrades() { grep -c '^mintupdate-cli upgrade' "$STUB_LOG"; }
   have_user
   installed conky gum
   export MINTUPDATE_STUB_LISTS="5,4,3,2"
-  run amrron setup --only wsjtx --yes --upgrade
+  run rngr setup --only wsjtx --yes --upgrade
   [ "$status" -eq 0 ]
   [ "$(n_upgrades)" -eq 3 ]
   [[ "$output" == *"2 updates are still waiting — finish them in Update Manager"* ]]
@@ -1304,7 +1304,7 @@ n_upgrades() { grep -c '^mintupdate-cli upgrade' "$STUB_LOG"; }
   have_user
   installed conky gum
   export MINTUPDATE_STUB_LISTS="5,5"
-  run amrron setup --only wsjtx --yes --upgrade
+  run rngr setup --only wsjtx --yes --upgrade
   [ "$status" -eq 0 ]
   [ "$(n_upgrades)" -eq 2 ]
   [[ "$output" == *"5 updates are still waiting"* ]]
@@ -1315,13 +1315,13 @@ n_upgrades() { grep -c '^mintupdate-cli upgrade' "$STUB_LOG"; }
   installed conky gum
   export TMPDIR="$BATS_TEST_TMPDIR/tmp" XX_SUDO_REFRESH_SECS=37 MINTUPDATE_STUB_INT=1
   mkdir -p "$TMPDIR"
-  # setsid: the stub's SIGINT reaches only amrron's own process group, once, like Ctrl+C on
+  # setsid: the stub's SIGINT reaches only rngr's own process group, once, like Ctrl+C on
   # a terminal. Under plain `timeout` the group includes timeout itself, which forwards the
   # SIGINT a second time; under load that second one landed after the handler's `trap - INT`
   # and killed it before it could print and clean up (a flake, not the product).
   run timeout 60 setsid -w "$REPO_ROOT/bin/dispatch" setup --only wsjtx --yes --upgrade
   [ "$status" -eq 130 ]
-  [[ "$output" == *'The update was stopped part-way. Don'"'"'t turn the computer off; run `amrron setup --upgrade` (it will offer to repair the package system).'* ]]
+  [[ "$output" == *'The update was stopped part-way. Don'"'"'t turn the computer off; run `rngr setup --upgrade` (it will offer to repair the package system).'* ]]
   [ -z "$(ls -A "$TMPDIR")" ]
   [ ! -s "$CALLS" ]
   sleep 1
@@ -1359,18 +1359,18 @@ n_upgrades() { grep -c '^mintupdate-cli upgrade' "$STUB_LOG"; }
   have_user
   installed conky gum
   export MINTUPDATE_STUB_PROGRESS=1 MINTUPDATE_STUB_STEP=0.2 XX_PROGRESS_TICK=0.05 XX_PROGRESS_EVERY=0
-  run amrron setup --upgrade --yes
+  run rngr setup --upgrade --yes
   [ "$status" -eq 0 ]
   [[ "$output" == *"… Updating Linux Mint"*"downloading file"*"installed "*" of 3 — now: "*"Linux Mint is up to date"* ]]
-  run ! grep -q 'status:' "$XDG_STATE_HOME/amrron/logs/latest.log"
-  grep -q 'Setting up pkg3' "$XDG_STATE_HOME/amrron/logs/latest.log"
+  run ! grep -q 'status:' "$XDG_STATE_HOME/rngr/logs/latest.log"
+  grep -q 'Setting up pkg3' "$XDG_STATE_HOME/rngr/logs/latest.log"
 }
 
 @test "progress: on a terminal the update redraws one line with a bar, fitted to the width" {
   have_user
   installed conky gum
   export MINTUPDATE_STUB_PROGRESS=1 MINTUPDATE_STUB_STEP=0.2 XX_PROGRESS_TICK=0.05 XX_PROGRESS_TTY=1 XX_PROGRESS_COLS=60
-  run amrron setup --upgrade --yes
+  run rngr setup --upgrade --yes
   [ "$status" -eq 0 ]
   [[ "$output" == *$'\r'"Updating Linux Mint "*"  ["*"]"*"%"* ]]
   [[ "$output" == *"Linux Mint is up to date"* ]]
@@ -1388,7 +1388,7 @@ n_upgrades() { grep -c '^mintupdate-cli upgrade' "$STUB_LOG"; }
   export MINTUPDATE_STUB_OUT="$(printf '%s\n' 'Error: mint-refresh-cache could not update the cache.' \
     'E:Failed to fetch https://dead.example.org/dists/noble/InRelease  404  Not Found, E:Some index files failed to download.' \
     'Reading package lists...' '0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.')"
-  run amrron setup --only wsjtx --yes --upgrade
+  run rngr setup --only wsjtx --yes --upgrade
   [ "$status" -eq 0 ]
   [[ "$output" == *"Linux Mint is up to date"* ]]
   [[ "$output" == *"Some update sources could not be reached"* ]]
@@ -1401,9 +1401,9 @@ n_upgrades() { grep -c '^mintupdate-cli upgrade' "$STUB_LOG"; }
   export MINTUPDATE_STUB_OUT="$(printf '%s\n' 'Error: mint-refresh-cache could not update the cache.' \
     'E:Failed to fetch https://dead.example.org/x 404' 'Reading package lists...' \
     "E: Unable to fetch some archives, maybe run apt-get update or try with --fix-missing?")"
-  run amrron setup --only wsjtx --yes --upgrade
+  run rngr setup --only wsjtx --yes --upgrade
   [ "$status" -eq 3 ]
-  [[ "$output" == *"Retry: amrron setup --upgrade"* ]]
+  [[ "$output" == *"Retry: rngr setup --upgrade"* ]]
 }
 
 @test "upgrade fix: a lock taken after the preflight is reported once, in the preflight's words" {
@@ -1419,12 +1419,12 @@ c="$STUB_LOG.fuser"; n=$(( $(cat "$c" 2>/dev/null || echo 0) + 1 )); echo "$n" >
 echo " 4242"
 F
   chmod +x "$BATS_TEST_TMPDIR/bin/fuser"
-  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run amrron setup --upgrade --yes
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run rngr setup --upgrade --yes
   [ "$status" -eq 3 ]
   [[ "$output" == *"is installing or updating software right now"* ]]
   [ "$(grep -c 'Fix:' <<< "$output")" -eq 1 ]
   [ "$(grep -c '✗' <<< "$output")" -eq 1 ]
-  [[ "$output" == *"Retry: amrron setup --upgrade"* ]]
+  [[ "$output" == *"Retry: rngr setup --upgrade"* ]]
   run ! grep -q '^mintupdate-cli upgrade' "$STUB_LOG"
 }
 
@@ -1442,10 +1442,10 @@ fi
 exec "$REPO_ROOT/tests/stubs/sudo" "\$@"
 F
   chmod +x "$BATS_TEST_TMPDIR/bin/sudo"
-  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run amrron setup --upgrade --yes
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run rngr setup --upgrade --yes
   [ "$status" -eq 3 ]
   [[ "$output" == *"password was not accepted"* ]]
-  [[ "$output" == *"Retry: amrron setup --upgrade"* ]]
+  [[ "$output" == *"Retry: rngr setup --upgrade"* ]]
 }
 
 @test "upgrade fix: the offer's note counts the waiting updates instead of assuming a fresh system" {
@@ -1453,7 +1453,7 @@ F
   have_user
   installed conky gum
   export APT_STUB_SIM_OUT="$(printf 'Inst a [1] (2 x)\nInst b [1] (2 x)')"
-  run amrron setup <<< "$(printf 'n\nq\n')"
+  run rngr setup <<< "$(printf 'n\nq\n')"
   [ "$status" -eq 0 ]
   [[ "$output" == *"2 updates are waiting for Linux Mint; installing on an up-to-date system avoids confusing failures"* ]]
   [[ "$output" != *"A fresh Linux Mint"* ]]
@@ -1462,12 +1462,12 @@ F
 @test "notice: setup switches on the weekly update check (unless it was turned off)" {
   have_user
   installed conky gum
-  run -0 amrron setup --only js8call --yes
-  [ -f "$XDG_CONFIG_HOME/systemd/user/amrron-update-check.timer" ]
-  rm -f "$XDG_CONFIG_HOME/systemd/user/amrron-update-check."*
+  run -0 rngr setup --only js8call --yes
+  [ -f "$XDG_CONFIG_HOME/systemd/user/rngr-update-check.timer" ]
+  rm -f "$XDG_CONFIG_HOME/systemd/user/rngr-update-check."*
   printf 'UPDATE_NOTIFY=off\n' > "$CONF/update.conf"
-  run -0 amrron setup --only wsjtx --yes
-  [ ! -e "$XDG_CONFIG_HOME/systemd/user/amrron-update-check.timer" ]
+  run -0 rngr setup --only wsjtx --yes
+  [ ! -e "$XDG_CONFIG_HOME/systemd/user/rngr-update-check.timer" ]
 }
 
 @test "date tags: install.sh picks the newest of vYY.M.D and a same-day vYY.M.D.N; malformed tags are ignored" {
@@ -1481,7 +1481,7 @@ F
   installed conky gum
   mkdir -p "$CONF"
   printf 'XX_CALL=NOCALL\nXX_GRID=\nXX_NAME_OP=Pat\n' > "$CONF/user.conf"
-  XX_CALL=kd7abc XX_GRID=cn87 run amrron setup --only wsjtx --yes
+  XX_CALL=kd7abc XX_GRID=cn87 run rngr setup --only wsjtx --yes
   [ "$status" -eq 0 ]
   grep -qx 'XX_CALL=KD7ABC' "$CONF/user.conf"
   grep -qx 'XX_GRID=CN87' "$CONF/user.conf"
@@ -1492,14 +1492,14 @@ F
 
 @test "nocall M7: cancelling the first questions says blanks are fine" {
   installed conky gum
-  run amrron setup < /dev/null
+  run rngr setup < /dev/null
   [ "$status" -ne 0 ]
   [[ "$output" == *"you can leave the callsign and grid blank"* ]]
 }
 
 @test "nocall I1: a blank grid gets the made-up-grid note in setup" {
   installed conky gum
-  run amrron setup --only wsjtx --yes
+  run rngr setup --only wsjtx --yes
   [[ "$output" == *"No grid square set"*"DM65"* ]]
 }
 
@@ -1532,7 +1532,7 @@ F
   [[ "$output" == *"The update was stopped part-way"* ]]
   grep -qx 'stub got INT' "$STUB_LOG"
   grep -qx 'stub finished on its own' "$STUB_LOG"
-  grep -qx 'late line 8' "$XDG_STATE_HOME/amrron/logs/latest.log"
+  grep -qx 'late line 8' "$XDG_STATE_HOME/rngr/logs/latest.log"
 }
 
 @test "restart fix (M4): Ctrl+C during the installs still says to restart" {
@@ -1548,7 +1548,7 @@ F
 @test "remove fix (M1): the password is asked before the live line starts" {
   have_user
   installed conky gum wsjtx
-  run amrron setup --remove wsjtx --yes
+  run rngr setup --remove wsjtx --yes
   [ "$status" -eq 0 ]
   [ "$(grep -c '^sudo -v' "$STUB_LOG")" -ge 2 ]
 }
@@ -1569,7 +1569,7 @@ fi
 exec "$REPO_ROOT/tests/stubs/sudo" "\$@"
 F
   chmod +x "$BATS_TEST_TMPDIR/bin/sudo"
-  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run amrron setup --remove wsjtx --yes
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run rngr setup --remove wsjtx --yes
   [ "$status" -ne 0 ]
   [[ "$output" == *"Your password was not accepted (sudo), so nothing was removed."* ]]
   [[ "$output" != *"nothing was installed"* ]]

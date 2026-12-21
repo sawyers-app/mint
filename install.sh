@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# One-line bootstrap for the AmRRON station installer (Linux Mint 22, amd64).
+# One-line bootstrap for the Ranger station installer (Linux Mint 22, amd64).
 #
-#   curl -fsSL https://raw.githubusercontent.com/sawyers-app/mint/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/sawyers-app/ranger/main/install.sh | bash
 #
-# It downloads the installer with git into ~/.local/share/amrron/src, puts one
-# command, "amrron", in ~/.local/bin, and starts "amrron setup". Running it again
+# It downloads the installer with git into ~/.local/share/rngr/src, puts one
+# command, "rngr", in ~/.local/bin, and starts "rngr setup". Running it again
 # updates an existing copy instead. Anything after the command is passed on to
-# "amrron setup" (for example: --easy).
+# "rngr setup" (for example: --easy).
 #
 # Everything lives inside main(), called on the very last line, so a download that
 # was cut off part-way can never run half a script.
@@ -18,11 +18,11 @@ set -Eeuo pipefail
 export GIT_TERMINAL_PROMPT=0
 
 # The project address. XX_REPO_URL in the environment overrides it (https only).
-_INSTALL_REPO_URL="https://github.com/sawyers-app/mint.git"
+_INSTALL_REPO_URL="https://github.com/sawyers-app/ranger.git"
 
 # Must match lib/brand.sh (a test checks that the two stay the same).
-XX_NAME="amrron"
-XX_PREFIX="amrron"
+XX_NAME="rngr"
+XX_PREFIX="rngr"
 
 _install_say()  { printf '%s\n' "$*"; }
 _install_warn() { printf 'Warning: %s\n' "$*" >&2; }
@@ -130,7 +130,7 @@ _install_checkout() {
     || _install_die "Could not switch to main. Run 'git -C $dest status' to see why."
 }
 
-# _install_launcher <dest>: ~/.local/bin/amrron → <dest>/bin/dispatch.
+# _install_launcher <dest>: ~/.local/bin/rngr → <dest>/bin/dispatch.
 _install_launcher() {
   local dest="$1" bin="$HOME/.local/bin" link
   link="$bin/$XX_PREFIX"

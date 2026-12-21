@@ -15,12 +15,12 @@ fake_os() {
 
 @test "xx_paths_init derives and creates dirs from XDG" {
   xx_paths_init
-  [ "$XX_CONFIG_DIR" = "$XDG_CONFIG_HOME/amrron" ]
-  [ "$XX_STATE_DIR" = "$XDG_STATE_HOME/amrron" ]
-  [ "$XX_CACHE_DIR" = "$XDG_CACHE_HOME/amrron" ]
+  [ "$XX_CONFIG_DIR" = "$XDG_CONFIG_HOME/rngr" ]
+  [ "$XX_STATE_DIR" = "$XDG_STATE_HOME/rngr" ]
+  [ "$XX_CACHE_DIR" = "$XDG_CACHE_HOME/rngr" ]
   [ "$XX_LOG_DIR" = "$XX_STATE_DIR/logs" ]
-  [ "$XX_REPO_DIR" = "$XDG_DATA_HOME/amrron/src" ]
-  [ "$XX_DATA_DIR" = "$XDG_DATA_HOME/amrron" ]
+  [ "$XX_REPO_DIR" = "$XDG_DATA_HOME/rngr/src" ]
+  [ "$XX_DATA_DIR" = "$XDG_DATA_HOME/rngr" ]
   [ -d "$XX_CONFIG_DIR" ] && [ -d "$XX_LOG_DIR" ] && [ -d "$XX_CACHE_DIR" ]
 }
 
@@ -33,10 +33,10 @@ fake_os() {
 @test "xx_paths_init falls back to ~/.config etc. without XDG" {
   unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_DATA_HOME
   xx_paths_init
-  [ "$XX_CONFIG_DIR" = "$HOME/.config/amrron" ]
-  [ "$XX_STATE_DIR" = "$HOME/.local/state/amrron" ]
-  [ "$XX_REPO_DIR" = "$HOME/.local/share/amrron/src" ]
-  [ "$XX_DATA_DIR" = "$HOME/.local/share/amrron" ]
+  [ "$XX_CONFIG_DIR" = "$HOME/.config/rngr" ]
+  [ "$XX_STATE_DIR" = "$HOME/.local/state/rngr" ]
+  [ "$XX_REPO_DIR" = "$HOME/.local/share/rngr/src" ]
+  [ "$XX_DATA_DIR" = "$HOME/.local/share/rngr" ]
 }
 
 @test "os_is_supported accepts every Mint 22 codename" {

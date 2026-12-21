@@ -222,7 +222,7 @@ seed_models() {
   for a in arim garim varim; do
     F="$HOME/$a/$a.ini"
     run -1 grep -Eq '^[[:space:]]*gridsq' "$F"
-    [ "$(grep -c '^#amrron-off: gridsq = FN31$' "$F")" -eq 2 ]
+    [ "$(grep -c '^#rngr-off: gridsq = FN31$' "$F")" -eq 2 ]
     [ "$(grep -c '^mycall=NOCALL$' "$F")" -eq 3 ]
   done
   for a in arim garim; do
@@ -244,7 +244,7 @@ seed_models() {
   [ "$status" -eq 0 ]
   for a in arim garim varim; do
     F="$HOME/$a/$a.ini"
-    run -1 grep -q 'amrron-off' "$F"
+    run -1 grep -q 'rngr-off' "$F"
     [ "$(grep -c '^gridsq=CN87up$' "$F")" -eq 2 ]
     [ ! -e "$XX_STATE_DIR/nocall-off/$a" ]
   done
@@ -277,7 +277,7 @@ seed_models() {
   grep -qx 'gridsq=CN87up' "$HOME/arim/arim.ini"
   printf 'XX_CALL=KD7ABC\nXX_GRID=\n' > "$XX_CONFIG_DIR/user.conf"
   template_render_all
-  grep -qx '#amrron-off: gridsq=CN87up' "$HOME/arim/arim.ini"
+  grep -qx '#rngr-off: gridsq=CN87up' "$HOME/arim/arim.ini"
   run -1 grep -q '^gridsq' "$HOME/arim/arim.ini"
 }
 
@@ -306,14 +306,14 @@ seed_models() {
 @test "nocall rereview 2: an active gridsq next to our commented one is never written twice" {
   prep arim
   mkdir -p "$HOME/arim"
-  printf '[tnc]\nmycall = KD7ABC\n#amrron-off: gridsq = FN31\ngridsq = EM10\n[arim]\nmycall = KD7ABC\n' > "$HOME/arim/arim.ini"
+  printf '[tnc]\nmycall = KD7ABC\n#rngr-off: gridsq = FN31\ngridsq = EM10\n[arim]\nmycall = KD7ABC\n' > "$HOME/arim/arim.ini"
   template_render_all
   [ "$(grep -c 'gridsq' "$HOME/arim/arim.ini")" -eq 1 ]
   grep -qx 'gridsq=CN87up' "$HOME/arim/arim.ini"
   # Blank grid: the active one is commented out, and only one commented copy stays.
-  printf '[tnc]\nmycall = KD7ABC\ngridsq = EM10\n#amrron-off: gridsq = FN31\n[arim]\nmycall = KD7ABC\n' > "$HOME/arim/arim.ini"
+  printf '[tnc]\nmycall = KD7ABC\ngridsq = EM10\n#rngr-off: gridsq = FN31\n[arim]\nmycall = KD7ABC\n' > "$HOME/arim/arim.ini"
   printf 'XX_CALL=KD7ABC\nXX_GRID=\n' > "$XX_CONFIG_DIR/user.conf"
   template_render_all
   [ "$(grep -c 'gridsq' "$HOME/arim/arim.ini")" -eq 1 ]
-  grep -qx '#amrron-off: gridsq = EM10' "$HOME/arim/arim.ini"
+  grep -qx '#rngr-off: gridsq = EM10' "$HOME/arim/arim.ini"
 }

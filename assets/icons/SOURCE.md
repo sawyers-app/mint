@@ -8,7 +8,7 @@ images from AmRRON's setup scripts, used with AmRRON's permission:
 - Licence: GPL-3.0, the same as this project (see `LICENSE`)
 
 The installer copies the file named in an app's `icon` field (apps.sh) into
-`~/.local/share/icons/hicolor/<size>x<size>/apps/amrron-<id>.png`, and removes it
+`~/.local/share/icons/hicolor/<size>x<size>/apps/rngr-<id>.png`, and removes it
 when the app is removed.
 
 ## Files from AmRRON, unchanged

@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # summary: Show or change your callsign, grid and name
-# Sourced by bin/dispatch (amrron user).
+# Sourced by bin/dispatch (rngr user).
 
 _user_usage() {
   cat <<U

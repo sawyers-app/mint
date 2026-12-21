@@ -1,0 +1,8 @@
+{{! Fetches AmRRON's AmCON level into the Conky cache (config/conky/rngr-amcon-fetch.sh). Started by rngr-amcon.timer. }}
+{{! Written by conky::configure in apps.sh only while conky-sections has an amcon row. }}
+[Unit]
+Description=rngr: fetch the AmCON level for the Conky panel
+
+[Service]
+Type=oneshot
+ExecStart="{{AMCON_FETCH}}"

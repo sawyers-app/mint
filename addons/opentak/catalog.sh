@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # OpenTAK Server add-on: its catalog row and install/check/doctor/remove/backup functions.
 # Sourced by cat_load (lib/catalog.sh) right after apps.sh, never run by itself; it uses
-# the same helpers as apps.sh. Its own files sit next to it: cmd/opentak.sh ('amrron
+# the same helpers as apps.sh. Its own files sit next to it: cmd/opentak.sh ('rngr
 # opentak'), templates/ (systemd units, nginx sites, rabbitmq.conf), requirements/ (the
 # hash-locked Python libraries) and tests/. Without this folder the installer works the
 # same, OpenTAK Server is simply not offered.
@@ -12,7 +12,7 @@ app opentakserver \
   name="OpenTAK Server" cat=comms platform=messaging easy=no \
   method=config ver=1.8.4 \
   desc="Your own TAK server: phones and tablets running ATAK or iTAK share map positions, chat, photos and video over your local network, with no internet needed." \
-  note="A server: it runs in the background all the time and opens network ports (to your local network only, if your firewall is on). It also installs PostgreSQL, RabbitMQ, nginx and MediaMTX (about 1 GB). Its web page login is 'administrator' with a random password made at install: see it with 'amrron opentak password'."
+  note="A server: it runs in the background all the time and opens network ports (to your local network only, if your firewall is on). It also installs PostgreSQL, RabbitMQ, nginx and MediaMTX (about 1 GB). Its web page login is 'administrator' with a random password made at install: see it with 'rngr opentak password'."
 
 # === OpenTAK Server ===
 # Adapted from OpenTAK Server's own Ubuntu installer (github.com/brian7704/OpenTAKServer-Installer,
@@ -27,10 +27,10 @@ app opentakserver \
 # recordings) and the 'ots' database are kept on remove.
 # Safer than theirs: the web login 'administrator' gets a random password (theirs is
 # 'password'), and so does the certificate (.p12) password (theirs is 'atakatak'); both are
-# saved as secrets and shown by `amrron opentak password`. RabbitMQ's well-known 'guest' login
+# saved as secrets and shown by `rngr opentak password`. RabbitMQ's well-known 'guest' login
 # is deleted and OpenTAK Server gets its own; MQTT never lets anyone in without a login, and
 # AMQP and plain MQTT listen on this computer only. The plain, unencrypted
-# ports with no login (8080 Marti API, 8088 TAK) are off unless you run `amrron opentak plain on`.
+# ports with no login (8080 Marti API, 8088 TAK) are off unless you run `rngr opentak plain on`.
 # Not done (their installer asks about them): ZeroTier and Mumble. pgloader (only for
 # moving an old SQLite database) is left out.
 # Test/path overrides: XX_SYSTEMD_DIR, XX_NGINX_DIR, XX_RABBITMQ_DIR, XX_WWW_DIR, XX_UFW_CONF,
@@ -45,7 +45,7 @@ _OTS_YML_URL="https://raw.githubusercontent.com/brian7704/OpenTAKServer-Installe
 _OTS_YML_SHA=5ddcd005301601b8128141c17c642175a6b73e02880757c1abf31c389630e9ea
 _OTS_UI_URL="https://github.com/brian7704/OpenTAKServer-UI/releases/download/v1.8.2/OpenTAKServer-UI-v1.8.2.zip"
 _OTS_UI_SHA=1978133347ff92a7ef3c4ad8fba62683417729e50a8a75f7136d636a0656322c
-# eud_handler (plain TCP 8088) is not here: only `amrron opentak plain on` installs it.
+# eud_handler (plain TCP 8088) is not here: only `rngr opentak plain on` installs it.
 _OTS_UNITS=(mediamtx opentakserver cot_parser eud_handler_ssl)
 _OTS_SITES=(ots_http ots_https ots_certificate_enrollment)
 _OTS_STREAMS=(rabbitmq mediamtx)
@@ -56,7 +56,7 @@ _OTS_SDIST=flask-apscheduler,flask-principal,simplekml,unishox2-py3
 # TLS 8883, video RTMP 1935/1936, RTSP 8554/8322, HLS 8888, WebRTC 8889. UDP: RTP/RTCP
 # 8000/8001, WebRTC 8189, RTSP 8554, SRT 8890. Plain MQTT 1883, AMQP 5672, Erlang 4369/25672
 # and the MediaMTX API 9997 listen on this computer only and stay closed. The plain ports
-# 8080/8088 open only while `amrron opentak plain on` is in effect.
+# 8080/8088 open only while `rngr opentak plain on` is in effect.
 # The video ports need a login: the pinned mediamtx.yml sets "authMethod: http" with
 # authHTTPAddress http://127.0.0.1:8081/api/external_auth and excludes only api/metrics/pprof,
 # and OpenTAK Server 1.8.4 answers 401 there unless the user name and password (or its own
@@ -76,12 +76,12 @@ _ots_paths() {
   _OTS_RMQ="${XX_RABBITMQ_DIR:-/etc/rabbitmq}"
   _OTS_WWW="${XX_WWW_DIR:-/var/www/html}/opentakserver"
   _OTS_REC="$XX_STATE_DIR/opentakserver.journal"
-  # The rows of `amrron opentak plain on` (also in _OTS_REC), so `plain off` undoes just those.
+  # The rows of `rngr opentak plain on` (also in _OTS_REC), so `plain off` undoes just those.
   _OTS_PLAIN_REC="$XX_STATE_DIR/opentakserver-plain.journal"
   # Written as the install's last step: a half-finished install is not "installed".
   _OTS_DONE="$XX_STATE_DIR/opentakserver.done"
   # Firewall rules OpenTAK Server needs that you already had: never deleted by us, but they
-  # count as in place for `amrron doctor`.
+  # count as in place for `rngr doctor`.
   _OTS_FW_KEPT="$XX_STATE_DIR/opentakserver-fw-kept"
   _OTS_USER="${USER:-$(id -un)}"
 }
@@ -305,7 +305,7 @@ _ots_config() {
     _ots_secret opentakserver_ca "$pw" || return 1
     _ots_yml_set OTS_CA_PASSWORD "$pw" || return 1
     # OpenTAK Server 1.8.4 itself does not read this; whether plain port 8088 runs is decided by
-    # its service (eud_handler), which only `amrron opentak plain on` installs. Kept in step.
+    # its service (eud_handler), which only `rngr opentak plain on` installs. Kept in step.
     _ots_yml_set OTS_ENABLE_TCP_STREAMING_PORT false || return 1
     # Last: once the placeholder is gone, this is no longer a first install.
     pw="$(_ots_newpw)" || { method_fail unknown "Could not make a random database password. Retry."; return 1; }
@@ -571,7 +571,7 @@ _ots_ufw_rule() {
   if [ "$before" = "$after" ]; then
     # You had this rule already: it stays yours (never deleted), but it counts as in place.
     grep -qxF -- "ufw $*" "$_OTS_FW_KEPT" 2>/dev/null || printf 'ufw %s\n' "$*" >> "$_OTS_FW_KEPT" \
-      || log_warn "Could not write $_OTS_FW_KEPT; amrron doctor may report this firewall rule as missing."
+      || log_warn "Could not write $_OTS_FW_KEPT; rngr doctor may report this firewall rule as missing."
     return 0
   fi
   _JOURNAL_LAST=""
@@ -780,7 +780,7 @@ _ots_doctor_plain() {
   fi
 }
 
-# opentakserver::doctor: for `amrron doctor` (no sudo, changes nothing). Rows
+# opentakserver::doctor: for `rngr doctor` (no sudo, changes nothing). Rows
 # "ok|info|bad<TAB>message<TAB>fix": is the firewall guarding OpenTAK Server's ports, and are the
 # plain ports really off when they should be?
 opentakserver::doctor() {
@@ -810,8 +810,8 @@ opentakserver::remove() {
   ui_note "OpenTAK Server was removed. Kept: your data in $_OTS_HOME (settings, certificates, recordings) and its database 'ots': PostgreSQL 16 keeps running with it. RabbitMQ's built-in 'guest' login, deleted for safety, is not put back. To delete your OpenTAK data too, run: rm -rf ~/ots; sudo -u postgres dropdb ots; sudo -u postgres dropuser ots. Then 'sudo apt autoremove' removes the leftover database and RabbitMQ programs."
 }
 
-# opentakserver::backup <query> [args]: OpenTAK Server's part of `amrron backup` and
-# `amrron restore` (the queries are listed at _bk_hook in lib/backup.sh). ~/ots (its
+# opentakserver::backup <query> [args]: OpenTAK Server's part of `rngr backup` and
+# `rngr restore` (the queries are listed at _bk_hook in lib/backup.sh). ~/ots (its
 # passwords and the CA's private key) goes in only with --with-secrets; its logs, video
 # recordings and the MediaMTX program (installed again by setup) never; its PostgreSQL
 # database never (the user is told to pg_dump it).
@@ -842,7 +842,7 @@ opentakserver::backup() {
   return 0
 }
 
-# opentakserver::harden_undo_note: for `amrron harden --undo`. Its ports were open to the
+# opentakserver::harden_undo_note: for `rngr harden --undo`. Its ports were open to the
 # local network only because the firewall was on.
 opentakserver::harden_undo_note() {
   [ -s "$XX_STATE_DIR/opentakserver.done" ] || return 0

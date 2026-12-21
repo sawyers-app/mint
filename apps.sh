@@ -63,18 +63,18 @@
 #                setup menus (Easy Install lists, category lists) and of the
 #                installed-apps lists, and its "installed" line is left out of the
 #                results at the end of a run. It is still installed when another app
-#                lists it in `deps`, or when a command (amrron android, amrron
+#                lists it in `deps`, or when a command (rngr android, rngr
 #                meshcore) installs it by id. A failure is always shown.
 #   note         Extra advice shown next to the app.
 #   key_url, key_fpr, sources   apt-repo only: signing key address, its
 #                full 40-character fingerprint, and the .sources text.
-#   menu         Section of the AmRRON folder in the app menu (lib/menu.sh) when it
+#   menu         Section of the Ranger folder in the app menu (lib/menu.sh) when it
 #                should not follow `cat`: digital, winlink, packet, rig, sdr, mesh,
 #                programming, propagation, maps, comms, email, security, utilities.
 #   icon         Menu icon for an entry the installer writes itself (AppImages,
 #                Python/Java apps, Mercury, QtTermTCP...): a PNG file name in
 #                assets/icons (AmRRON's images, installed into your icon theme as
-#                amrron-<id>), or a stock icon name such as network-wireless.
+#                rngr-<id>), or a stock icon name such as network-wireless.
 #
 # OVERRIDES
 #   When one app needs special steps, define functions named
@@ -177,7 +177,7 @@ app amrron-forms \
 app amrron-library \
   name="AmRRON reference library" cat=digital platform=none easy=yes \
   method=config \
-  desc="Firefox toolbar bookmarks (in the \"AmRRON\" folder) to AmRRON's forms, white papers, net schedule, AmCON level and a grid-square map." \
+  desc="Firefox toolbar bookmarks (in the \"Ranger\" folder) to AmRRON's forms, white papers, net schedule, AmCON level and a grid-square map." \
   note="Links only: the pages stay on amrron.com (and arrl.org for the map), so you always read the current version."
 
 # source: https://gitlab.com/amrron/flmsg-viewer
@@ -241,7 +241,7 @@ app mercury \
   url="https://github.com/Rhizomatica/mercury/archive/refs/tags/v{ver}.tar.gz" \
   sha256=f8632866368221e71f73f43433c0cbd08bc214ff3f402c39255a6d4d80276880 \
   build_deps="build-essential pkg-config libasound2-dev libpulse-dev make golang-go libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev" \
-  build='export PKG_CONFIG_PATH=/opt/hamlib-4.7.2/lib/pkgconfig LDFLAGS="-L/opt/hamlib-4.7.2/lib -Wl,-rpath,/opt/hamlib-4.7.2/lib" && make -j$(nproc) && make install prefix=$PREFIX DESTDIR=$DESTDIR && { ( export GOTOOLCHAIN=go1.26.9 GOFLAGS="-modcacherw -mod=readonly" GOSUMDB=sum.golang.org GONOSUMDB= GONOSUMCHECK= GOPRIVATE= GOINSECURE= GOPATH="$PWD/.go" GOCACHE="$PWD/.gocache" && make fyne-ui && install -D -m 755 mercury-ui $DESTDIR$PREFIX/bin/mercury-ui ) || echo "amrron: the Mercury window could not be built (see above); the modem itself is installed." >&2; }' \
+  build='export PKG_CONFIG_PATH=/opt/hamlib-4.7.2/lib/pkgconfig LDFLAGS="-L/opt/hamlib-4.7.2/lib -Wl,-rpath,/opt/hamlib-4.7.2/lib" && make -j$(nproc) && make install prefix=$PREFIX DESTDIR=$DESTDIR && { ( export GOTOOLCHAIN=go1.26.9 GOFLAGS="-modcacherw -mod=readonly" GOSUMDB=sum.golang.org GONOSUMDB= GONOSUMCHECK= GOPRIVATE= GOINSECURE= GOPATH="$PWD/.go" GOCACHE="$PWD/.gocache" && make fyne-ui && install -D -m 755 mercury-ui $DESTDIR$PREFIX/bin/mercury-ui ) || echo "rngr: the Mercury window could not be built (see above); the modem itself is installed." >&2; }' \
   icon=mercury-64.png \
   desc="Open-source HF data modem with error correction, used by the HERMES emergency network." \
   note="New and still changing quickly; both stations need the same version. Also tries to build Mercury's window (Mercury Modem in the menu); if that part fails, the modem is still installed and runs as: mercury. Your settings go in ~/.config/mercury/mercury.ini, created once from Mercury's example: set your sound card there or in the window. For PTT set [ptt] method = hamlib, hamlib_model = 2 (NET rigctl) and device = 127.0.0.1:4532, and start a mode with rigctld first ($XX_PREFIX mode); or keep method = none with VOX. Never point Mercury at /dev/radio-cat: rigctld owns that port. If you also run VARA, give one of them other ports. The build downloads the Go 1.26.9 compiler and Mercury's window libraries, each checked by Go against Mercury's go.sum and Go's checksum database."
@@ -327,7 +327,7 @@ app varim \
   url="https://www.whitemesa.net/varim/pkg/varim-{ver}-bin-linux-gnu-x86_64.tar.gz" \
   sha256=6b7e4c727d46f131deda09726641010f4d1c48f764f7255822d67970b720dc15 \
   desc="ARIM-style messaging that uses the VARA modem." \
-  note="needs VARA (amrron vara)"
+  note="needs VARA (rngr vara)"
 
 # source: https://www.cantab.net/users/john.wiseman/Documents/QtTermTCP.html
 app qttermtcp \
@@ -382,7 +382,7 @@ app sdrpp \
   url="https://github.com/AlexandreRouma/SDRPlusPlus/releases/download/nightly/sdrpp_ubuntu_noble_amd64.deb" \
   sha256=float \
   desc="Software-defined radio receiver with a waterfall display." \
-  note="Only a daily 'nightly' build exists, so it can change or break without warning; the installer records the file's checksum when it installs. Using an RTL-SDR stick? Also run: amrron radio --rtlsdr"
+  note="Only a daily 'nightly' build exists, so it can change or break without warning; the installer records the file's checksum when it installs. Using an RTL-SDR stick? Also run: rngr radio --rtlsdr"
 
 # --- Radio programming --------------------------------------------------------
 
@@ -391,7 +391,7 @@ app chirp \
   name="CHIRP" cat=programming platform=none easy=yes \
   method=flatpak pkg=com.chirpmyradio.chirp \
   desc="Program channels and settings into hundreds of handheld and mobile radios." \
-  note="The newest CHIRP (CHIRP-next) from Flathub, so new radios are supported and Update Manager keeps it current. It needs the 'dialout' group to reach your radio's cable: run 'amrron radio' once (it adds you), then log out and back in."
+  note="The newest CHIRP (CHIRP-next) from Flathub, so new radios are supported and Update Manager keeps it current. It needs the 'dialout' group to reach your radio's cable: run 'rngr radio' once (it adds you), then log out and back in."
 
 # source: https://github.com/hmatuschek/qdmr
 app qdmr \
@@ -451,8 +451,8 @@ app meshchatx \
 app meshcore-tools \
   name="MeshCore flashing tools" cat=mesh platform=mesh easy=yes hidden=yes \
   method=apt pkg="esptool stlink-tools" bin=esptool \
-  desc="Puts MeshCore firmware on LoRa boards (ESP32, nRF52, RP2040, STM32) with the amrron meshcore command." \
-  note="Run 'amrron meshcore' and follow the steps. 'amrron meshcore download --all' saves every firmware file for flashing without internet."
+  desc="Puts MeshCore firmware on LoRa boards (ESP32, nRF52, RP2040, STM32) with the rngr meshcore command." \
+  note="Run 'rngr meshcore' and follow the steps. 'rngr meshcore download --all' saves every firmware file for flashing without internet."
 
 # --- Utilities ----------------------------------------------------------------
 
@@ -488,15 +488,15 @@ app adb \
 app qrencode \
   name="QR code tool" cat=utilities platform=none easy=no hidden=yes \
   method=apt pkg=qrencode bin=qrencode \
-  desc="Draws QR codes in the terminal. amrron android uses it to show the phone setup code." \
-  note="Installed by amrron android when it is needed."
+  desc="Draws QR codes in the terminal. rngr android uses it to show the phone setup code." \
+  note="Installed by rngr android when it is needed."
 
 # source: https://packages.ubuntu.com/noble/apksigner
 app apksigner \
   name="APK signature checker" cat=utilities platform=none easy=no hidden=yes \
   method=apt pkg=apksigner bin=apksigner \
-  desc="Checks an Android app's signature. amrron android uses it before installing ATAK from a file." \
-  note="Installed by amrron android when it is needed. It brings Java with it."
+  desc="Checks an Android app's signature. rngr android uses it before installing ATAK from a file." \
+  note="Installed by rngr android when it is needed. It brings Java with it."
 
 # source: https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/releases/tag/v1.3.1
 app uad-ng \
@@ -542,7 +542,7 @@ app wine \
   method=apt pkg="wine wine64 wine32:i386 winetricks" bin=wine i386=yes ver=20260125 \
   url="https://raw.githubusercontent.com/Winetricks/winetricks/{ver}/src/winetricks" \
   sha256=431f82fc74000e6c864409f1d8fb495d696c03928808e3e8acffc45179312a7b \
-  desc="Runs Windows programs on Linux. Needed for VARA, installed for you by 'amrron vara'." \
+  desc="Runs Windows programs on Linux. Needed for VARA, installed for you by 'rngr vara'." \
   note="Turns on 32-bit (i386) packages. Linux Mint's winetricks is old, so a newer winetricks, checked against a fixed checksum, is installed over it in /usr/local/bin."
 
 # --- Comms --------------------------------------------------------------------
@@ -721,21 +721,21 @@ app opensnitch \
   url="https://github.com/evilsocket/opensnitch/releases/download/v{ver}/opensnitch_{ver}-1_amd64.deb" \
   sha256=9f517926877f07761ca95ec43dc9daefecac582574f9856079e1064be3fa1c8a \
   desc="Application firewall: asks you before a program may connect to the internet." \
-  note="Only installed when you pick it. The installer switches it off straight after installing (and keeps its tray icon from starting at login), because it would ask a question for every connection. It is switched on only by Hardening (amrron harden)."
+  note="Only installed when you pick it. The installer switches it off straight after installing (and keeps its tray icon from starting at login), because it would ask a question for every connection. It is switched on only by Hardening (rngr harden)."
 
 # source: https://packages.ubuntu.com/noble/fail2ban
 app fail2ban \
   name="Fail2ban" cat=security platform=none easy=no hidden=yes \
   method=apt pkg=fail2ban bin=fail2ban-client \
   desc="Blocks computers that keep guessing your passwords." \
-  note="Only installed when you pick it. The installer switches it off straight after installing, because the Linux Mint package would start watching SSH logins on its own. It is switched on only by Hardening (amrron harden)."
+  note="Only installed when you pick it. The installer switches it off straight after installing, because the Linux Mint package would start watching SSH logins on its own. It is switched on only by Hardening (rngr harden)."
 
 # source: https://packages.ubuntu.com/noble/ufw
 app ufw \
   name="UFW firewall" cat=security platform=none easy=no hidden=yes \
   method=apt pkg=ufw bin=ufw \
   desc="A simple firewall that blocks unwanted connections to your computer." \
-  note="Installed only, and not turned on. Choose its rules in Hardening (amrron harden)."
+  note="Installed only, and not turned on. Choose its rules in Hardening (rngr harden)."
 
 # One choice for the four hardening items. The packages come in as its deps; the question
 # and the turning-on happen in the foreground after the install (harden_security in
@@ -745,7 +745,7 @@ app security \
   name="Security (firewall, login protection, Wi-Fi privacy, security check)" cat=security platform=none easy=no \
   method=config deps="ufw fail2ban lynis" \
   desc="Turns on the firewall, Wi-Fi address privacy, SSH login protection and a security check, after one question." \
-  note="Asks once, then turns on: the UFW firewall (blocks unwanted incoming connections), a stable fake Wi-Fi MAC address, Fail2ban for SSH logins (only if an SSH server is installed), and a Lynis security check. 'amrron harden --undo' puts it all back."
+  note="Asks once, then turns on: the UFW firewall (blocks unwanted incoming connections), a stable fake Wi-Fi MAC address, Fail2ban for SSH logins (only if an SSH server is installed), and a Lynis security check. 'rngr harden --undo' puts it all back."
 
 security::check() { pkg_installed ufw && pkg_installed fail2ban && pkg_installed lynis; }
 security::remove() { harden_undo; }
@@ -777,7 +777,7 @@ app keyd \
   build_deps="build-essential" \
   build='make FORCE_SYSTEMD=1 PREFIX=$PREFIX && make install FORCE_SYSTEMD=1 PREFIX=$PREFIX DESTDIR=$DESTDIR' \
   desc="Small key-remapping service used for the optional Caps Lock Hyper key." \
-  note="Installing it changes nothing: Caps Lock stays normal until you run 'amrron keys --hyper on'. Built from source (Linux Mint 22 has no keyd package)."
+  note="Installing it changes nothing: Caps Lock stays normal until you run 'rngr keys --hyper on'. Built from source (Linux Mint 22 has no keyd package)."
 
 # source: https://github.com/charmbracelet/gum/releases/tag/v2.0.2
 app gum \
@@ -988,7 +988,7 @@ amrron-forms::remove() {
 }
 
 # === Menu icons for apps installed earlier ===
-# apps_menu_refresh: `amrron update` (and update --apps) gives the menu entries of apps
+# apps_menu_refresh: `rngr update` (and update --apps) gives the menu entries of apps
 # installed by an earlier version the icon this version names, and adds QtTermTCP's
 # entry, so nothing needs reinstalling. Only entries we wrote (<id>.desktop, for apps
 # with a catalog icon) are looked at, and in them only the Icon= line of the
@@ -1145,10 +1145,10 @@ _commstatone_clean_db() {
   for t in StatRep_Data bulletins_Data checkins_Data heard_Data members_Data responder_Data Settings_Data NETS marquees_Data; do
     sql+="DELETE FROM $t;"$'\n'
   done
-  sql+="INSERT INTO marquees_Data (idnum,callsign,groupname,date,color,message) VALUES ('0000','AMRRON','AMRRON','$now','1','Welcome to CommStat One');"$'\n'
+  sql+="INSERT INTO marquees_Data (idnum,callsign,groupname,date,color,message) VALUES ('0000','RNGR','RNGR','$now','1','Welcome to CommStat One');"$'\n'
   sql+="VACUUM;"$'\n'
   printf '%s' "$sql" | run_logged sqlite3 "$db" \
-    || { method_fail unknown "Could not empty the old sample traffic in $db. Delete that file and run 'amrron setup --only commstatone' again; details are in the log (latest.log)."; return 1; }
+    || { method_fail unknown "Could not empty the old sample traffic in $db. Delete that file and run 'rngr setup --only commstatone' again; details are in the log (latest.log)."; return 1; }
 }
 
 commstatone::install() {
@@ -1207,7 +1207,7 @@ ardopcf::install() {
   _ardopcf_menu_entry
 }
 
-# _ardopcf_menu_entry: "ARDOP screen" in the menu (AmRRON · Winlink, as ardopcf's own entry):
+# _ardopcf_menu_entry: "ARDOP screen" in the menu (Ranger · Winlink, as ardopcf's own entry):
 # runs '$XX_PREFIX mode gui' in a terminal (it keeps the firewall check) and waits for Enter
 # so the messages can be read.
 _ardopcf_menu_entry() {
@@ -1268,7 +1268,7 @@ _findardop_vara() {
 }
 
 _FINDARDOP_BINS=(findardop getardoplist findvara getvaralist)
-_FINDARDOP_UNITS=(amrron-gatewaylist.service amrron-gatewaylist.timer)
+_FINDARDOP_UNITS=(rngr-gatewaylist.service rngr-gatewaylist.timer)
 
 findardop::check() {
   local b
@@ -1283,7 +1283,7 @@ findardop::configure() {
   # shellcheck disable=SC2034
   XX_GETVARALIST_BIN="$(_apps_bin_path getvaralist)"
   _apps_units_write "${_FINDARDOP_UNITS[@]}" || return 1
-  _apps_units_enable amrron-gatewaylist.timer
+  _apps_units_enable rngr-gatewaylist.timer
 }
 
 findardop::remove() {
@@ -1522,7 +1522,7 @@ _chirp_forget_apt() {
 
 chirp::install() { _chirp_forget_apt || return 1; m_flatpak_install chirp; }
 
-# Also run on remove: someone who upgraded amrron and removes CHIRP without reinstalling
+# Also run on remove: someone who upgraded rngr and removes CHIRP without reinstalling
 # it still has only the old apt line in the record.
 chirp::remove() {
   _chirp_forget_apt || return 1
@@ -1548,12 +1548,12 @@ voacapl::configure() {
 #   - ~/.reticulum/config is created if missing (local AutoInterface). An existing
 #     config is kept; only interface blocks it lacks are added.
 #   - AmRRONNet (AmRRON's Reticulum hub) is added only when you have stored its network
-#     name and passphrase with 'amrron user --set-amrronnet'. Those two values are
+#     name and passphrase with 'rngr user --set-amrronnet'. Those two values are
 #     AmRRON's to hand out, so they are never written into this project; the hub
 #     address is the one in AmRRON's public setup script.
 #   - The ratspeak.org community hubs Ruby and Emerald are added switched OFF (they
 #     connect over the internet); change their interface_enabled to true to use them.
-#   - rnsd runs as the user service amrron-rnsd, so every Reticulum app shares one
+#   - rnsd runs as the user service rngr-rnsd, so every Reticulum app shares one
 #     instance. An rnsd.service made by AmRRON's own script is left alone.
 _RNS_AMRRONNET_HOST=31.220.30.74
 _RNS_AMRRONNET_PORT=4242
@@ -1627,7 +1627,7 @@ reticulum_write_config() {
   cfg="$(_rns_cfg)"
   if [ ! -f "$cfg" ]; then
     if ! { mkdir -p "$(dirname "$cfg")" && (umask 077; printf '%s\n' \
-        '# Reticulum settings, first written by amrron. Edit freely: amrron only ever adds' \
+        '# Reticulum settings, first written by rngr. Edit freely: rngr only ever adds' \
         '# interface blocks that are missing, it never changes the ones you have.' \
         '[reticulum]' '  enable_transport = No' '  share_instance = Yes' '  shared_instance_port = 37428' \
         '  instance_name = default' '' '[logging]' '  loglevel = 4' '' '[interfaces]' '' \
@@ -1651,7 +1651,7 @@ reticulum::configure() {
   reticulum_write_config || return 1
   dir="$(user_unit_dir)"
   if [ -e "$dir/rnsd.service" ] || [ -e /etc/systemd/system/rnsd.service ]; then
-    ui_note "Reticulum: an rnsd.service from another setup script already runs rnsd, so it was left as it is and amrron-rnsd was not added."
+    ui_note "Reticulum: an rnsd.service from another setup script already runs rnsd, so it was left as it is and rngr-rnsd was not added."
     return 0
   fi
   # pipx puts rnsd in ~/.local/bin unless PIPX_BIN_DIR says otherwise (AmRRON's script
@@ -1661,21 +1661,21 @@ reticulum::configure() {
   if [ -z "$XX_RNSD_BIN" ] && [ -x "$HOME/.local/bin/rnsd" ]; then XX_RNSD_BIN="$HOME/.local/bin/rnsd"; fi
   if [ -z "$XX_RNSD_BIN" ]; then
     XX_RNSD_BIN="$HOME/.local/bin/rnsd"
-    ui_note "Reticulum: rnsd was not found on your PATH, so the amrron-rnsd service expects it at $XX_RNSD_BIN. If it lives elsewhere, run: $XX_PREFIX setup --only reticulum"
+    ui_note "Reticulum: rnsd was not found on your PATH, so the rngr-rnsd service expects it at $XX_RNSD_BIN. If it lives elsewhere, run: $XX_PREFIX setup --only reticulum"
   fi
-  _apps_units_write amrron-rnsd.service || return 1
-  _apps_units_enable amrron-rnsd.service
+  _apps_units_write rngr-rnsd.service || return 1
+  _apps_units_enable rngr-rnsd.service
 }
 
 reticulum::remove() {
-  _apps_units_remove amrron-rnsd.service || return 1
+  _apps_units_remove rngr-rnsd.service || return 1
   m_pipx_remove reticulum || return 1
   [ ! -f "$(_rns_cfg)" ] || ui_note "Removed Reticulum, but kept your settings in $(_rns_cfg). Delete ~/.reticulum yourself if you don't need it."
 }
 
 # reticulum_set_amrronnet: ask (hidden input) for AmRRONNet's network name and
 # passphrase, store them with secret_put, and rewrite the AmRRONNet block. Enter skips.
-# Used by 'amrron user --set-amrronnet'.
+# Used by 'rngr user --set-amrronnet'.
 reticulum_set_amrronnet() {
   local name pass err rc=0 v re='^[A-Za-z0-9._@+:/!%^&*()=?~ -]+$'
   ui_note "AmRRONNet is AmRRON's Reticulum hub. Its network name and passphrase come from AmRRON (ask your AmRRON contact or see amrron.com); they are stored only on this computer, readable by you alone."
@@ -1709,9 +1709,9 @@ reticulum_set_amrronnet() {
       return 1
     fi
     ui_ok "Added AmRRONNet to $(_rns_cfg)."
-    if user_session_ok && [ -e "$(user_unit_dir)/amrron-rnsd.service" ]; then
-      run_logged systemctl --user try-restart amrron-rnsd.service \
-        || ui_note "Restart Reticulum to use it: systemctl --user restart amrron-rnsd"
+    if user_session_ok && [ -e "$(user_unit_dir)/rngr-rnsd.service" ]; then
+      run_logged systemctl --user try-restart rngr-rnsd.service \
+        || ui_note "Restart Reticulum to use it: systemctl --user restart rngr-rnsd"
     fi
   else
     ui_note "Reticulum is not set up yet; AmRRONNet is added when you install it: $XX_PREFIX setup --only reticulum"
@@ -1739,7 +1739,7 @@ meshchatx::install() {
 # === SDR++ ===
 # USB permissions for RTL-SDR, HackRF and Airspy receivers (udev rules + plugdev group),
 # journaled under "radio" (lib/radio.sh). The RTL-SDR TV-driver blacklist is only added
-# when the user says they have that stick: amrron radio --rtlsdr.
+# when the user says they have that stick: rngr radio --rtlsdr.
 sdrpp::configure() { radio_sdr_apply; }
 
 # === Conky ===
@@ -1748,13 +1748,13 @@ sdrpp::configure() { radio_sdr_apply; }
 # `Label|field`; configure turns them into Conky lines and renders
 # config/templates/conky.conf.tmpl to ~/.config/conky/<name>.conf.
 # nets.conf (the "Next net" rows) is seeded the same way. An "amcon" row also
-# switches on the amrron-amcon.timer user unit that fetches the AmCON level; with no
+# switches on the rngr-amcon.timer user unit that fetches the AmCON level; with no
 # such row the timer is switched off, so nothing is fetched unless it is shown.
 conky::configure() {
   local sections="$XX_CONFIG_DIR/conky-sections" status qstatus n=0 line label field body i amcon=off
   local conf="${XDG_CONFIG_HOME:-$HOME/.config}/conky/$XX_NAME.conf"
   local auto="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$XX_NAME-conky.desktop"
-  status="$XX_REPO_DIR/config/conky/amrron-status.sh"
+  status="$XX_REPO_DIR/config/conky/rngr-status.sh"
   if [ ! -f "$sections" ]; then
     { mkdir -p "$XX_CONFIG_DIR" && cp "$XX_REPO_DIR/config/conky/conky-sections.default" "$sections"; } \
       || { method_fail unknown "Could not create $sections. Check free disk space and permissions on ~/.config."; return 1; }
@@ -1765,7 +1765,7 @@ conky::configure() {
   fi
   case "$status" in
     *[\$\{\}\'\"]*|*$'\n'*)
-      method_fail unknown "The installer folder path ($status) contains a character Conky cannot handle ( \$ { } quotes). Move the installer to a plain path such as ~/.local/share and run 'amrron setup --only conky' again."
+      method_fail unknown "The installer folder path ($status) contains a character Conky cannot handle ( \$ { } quotes). Move the installer to a plain path such as ~/.local/share and run 'rngr setup --only conky' again."
       return 1 ;;
   esac
   qstatus="$(_apps_sq "$status")"
@@ -1813,9 +1813,9 @@ conky::configure() {
     *) CONKY_UPDATE="\${if_existing $XX_STATE_DIR/update-available}\${color1}Update\${color}\${alignr}\${execi 300 $qstatus update}\${endif}" ;;
   esac
   template_render "$(_tpl_dir)/conky.conf.tmpl" "$conf" \
-    || { method_fail unknown "Could not write the Conky config $conf. Read the message above, then run 'amrron setup --only conky' again."; return 1; }
+    || { method_fail unknown "Could not write the Conky config $conf. Read the message above, then run 'rngr setup --only conky' again."; return 1; }
   { mkdir -p "$(dirname "$auto")" \
-    && desktop_entry_write "$auto" Type=Application "Name=Conky status panel" "Comment=AmRRON station status on the desktop" \
+    && desktop_entry_write "$auto" Type=Application "Name=Conky status panel" "Comment=Ranger station status on the desktop" \
       "Exec=conky -c $(_m_desktop_quote "$conf")" X-GNOME-Autostart-Delay=10 X-GNOME-Autostart-enabled=true Terminal=false; } \
     || { method_fail unknown "Could not write the autostart entry $auto. Check free disk space and permissions on ~/.config."; return 1; }
   _apps_amcon_timer "$amcon"
@@ -1833,15 +1833,15 @@ conky::remove() {
 }
 
 # _apps_amcon_timer <on|off>: install and start, or stop and remove, the
-# amrron-amcon.timer user unit. Problems are warnings: the panel works without it
+# rngr-amcon.timer user unit. Problems are warnings: the panel works without it
 # (the AmCON row then says how old its value is).
 _apps_amcon_timer() {
   local dir out
-  local svc="amrron-amcon.service" tmr="amrron-amcon.timer"
+  local svc="rngr-amcon.service" tmr="rngr-amcon.timer"
   dir="$(user_unit_dir)"
   if [ "$1" = on ]; then
     # shellcheck disable=SC2034  # read by template_render (indirect expansion)
-    AMCON_FETCH="$XX_REPO_DIR/config/conky/amrron-amcon-fetch.sh"
+    AMCON_FETCH="$XX_REPO_DIR/config/conky/rngr-amcon-fetch.sh"
     case "$AMCON_FETCH" in
       *[\"\\%\$]*|*$'\n'*)
         log_warn "Conky: the AmCON level cannot be fetched because the installer folder ($XX_REPO_DIR) has a character systemd cannot handle (\" \\ % \$). Move the installer to a plain path such as ~/.local/share and run '$XX_PREFIX setup --only conky' again."
@@ -1984,7 +1984,7 @@ veracrypt::install() {
 # (10c4:ea60 Digirig and Icom CP2102, 067b:2303 Prolific CAT cables) to gpsd. Once a gpsd client
 # watches, gpsd would open them: raising RTS keys a Digirig, and its probe bytes land on the CAT
 # port beside rigctld. So installing the GPS tools turns the auto-grab off (journaled; AmRRON's
-# script does the same), and removing them puts it back. `amrron grid --gps-time` names the GPS.
+# script does the same), and removing them puts it back. `rngr grid --gps-time` names the GPS.
 _gps_usbauto() { # _gps_usbauto <true|false>: the command that sets USBAUTO in gpsd's defaults
   local f="${XX_GPSD_DEFAULT:-/etc/default/gpsd}"
   printf "if [ -e '%s' ]; then sudo sed -i 's/^USBAUTO=.*/USBAUTO=\"%s\"/' '%s'; fi" "$f" "$1" "$f"
@@ -2222,7 +2222,7 @@ _apps_vicinae_template() {
     return 0
   fi
   cfg="${XDG_CONFIG_HOME:-$HOME/.config}/vicinae"
-  mkdir -p "$cfg" || { ui_note "Could not create $cfg, so the AmRRON Vicinae settings were not added. Check permissions, then run: $XX_PREFIX setup --reinstall --only vicinae"; return 0; }
+  mkdir -p "$cfg" || { ui_note "Could not create $cfg, so the Ranger Vicinae settings were not added. Check permissions, then run: $XX_PREFIX setup --reinstall --only vicinae"; return 0; }
   for f in "${files[@]}"; do
     n="$XX_PREFIX-${f##*/}"
     cp -f "$f" "$cfg/$n" || { ui_note "Could not copy $n into $cfg. Check free disk space, then run: $XX_PREFIX setup --reinstall --only vicinae"; return 0; }
@@ -2274,7 +2274,7 @@ vicinae::remove() {
 # === keyd (Caps Lock Hyper key) ===
 # Built from source (Linux Mint 22 / Ubuntu 24.04 have no keyd package; it arrived in
 # 25.04). Only its programs are linked into /usr/local/bin; nothing is switched on here.
-# The service and /etc/keyd settings are written only by "amrron keys --hyper on"
+# The service and /etc/keyd settings are written only by "rngr keys --hyper on"
 # (lib/keys.sh, journal scope "hyper"). The keyd group is what upstream's "make install"
 # and sysusers.d file create; keyd uses it for its control socket.
 keyd::install() {
@@ -2407,7 +2407,7 @@ amrron-keys::check() {
   done
 }
 
-# amrron-keys::doctor: for `amrron doctor` (changes nothing). Rows "ok|info|bad<TAB>message<TAB>fix":
+# amrron-keys::doctor: for `rngr doctor` (changes nothing). Rows "ok|info|bad<TAB>message<TAB>fix":
 # a bundled key that expires within 90 days, or has expired, means the bundle needs refreshing.
 amrron-keys::doctor() {
   local e file exp now day d warned=0
@@ -2459,7 +2459,7 @@ pgpony::configure() { _amrron_keys_pgpony; }
 # PFTE (deb): the generic methods do everything; nothing to override.
 
 # === meshcore-tools ===
-# meshcore-tools::doctor: one row for `amrron doctor` (changes nothing): esptool and st-flash
+# meshcore-tools::doctor: one row for `rngr doctor` (changes nothing): esptool and st-flash
 # are there, and the firmware saved for offline use matches the list (lib/meshcore.sh).
 meshcore-tools::doctor() {
   # shellcheck source=lib/meshcore.sh

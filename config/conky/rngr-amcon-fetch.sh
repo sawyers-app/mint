@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Fetch AmRRON's current AmCON level for the Conky panel. Run every 15 minutes by the
-# amrron-amcon.timer systemd --user unit (installed only while the Conky rows file
+# rngr-amcon.timer systemd --user unit (installed only while the Conky rows file
 # has an "amcon" row). Writes one line, e.g. "AmCON-3", to <state dir>/amcon; the
 # status script only reads that file, so the panel itself never touches the network.
 # Source: the same page AmRRON's own Conky panel reads (AmRRON-Setup-Script.sh v1.12,
 # conky_install: https://amrron.com/amcon-level-text/, first "AmCON-[1-5]").
 # On any failure the last good value is kept (the panel shows its age) and the exit
-# status is non-zero, so `systemctl --user status amrron-amcon` shows why.
+# status is non-zero, so `systemctl --user status rngr-amcon` shows why.
 # Test override: XX_STATE_DIR.
 set -Eeuo pipefail
 
@@ -21,7 +21,7 @@ if [ -z "${XX_STATE_DIR:-}" ]; then
       case "$line" in 'export XX_NAME="'*'"') name="${line#export XX_NAME=\"}"; name="${name%\"}" ;; esac
     done < "$here/../../lib/brand.sh"
   fi
-  XX_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/${name:-amrron}"
+  XX_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/${name:-rngr}"
 fi
 
 if ! page="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 30 "$url" 2>&1)"; then

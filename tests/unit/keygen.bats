@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# amrron keygen: one-time pads and random keys (Phase 1.1 item 28).
+# rngr keygen: one-time pads and random keys (Phase 1.1 item 28).
 load '../helpers'
 bats_require_minimum_version 1.5.0
 

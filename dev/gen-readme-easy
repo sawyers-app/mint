@@ -72,7 +72,7 @@ commands_body() {
 # splice <name> <body-function> <in> <out>: replace what is between the markers.
 splice() {
   local name="$1" fn="$2" in="$3" out="$4" body
-  body="$(mktemp "${TMPDIR:-/tmp}/amrron-body.XXXXXX")"
+  body="$(mktemp "${TMPDIR:-/tmp}/rngr-body.XXXXXX")"
   "$fn" > "$body"
   awk -v s="<!-- $name:start -->" -v e="<!-- $name:end -->" -v bf="$body" '
     $0 == s { print; while ((getline l < bf) > 0) print l; skip = 1; next }
@@ -82,8 +82,8 @@ splice() {
   rm -f "$body"
 }
 
-new="$(mktemp "${TMPDIR:-/tmp}/amrron-readme.XXXXXX")"
-mid="$(mktemp "${TMPDIR:-/tmp}/amrron-readme.XXXXXX")"
+new="$(mktemp "${TMPDIR:-/tmp}/rngr-readme.XXXXXX")"
+mid="$(mktemp "${TMPDIR:-/tmp}/rngr-readme.XXXXXX")"
 trap 'rm -f "$new" "$mid"; _dev_cleanup' EXIT
 splice easy-install easy_body "$README" "$mid"
 if grep -qxF '<!-- commands:start -->' "$README" && grep -qxF '<!-- commands:end -->' "$README"; then
