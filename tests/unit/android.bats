@@ -2029,7 +2029,7 @@ obtainium_phone() {
 @test "recommended: Aurora present -> each missing app opens on its Aurora page, an installed one is skipped" {
   obtainium_phone
   printf '%s\n' com.aurora.store com.nxp.nfc.tagwriter >> "$P/packages"
-  run -0 android --step obtainium --files "$FILES" < <(printf '2\n')
+  run -0 android --step obtainium --files "$FILES" < <(printf '3\n')
   grep -qx 'am start -a android.intent.action.VIEW -d market://details?id=com.liamcottle.meshcore.android -p com.aurora.store' "$P/am-started"
   [[ "$output" == *"NXP TagWriter is already installed"* ]]
   [[ "$output" == *"Skipped MeshCore"* ]]
@@ -2040,8 +2040,39 @@ obtainium_phone() {
 @test "recommended: check again says not installed yet, then skip works" {
   obtainium_phone
   printf '%s\n' com.aurora.store com.nxp.nfc.tagwriter >> "$P/packages"
-  run -0 android --step obtainium --files "$FILES" < <(printf '1\n2\n')
+  run -0 android --step obtainium --files "$FILES" < <(printf '1\n3\n')
   [[ "$output" == *"MeshCore is not installed yet"* ]]
+  grep -qx obtainium "$ST/steps"
+}
+
+@test "recommended: Aurora's first-launch note, the search hint, and the three choices" {
+  obtainium_phone
+  printf '%s\n' com.aurora.store com.nxp.nfc.tagwriter >> "$P/packages"
+  run -0 android --step obtainium --files "$FILES" < <(printf '3\n')
+  [[ "$output" == *"The first time, Aurora Store asks for some permissions and a sign-in. Allow them and choose Anonymous."* ]]
+  [[ "$output" == *"Or search Aurora Store for MeshCore."* ]]
+  [[ "$output" == *"Check again"*"Open the page again"*"Skip this app"* ]]
+  [ "$(grep -c 'The first time, Aurora Store' <<< "$output")" -eq 1 ]
+}
+
+@test "recommended: Open the page again re-sends the intent and stays in the loop; then Check again succeeds" {
+  obtainium_phone
+  printf '%s\n' com.aurora.store com.nxp.nfc.tagwriter >> "$P/packages"
+  # 2 = open the page again; once the intent was sent a second time the app "appears" on
+  # the phone, then 1 = check again. The answers are fed in step with the stub's record.
+  answers() {
+    local i
+    printf '2\n'
+    for i in $(seq 200); do
+      [ "$(grep -c 'id=com.liamcottle.meshcore.android' "$P/am-started" 2>/dev/null)" -ge 2 ] && break
+      sleep 0.05
+    done
+    printf 'com.liamcottle.meshcore.android\n' >> "$P/packages"
+    printf '1\n'
+  }
+  run -0 android --step obtainium --files "$FILES" < <(answers)
+  [ "$(grep -c 'market://details?id=com.liamcottle.meshcore.android -p com.aurora.store' "$P/am-started")" -eq 2 ]
+  [[ "$output" == *"MeshCore is installed."* ]]
   grep -qx obtainium "$ST/steps"
 }
 

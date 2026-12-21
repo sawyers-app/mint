@@ -408,24 +408,38 @@ _android_recommended() {
     ui_note "Some recommended apps are only on Google Play. To get them, add Aurora Store in Obtainium (https://gitlab.com/AuroraOSS/AuroraStore), install it, then run: ${XX_PREFIX} android --step obtainium"
     return 0
   fi
+  local first=1
   for row in "${missing[@]}"; do
     IFS=$'\t' read -r pkg name why <<< "$row"
-    out="$(and_sh "am start -a android.intent.action.VIEW -d market://details?id=$pkg -p $aurora")" || out="Error"
-    if [[ "$out" == *Error* ]]; then
-      ui_note "Could not open Aurora Store on its own. Open it and search for $name."
+    if [ "$first" = 1 ]; then
+      ui_note "The first time, Aurora Store asks for some permissions and a sign-in. Allow them and choose Anonymous."
+      first=0
     fi
-    ui_note "$name: $why In Aurora Store, tap Install."
+    _android_open_aurora "$pkg" "$aurora"
+    ui_note "$name: $why In Aurora Store, tap Install. Or search Aurora Store for $name."
     while :; do
-      pick="$(ui_choose "Installed $name?" "Check again" "Skip this app")" || pick=""
+      pick="$(ui_choose "Installed $name?" "Check again" "Open the page again" "Skip this app")" || pick=""
       case "$pick" in
         Check\ again*)
           rc=0; and_has_pkg "$pkg" || rc=$?
           if [ "$rc" -eq 0 ]; then ui_ok "$name is installed."; break; fi
           ui_fail "$name is not installed yet." ;;
+        Open\ the\ page*) _android_open_aurora "$pkg" "$aurora" ;;
         *) ui_skip "Skipped $name."; break ;;
       esac
     done
   done
+}
+
+# _android_open_aurora <package> <aurora package>: open the app's page in Aurora Store.
+# A fresh Aurora shows its own setup screens first and can drop the request, so this is
+# also what "Open the page again" runs.
+_android_open_aurora() {
+  local out
+  out="$(and_sh "am start -a android.intent.action.VIEW -d market://details?id=$1 -p $2")" || out="Error"
+  if [[ "$out" == *Error* ]]; then
+    ui_note "Could not open Aurora Store on its own."
+  fi
 }
 
 _step_obtainium() {
