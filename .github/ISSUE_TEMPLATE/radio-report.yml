@@ -1,0 +1,53 @@
+name: Radio test report
+description: You tried a radio or an interface with Ranger on real hardware. This is how the profiles get marked as tested.
+labels: ["radio-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The radio profiles were written from the radios' manuals and Hamlib data, and are being checked on real hardware. Reports, good or bad, are how that happens. A profile is marked `TESTED=yes` once someone reports that it works.
+  - type: input
+    id: radio
+    attributes:
+      label: Radio model
+      placeholder: "Yaesu FT-891"
+    validations:
+      required: true
+  - type: input
+    id: interface
+    attributes:
+      label: Interface and cable
+      placeholder: "Digirig, SignaLink USB, the radio's own USB cable..."
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Overall result
+      options:
+        - Everything worked
+        - Some things worked
+        - Nothing worked
+    validations:
+      required: true
+  - type: textarea
+    id: worked
+    attributes:
+      label: What worked and what did not
+      description: "For example: `rngr radio` found it, `rngr test` read the frequency, keying worked, WSJT-X decoded, Pat connected."
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `rngr doctor`
+      render: text
+    validations:
+      required: false
+  - type: input
+    id: mint
+    attributes:
+      label: Linux Mint version
+      description: "Run: cat /etc/linux-mint/info"
+    validations:
+      required: true

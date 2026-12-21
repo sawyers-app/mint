@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # The workflow actions stay pinned by commit SHA; Dependabot proposes new SHAs.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

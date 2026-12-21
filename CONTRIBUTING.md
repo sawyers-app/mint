@@ -264,7 +264,8 @@ dpkg_interrupted dependency build disk_full unsupported user_skipped unknown`.
    the README's install line.
 5. AmRRON's PGP keys (`config/pgp-keys/`, fingerprints in apps.sh): when AmRRON renews
    one (Western Actual expires 2027-06-18), replace the file and its pinned fingerprint.
-6. Tag the release with today's date, year first: vYY.M.D (e.g. v26.12.18); a second
+6. In `CHANGELOG.md`, move what is under `## Unreleased` to a new heading for the tag (`## v26.12.18 - 2026-12-18`) and leave an empty `## Unreleased` above it.
+7. Tag the release with today's date, year first: vYY.M.D (e.g. v26.12.18); a second
    release the same day adds .2, .3 … (`v26.12.18.2`; `v26.12.18` counts as .1). No
    leading zeros (`v27.1.3`, not `v27.01.03`). `install.sh` and `rngr update` use the
    newest such tag (`sort -V`: v26.12.18 < v26.12.18.2 < v27.1.3). Users are told within a

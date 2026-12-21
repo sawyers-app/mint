@@ -443,8 +443,15 @@ Removing the tools keeps the saved firmware; delete that folder yourself to free
   `rngr keys --hyper off` the Hyper key, `rngr vara --undo` VARA, VarAC and Winlink
   Express, and `rngr harden --undo` the hardening (firewall, fail2ban, Wi-Fi address,
   key-only SSH, Pat on your network). `rngr setup --remove <name>` removes an app.
-- **Still stuck?** Open an issue on the project page and paste the output of
-  `rngr doctor`. Never paste passwords; the installer never puts them in logs.
+- **Still stuck, or found a bug?** Open an issue on the project page and choose the
+  **Something is broken** form: it asks for the output of `rngr doctor` and `rngr log`
+  and your Linux Mint version. Never paste passwords; the installer never puts them in logs.
+- **Want a program added?** Use the **Add a program** form.
+- **Tried it on a real radio?** Tell us with the **Radio test report** form, good or bad:
+  that is how a radio profile gets marked as tested.
+- **A security problem?** Do not open a public issue. Read `SECURITY.md` and use the
+  repository's **Report a vulnerability** button.
+- What changed in each version is in `CHANGELOG.md`.
 
 ## Safety, in short
 
