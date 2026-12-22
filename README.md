@@ -168,7 +168,9 @@ comes from Microsoft through winetricks, which is slow. In VarAC tick Settings >
 **Linux Compatible Mode**. To keep an older VARA beside the main one (with its own menu
 entry), run for example
 `rngr vara --hf --keep-version --zip "~/Downloads/VARA HF v4.9.0 setup.zip"`. Run one
-VARA at a time. From 2027-01-01 Winlink gateways need the newer VARA.
+VARA at a time. Use VARA HF 4.9.3 / FM 4.4.3 or newer: its author says to replace
+HF 4.9.1 and FM 4.4.1, which stop connecting to older VARA from 2027-01-01, and
+`rngr vara` warns if you give it one of those.
 
 ## Commands
 

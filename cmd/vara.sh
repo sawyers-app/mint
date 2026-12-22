@@ -53,7 +53,7 @@ Usage: ${XX_PREFIX} vara [--hf | --fm] [--zip <path>] [--keep-version]
   --zip <path>    the VARA zip you downloaded (otherwise you are asked)
   --keep-version  install this VARA zip beside the main one, in its own Wine folder
                   with its own menu entry (for example keep HF 4.9.0 next to a newer
-                  VARA; Winlink needs the newer one from 2027-01-01)
+                  VARA)
   --varac         set up VarAC (keyboard chat over VARA) from the installer you downloaded
   --winlink-express
                   set up Winlink Express (the Windows Winlink mail program) from its zip
@@ -481,7 +481,7 @@ _vara_registration_note() {
   ui_note "Start it from the menu ('$label (Wine)') or with: $(_vara_tool_launcher "$name")"
   if [ -n "$_VARA_KEEP" ]; then
     ui_note "This copy is kept beside your main $(_vara_label "$f"). Run only one VARA at a time: they share the same network ports."
-    ui_note "From 2027-01-01 Winlink gateways need the newer VARA. Use this copy for nets that still use $label, and the main one for Winlink."
+    ui_note "Use this copy for nets that still use $label, and the main one for everything else."
   else
     ui_note "Or run a whole Winlink-over-VARA stack with: ${XX_PREFIX} mode winlink-vara"
   fi
@@ -744,6 +744,10 @@ cmd_main() {
   fi
   [ "$rc" = 0 ] || return 1
   ver="$(_vara_ver_from_name "$zip")"
+  case "$flavor:$ver" in
+    hf:4.9.1|fm:4.4.1)
+      ui_note "This is $label $ver. Its author says to replace it: from 2027-01-01 it stops connecting to stations on older VARA. Download the current version (HF 4.9.3 / FM 4.4.3 or newer) from ${VARA_OFFICIAL_PAGE} and run this again." ;;
+  esac
   name="vara-$flavor"
   if [ "$keep" = 1 ]; then
     if [ "$ver" = user ]; then

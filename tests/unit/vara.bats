@@ -511,7 +511,23 @@ ndp_reg() {
   [ -x "$XDG_DATA_HOME/rngr/bin/rngr-vara-hf" ]
   grep -qF "$PREFIX_DIR" "$XDG_DATA_HOME/rngr/bin/rngr-vara-hf"
   grep -qP '^vara-hf\t4\.9\.3\t.*\tok\t' "$STATE"
-  [[ "$output" == *"2027"* ]]
+  [[ "$output" == *"Use this copy for nets that still use VARA HF 4.9.0"* ]]
+  [[ "$output" != *"2027"* ]]
+}
+
+@test "VARA HF 4.9.1 and FM 4.4.1 get the author's replace-it warning; other versions do not" {
+  local z="$BATS_TEST_TMPDIR/VARA HF v4.9.1 setup.zip"
+  cp "$REPO_ROOT/tests/fixtures/vara-fixture.zip" "$z"
+  run vara --hf --zip "$z"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"This is VARA HF 4.9.1. Its author says to replace it"* ]]
+  z="$BATS_TEST_TMPDIR/VARA FM v4.4.1 setup.zip"
+  cp "$REPO_ROOT/tests/fixtures/vara-fixture.zip" "$z"
+  run vara --fm --zip "$z"
+  [[ "$output" == *"This is VARA FM 4.4.1. Its author says to replace it"* ]]
+  run vara --hf --zip "$ZIP"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"Its author says to replace it"* ]]
 }
 
 @test "--keep-version COM mapping and DLL verbs run in the kept prefix" {
