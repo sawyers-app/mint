@@ -37,7 +37,7 @@ pass() { printf 'ok   %-16s %s\n' "$1" "$2"; }
 
 # check_url <id> <url> <sha256|"">
 check_url() {
-  local id="$1" url="$2" sha="$3" rc=0 err probe name
+  local id="$1" url="$2" sha="$3" rc=0 err probe name code
   checked=$((checked + 1))
   case "$url" in
     https://*) ;;
@@ -50,7 +50,12 @@ check_url() {
     case "$rc" in
       0) pass "$id" "$url (checksum verified)" ;;
       12) fail "$id" "the file at $url no longer matches the pinned checksum (the author may have replaced it). Run: dev/bump $id" ;;
-      11) fail "$id" "$url did not download (HTTP error or a web page instead of a file; the link may have moved)" ;;
+      11)
+        # Say what the server answered, so a moved file (404) can be told from a site that
+        # refuses this computer (403, or a challenge page) without guessing.
+        code="$(curl --proto '=https' --proto-redir '=https' --location --silent -o /dev/null \
+          -w '%{http_code} %{content_type}' -r 0-0 --max-time 30 "$url" 2>/dev/null)" || true # allow-fail: only for the message
+        fail "$id" "$url did not download (HTTP error or a web page instead of a file; the link may have moved). Server answered: ${code:-nothing}" ;;
       10) fail "$id" "$url could not be reached (network problem)" ;;
       *) fail "$id" "$url failed to download (code $rc): ${err%%$'\n'*}" ;;
     esac
